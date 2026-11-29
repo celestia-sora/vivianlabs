@@ -20,7 +20,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full antialiased">
       <head>
-        {/* Cubism 4 Core is required by pixi-live2d-display before Live2DModel.from() is called */}
+        {/* cubism 4 core must load before pixi-live2d-display */}
         <Script
           src="/live2d/live2dcubismcore.min.js"
           strategy="beforeInteractive"

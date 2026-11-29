@@ -7,8 +7,7 @@ import { normalizeSpeechLanguage, resolveElevenLabsVoiceId } from "@/lib/elevenl
 
 export const maxDuration = 30;
 
-// Keep the request bounded so a slow provider cannot leave the companion UI
-// in its "thinking" state indefinitely.
+// bound upstream wait so ui doesn't stay stuck thinking
 const upstreamTimeoutMs = 14_000;
 
 export async function POST(request: Request): Promise<Response> {
@@ -55,7 +54,12 @@ export async function POST(request: Request): Promise<Response> {
 
     if (!response.ok) {
       console.warn("ElevenLabs TTS rejected", { status: response.status, elapsedMs: Date.now() - startedAt, textLength: cleanText.length });
-      return NextResponse.json({ error: "ElevenLabs TTS request failed", code: "TTS_UPSTREAM", status: response.status }, { status: response.status, headers: { "Cache-Control": "no-store" } });
+      // don't forward 401/403 or authFetch treats it as expired session
+      const clientStatus = response.status === 401 || response.status === 403 ? 502 : response.status;
+      return NextResponse.json(
+        { error: "ElevenLabs TTS request failed", code: "TTS_UPSTREAM", status: clientStatus, upstreamStatus: response.status },
+        { status: clientStatus, headers: { "Cache-Control": "no-store" } },
+      );
     }
     phase = "audio";
     const audio = await response.arrayBuffer();

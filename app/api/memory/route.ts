@@ -20,10 +20,10 @@ export async function GET(request: Request) {
     try {
       const loaded = await supabase.from("companion_state").select("affinity,trust,familiarity,mood,mood_intensity,last_idle_at,last_interaction_at").eq("user_key", userKey).maybeSingle();
       if (!loaded.error && loaded.data) companion = loaded.data;
-    } catch { /* Companion table may not exist yet. */ }
+    } catch { /* table may not exist yet */ }
     try {
       memorySummary = await loadMemorySummary(userKey, supabase);
-    } catch { /* memory_summary column may not exist yet. */ }
+    } catch { /* column may not exist yet */ }
     return NextResponse.json({ memories: data ?? [], messages: messages ?? [], companion, memorySummary });
   } catch (error) {
     console.error("Memory load failed", error);

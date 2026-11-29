@@ -158,7 +158,6 @@ export class AudioStreamingManager {
     return this.lastMetrics ? { ...this.lastMetrics } : null;
   }
 
-  /** Begin a new logical speech turn, cancelling any prior turn immediately. */
   startTurn(baseTurnId: string, context?: AudioContextLike | null): void {
     if (this.activeBaseTurnId !== null || this.activeSources.size > 0) {
       this.interrupt();
@@ -185,7 +184,6 @@ export class AudioStreamingManager {
     this.metrics = this.emptyMetrics(baseTurnId);
   }
 
-  /** Wait until first audible chunk starts, or turn ends/fails/interrupts. */
   waitForPlaybackStart(): Promise<{ started: boolean; interrupted: boolean }> {
     if (this.playbackStarted || this.lastTurnOutcome === "started") {
       return Promise.resolve({ started: true, interrupted: false });
@@ -198,7 +196,6 @@ export class AudioStreamingManager {
     });
   }
 
-  /** Wait until the current turn finishes playing all queued chunks or is interrupted. */
   waitForTurnDone(): Promise<AudioStreamMetrics> {
     if (this.activeBaseTurnId === null || (this.streamEnded && this.activeSources.size === 0 && this.preBufferedByteCount === 0)) {
       return Promise.resolve(this.getMetrics());
@@ -220,7 +217,6 @@ export class AudioStreamingManager {
     return true;
   }
 
-  /** Reset a single failed provider attempt before a fallback provider starts. */
   resetAttempt(turnId: string): void {
     if (!this.activeBaseTurnId) return;
     if (turnId !== this.activeBaseTurnId && !turnId.startsWith(`${this.activeBaseTurnId}:`)) return;
@@ -240,7 +236,6 @@ export class AudioStreamingManager {
     }
   }
 
-  /** Enqueue an incoming base64 PCM audio chunk from the stream. */
   enqueueChunk(chunk: {
     turnId: string;
     seq: number;
@@ -285,13 +280,11 @@ export class AudioStreamingManager {
     return true;
   }
 
-  /** Mark that the server has delivered the final audio chunk for this turn. */
   markTurnComplete(turnId: string): void {
     if (!this.acceptsTurn(turnId)) return;
     this.streamEnded = true;
     this.metrics.totalDurationMs = Math.max(0, Math.round(this.now() - this.turnStartedAt));
 
-    // Flush any small initial pre-buffer (e.g. very short single-word reply).
     if (this.preBufferBytes.length > 0) {
       this.flushPreBuffer(STREAM_SAMPLE_RATE);
     }
@@ -308,7 +301,6 @@ export class AudioStreamingManager {
     });
   }
 
-  /** Handle an upstream streaming error for the current turn. */
   markTurnError(turnId: string, message: string): void {
     if (!this.acceptsTurn(turnId)) return;
     const err = new Error(message || "Audio streaming failed");
@@ -321,14 +313,13 @@ export class AudioStreamingManager {
       this.resolveFirstAudio = null;
       this.callbacks.onError?.(turnId, err, false);
       this.finishTurnCleanup(false);
-    } else {
-      // Streaming already started playing: drain queued chunks, never trigger fallback.
-      this.callbacks.onError?.(turnId, err, true);
-      this.checkTurnFinished();
+      return;
     }
+    // already playing: drain queued chunks instead of triggering fallback
+    this.callbacks.onError?.(turnId, err, true);
+    this.checkTurnFinished();
   }
 
-  /** Immediately stop all active and queued playback for user interruption. */
   interrupt(): AudioStreamMetrics {
     const t0 = this.now();
     const hadTurn = this.activeBaseTurnId !== null || this.activeSources.size > 0;
@@ -463,11 +454,7 @@ export class AudioStreamingManager {
         this.activeSources.add(source);
         source.onended = () => {
           this.activeSources.delete(source);
-          try {
-            source.disconnect();
-          } catch {
-            // Ignore already disconnected source
-          }
+          try { source.disconnect(); } catch {}
           if (this.activeBaseTurnId === turnId) {
             this.checkTurnFinished();
           }
@@ -496,11 +483,6 @@ export class AudioStreamingManager {
     this.contentCursor = 0;
   }
 
-  /**
-   * Current playback position in seconds on the turn's audio timeline (the sum
-   * of scheduled audio durations), derived from the AudioContext clock. Gaps
-   * from buffer underruns do not advance it. Null before playback is scheduled.
-   */
   getPlaybackPositionSec(): number | null {
     const ctx = this.context;
     if (!ctx || this.timeline.length === 0) return null;
@@ -543,16 +525,8 @@ export class AudioStreamingManager {
   }
 
   private teardownGraph(): void {
-    try {
-      this.gainNode?.disconnect();
-    } catch {
-      // Ignore
-    }
-    try {
-      this.analyserNode?.disconnect();
-    } catch {
-      // Ignore
-    }
+    try { this.gainNode?.disconnect(); } catch {}
+    try { this.analyserNode?.disconnect(); } catch {}
     this.gainNode = null;
     this.analyserNode = null;
   }
@@ -560,16 +534,8 @@ export class AudioStreamingManager {
   private stopActiveSources(): void {
     for (const source of this.activeSources) {
       source.onended = null;
-      try {
-        source.stop(0);
-      } catch {
-        // Ignore already stopped source
-      }
-      try {
-        source.disconnect();
-      } catch {
-        // Ignore
-      }
+      try { source.stop(0); } catch {}
+      try { source.disconnect(); } catch {}
     }
     this.activeSources.clear();
   }

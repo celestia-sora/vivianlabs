@@ -37,8 +37,6 @@ function check(error: { code?: string; message?: string } | null): void {
   if (error) throw new StorageError("Cloud storage is temporarily unavailable.", 503);
 }
 
-// Shared Live2D library for Sorachan accounts. Selected accounts are isolated
-// to library_scope='private' only; Free accounts have no cloud model access.
 export const sharedModelLibrary = (): boolean => process.env.MODEL_LIBRARY_SHARED !== "false";
 
 function missingSharedSupport(error: { code?: string; message?: string } | null): boolean {
@@ -89,7 +87,6 @@ export async function personalStorageUsage(db: SupabaseClient, userId: string, t
   };
 }
 
-/** Measure R2 before each new upload; preserve transactional reservations. */
 export async function observedR2Accounting(db: SupabaseClient, observed: Map<string, number>) {
   const reserved = new Map<string, number>();
   for (let offset = 0; ; offset += 1000) {
@@ -108,7 +105,6 @@ export async function observedR2Accounting(db: SupabaseClient, observed: Map<str
 
 export async function refreshR2Accounting(db: SupabaseClient): Promise<void> {
   const { external } = await observedR2Accounting(db, await r2Inventory());
-  // Extra bucket bytes participate in the same locked SQL quota check as uploads.
   check((await db.rpc("vivian_storage_observe", { live2d_bytes: external.live2d, other_bytes: external.other })).error);
 }
 
@@ -119,12 +115,6 @@ export async function ownedObject(db: SupabaseClient, userId: string, id: string
   return data as StorageObject;
 }
 
-/**
- * A model the account may read:
- * - free: none (403 TIER_REQUIRED)
- * - selected: its own private models only (NEVER Sorachan's shared models)
- * - sorachan: its own models OR ready shared models
- */
 export async function readableModel(db: SupabaseClient, userId: string, id: string, options?: CloudStoreOptions): Promise<StorageObject> {
   storageId(id);
   const tier = await resolveStoreTier(db, userId, options);
@@ -167,7 +157,6 @@ export async function cloudModels(db: SupabaseClient, userId: string, options?: 
   const own = await db.from("vivian_storage_objects").select("*").eq("user_id", userId).eq("category", "live2d").eq("state", "ready").order("created_at", { ascending: true }); check(own.error);
   const rows = (own.data ?? []) as StorageObject[];
   if (tier === "sorachan" && sharedModelLibrary()) {
-    // Only Sorachan accounts can see shared models; Selected accounts remain strictly private.
     const shared = await db.from("vivian_storage_objects").select("*").eq("category", "live2d").eq("state", "ready").eq("library_scope", "shared").order("created_at", { ascending: true });
     if (!shared.error) {
       const seen = new Set(rows.map((row) => row.id));
@@ -242,7 +231,7 @@ export async function beginCloudModel(db: SupabaseClient, userId: string, input:
   }
   const id = randomUUID(), key = `live2d/${userId}/${id}.zip`;
   await refreshR2Accounting(db);
-  // Reserve before making any remote write. SQL enforces both global and per-user budgets.
+  // reserve in db before writing to r2 so sql enforces quotas
   const scope: "private" | "shared" = tier === "sorachan" && sharedModelLibrary() ? "shared" : "private";
   const reservation = { id, user_id: userId, category: "live2d", object_key: key, byte_size: bytes, metadata: { manifests } };
   const scopedReservation = scope === "shared" ? { ...reservation, library_scope: "shared" } : { ...reservation, library_scope: "private" };
@@ -294,8 +283,6 @@ export async function cloudModelDownload(db: SupabaseClient, userId: string, id:
 }
 
 async function auditModelDeletion(db: SupabaseClient, row: StorageObject, deletedBy: string): Promise<void> {
-  // Best effort: the remote object is already gone, so an audit hiccup must not
-  // resurrect it. The row records who removed a shared model and from whom.
   const { error } = await db.from("vivian_model_deletions").insert({
     object_id: row.id, object_key: row.object_key, owner_id: row.user_id,
     deleted_by: deletedBy, byte_size: Number(row.byte_size),
@@ -303,13 +290,11 @@ async function auditModelDeletion(db: SupabaseClient, row: StorageObject, delete
   if (error && !missingSharedSupport(error)) console.warn("Model deletion audit failed:", error.message);
 }
 
-/** Delete a model the account can read (own model, or shared model for Sorachan). */
 export async function removeCloudModel(db: SupabaseClient, userId: string, id: string, options?: CloudStoreOptions): Promise<void> {
   const row = await readableModel(db, userId, id, options);
   const shared = row.user_id !== userId;
   check((await db.from("vivian_storage_objects").update({ state: "deleting" }).eq("id", id)).error);
   await deleteR2Object(row.object_key, row.upload_id);
-  // Only verified remote deletion releases the reservation. Failures keep it.
   check((await db.from("vivian_storage_objects").delete().eq("id", id).eq("state", "deleting")).error);
   if (shared) await auditModelDeletion(db, row, userId);
 }
@@ -318,7 +303,6 @@ export async function removeCloudObject(db: SupabaseClient, userId: string, id: 
   const row = await ownedObject(db, userId, id);
   check((await db.from("vivian_storage_objects").update({ state: "deleting" }).eq("id", id).eq("user_id", userId)).error);
   await deleteR2Object(row.object_key, row.upload_id);
-  // Only verified remote deletion releases the reservation. Failures keep it.
   check((await db.from("vivian_storage_objects").delete().eq("id", id).eq("user_id", userId).eq("state", "deleting")).error);
 }
 
@@ -333,7 +317,6 @@ export async function saveCloudSceneImages(db: SupabaseClient, userId: string, k
     assertUserStorageWithinCap(usedBytes, incomingBytes, SELECTED_USER_STORAGE_LIMIT_BYTES);
   }
   await refreshR2Accounting(db);
-  // Reserve both files in one DB transaction before writing either one.
   check((await db.from("vivian_storage_objects").insert(values.map((value) => ({ id: randomUUID(), user_id: userId, category: "other", object_key: value.key, byte_size: value.bytes.length })))).error);
   for (const value of values) await putR2Image(value.key, value.bytes, value.mime);
   check((await db.from("vivian_storage_objects").update({ state: "ready" }).eq("user_id", userId).in("object_key", values.map((value) => value.key))).error);
@@ -347,6 +330,6 @@ export async function removeCloudSceneImages(db: SupabaseClient, userId: string,
 export async function cleanupCloudModels(db: SupabaseClient, userId: string): Promise<void> {
   const { data, error } = await db.from("vivian_storage_objects").select("id,state,created_at").eq("user_id", userId).eq("category", "live2d").in("state", ["pending", "deleting"]).limit(20); check(error);
   for (const row of data ?? []) if (row.state === "deleting" || Date.now() - new Date(row.created_at).getTime() > 3600_000) {
-    try { await removeCloudObject(db, userId, row.id); } catch { /* Keep reservation; next library refresh retries. */ }
+    try { await removeCloudObject(db, userId, row.id); } catch {}
   }
 }

@@ -102,13 +102,9 @@ export async function loadUserProfileServer(
     if (!result.error && result.data) {
       return mapUserProfileRow(result.data as RawProfileRow, userId, isSorachan);
     }
-  } catch {
-    // Fall through to fallback storage when migration is not applied yet.
-  }
+  } catch {}
 
-  // Fallback storage in `vivian_user_custom_instructions` using `profile:${userId}`
-  // so it never collides with the user's `customInstructions` row (`userId`)
-  // and survives even before the `vivian_user_profiles` SQL migration is run.
+  // fallback to vivian_user_custom_instructions under profile:<id> if profiles table isn't migrated yet
   try {
     const ciFallback = await db
       .from("vivian_user_custom_instructions")
@@ -124,9 +120,7 @@ export async function loadUserProfileServer(
       );
       if (parsed) return parsed;
     }
-  } catch {
-    // Soft-fail to default profile.
-  }
+  } catch {}
 
   return fallback;
 }
@@ -158,11 +152,8 @@ export async function saveUserProfileServer(
     if (!result.error && result.data) {
       return mapUserProfileRow(result.data as RawProfileRow, userId, isSorachan);
     }
-  } catch {
-    // Fall through to fallback table.
-  }
+  } catch {}
 
-  // Fallback persistence in `vivian_user_custom_instructions` under `profile:${userId}`
   const savedProfile: UserProfile = mapUserProfileRow(rowPayload, userId, isSorachan);
   const serialized = JSON.stringify({
     displayName: savedProfile.displayName,

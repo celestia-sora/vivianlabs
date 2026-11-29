@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { authFetch } from "@/lib/auth/fetch";
+import { authFetch, getAuthToken, setAuthToken } from "@/lib/auth/fetch";
 import {
   defaultUserProfile,
   isRelationshipPreset,
@@ -47,9 +47,7 @@ function writeCache(userId: string, profile: UserProfile): void {
   try {
     window.localStorage.setItem(ACTIVE_USER_KEY, userId);
     window.localStorage.setItem(cacheKey(userId), JSON.stringify(profile));
-  } catch {
-    /* storage may be unavailable */
-  }
+  } catch {}
 }
 
 export function useUserProfile(accountIdHint?: string) {
@@ -124,30 +122,21 @@ export function useUserProfile(accountIdHint?: string) {
       const userId = accountData?.user?.id;
       if (!userId) return;
       const sorachan = accountData.isSorachan === true || accountData.tier === "sorachan";
-      if (accountData.userProfile) {
-        applyRemoteProfile(userId, sorachan, accountData.userProfile);
-      } else {
-        applyRemoteProfile(userId, sorachan, defaultUserProfile(userId, sorachan));
-      }
+      applyRemoteProfile(userId, sorachan, accountData.userProfile ?? defaultUserProfile(userId, sorachan));
     },
     [applyRemoteProfile],
   );
 
   const refresh = useCallback(async () => {
-    // Wait for `#token=...` in URL hash to be consumed into localStorage first.
     if (typeof window !== "undefined") {
       try {
         const match = window.location.hash.match(/#token=([^&]+)/);
         if (match?.[1]) {
-          window.localStorage.setItem("vivian_auth_token", decodeURIComponent(match[1]));
+          setAuthToken(decodeURIComponent(match[1]));
           window.history.replaceState(null, "", window.location.pathname);
         }
-        if (!window.localStorage.getItem("vivian_auth_token")) {
-          return;
-        }
-      } catch {
-        // Proceed if storage access fails
-      }
+      } catch {}
+      if (!getAuthToken()) return;
     }
 
     try {
@@ -233,7 +222,7 @@ export function useUserProfile(accountIdHint?: string) {
         setOnboardingOpen(false);
         return true;
       } catch (err) {
-        // Fallback to local cache so the user is never stuck if offline/migration pending
+        // fall back to local cache so user isn't stuck offline
         const fallbackUserId = profile.userId || activeUser() || "local";
         const localSaved: UserProfile = {
           userId: fallbackUserId,

@@ -1,8 +1,4 @@
 "use client";
-/**
- * 3D VRM & FBX Cloud R2 upload/download helpers.
- * Kept separate from lib/cloud-models.ts so Live2D cloud storage stays untouched.
- */
 import { authFetch } from "@/lib/auth/fetch";
 import {
   CloudModelError,

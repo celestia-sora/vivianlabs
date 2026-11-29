@@ -1,23 +1,3 @@
-// Hybrid memory recall + natural-language rendering, ported from
-// OpenAmika's brain/f_method.py (CandidateF) and brain/f_memory.py to
-// Vivian's Supabase + Next.js stack.
-//
-// OpenAmika principles kept:
-// - hybrid BM25 + vector ranking (RRF-style blend); degrades to BM25 only
-//   when no embedding backend is available
-// - events still inside the recent-history window are excluded from
-//   recall instead of being duplicated in context
-// - a claim never squeezes out its evidence or its correction: packets
-//   are budget-packed (half the budget reserved for original speech first),
-//   oversized packets are skipped, not truncated mid-sentence
-// - natural-language rendering: no machine syntax, no raw ids/dates
-//   (relative time via whenPhrase), corrections kept as quoted evidence
-//
-// Vivian differences: facts live in Supabase `memories`, events are the
-// recent chat window (trimHistory), embedding storage is a plain
-// double-precision array column (no pgvector dependency) and cosine runs
-// in JS over <= 30 rows — cheap and portable.
-
 export type MemoryMode = "BM25+vector_RRF" | "BM25";
 
 export type RecallItem = {
@@ -37,17 +17,13 @@ export type RecallItem = {
 export type RankedMemory = RecallItem & { score: number; mode: MemoryMode };
 
 export type RecallOptions = {
-  /** Vector for the current message (from lib/memory-embeddings). */
   queryEmbedding?: number[];
-  /** Texts already visible in the recent conversation window. */
   recentTexts?: string[];
-  /** Now in ms epoch (injectable for tests). */
   now?: number;
-  /** Max fact packets to render. OpenAmika live config: 4-6. */
   factLimit?: number;
 };
 
-/** Grams for BM25. Thai has no spaces, so char bigrams are the natural token. */
+// thai has no spaces, so char bigrams work as bm25 tokens
 export function charGrams(text: string): string[] {
   const clean = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   const grams: string[] = [];
@@ -67,7 +43,6 @@ function jaccard(a: Set<string>, b: Set<string>): number {
   return union ? shared / union : 0;
 }
 
-/** Gram-set similarity between two texts (correction detection, recall exclusion). */
 export function gramSimilarity(a: string, b: string): number {
   return jaccard(distinctGrams(a), distinctGrams(b));
 }
@@ -94,19 +69,11 @@ function bm25(queryGrams: Map<string, number>, docGrams: string[]): number {
   for (const [gram, qf] of queryGrams) {
     const tf = docTf.get(gram) ?? 0;
     if (!tf) continue;
-    // Saturated TF (BM25-lite): frequency counts, then tapers.
     score += qf * (tf / (tf + 5));
   }
   return score;
 }
 
-/**
- * Totally-rank memories for one turn.
- * score = importance/recency/use base (existing decay model) + BM25
- * relevance + optional vector cosine. Superseded facts never outrank their
- * replacement, and facts already visible in the recent window are excluded
- * from the candidate list (OpenAmika recent-window exclusion).
- */
 export function recallMemories(
   items: RecallItem[],
   query: string,
@@ -121,19 +88,12 @@ export function recallMemories(
 
   const excludedIds: Array<number | string> = [];
   const scored: RankedMemory[] = [];
-  // Fusion weights mirror OpenAmika's RRF emphasis: relevance (BM25/vector)
-  // roughly matches the importance ceiling (1-5) so a strong signal wins,
-  // while the decay base acts as a prior, not a gag.
   const W_BM25 = 6;
   const W_VECTOR = 3;
   for (const item of items) {
-    if (!item.memory?.trim()) continue;
-    // Superseded claims drop out of ranking entirely; their quote survives
-    // only as evidence attached to the replacement at render time.
-    if (item.superseded) continue;
+    if (!item.memory?.trim() || item.superseded) continue;
     const itemGrams = distinctGrams(item.memory);
-    // Recent-window exclusion: an event/fact already visible in context
-    // must not come back as recall (OpenAmika).
+    // skip facts already visible in recent chat turns
     if (recentGramSets.some((recent) => jaccard(itemGrams, recent) >= 0.6)) {
       if (item.id != null) excludedIds.push(item.id);
       continue;
@@ -154,7 +114,6 @@ export function recallMemories(
   return { ranked: scored, excludedIds, mode };
 }
 
-/** Thai relative-time phrase, like OpenAmika's whenPhrase (caller's clock). */
 export function whenPhrase(iso: string | undefined, nowMs: number = Date.now()): string | null {
   if (!iso) return null;
   const days = Math.floor((nowMs - new Date(iso).getTime()) / 86_400_000);
@@ -171,13 +130,6 @@ type PackResult = {
   factCount: number;
 };
 
-/**
- * Render ranked facts as natural Thai lines inside `budget` chars.
- * Facts first, then quoted evidence of superseded claims (the correction),
- * then older history facts if budget remains — mirroring OpenAmika's
- * evidence-first reservation. Oversized packets are skipped, never
- * truncated mid-claim.
- */
 export function renderMemoryBlock(
   ranked: RankedMemory[],
   oldClaimsById: Map<number | string, RecallItem> = new Map(),
@@ -210,8 +162,6 @@ export function renderMemoryBlock(
   for (const fact of facts) {
     const t = fact.memory.trim().slice(0, 300);
     if (!t) continue;
-    // Evidence: a superseded claim this fact replaced stays visible as a
-    // quoted correction instead of being silently dropped.
     const evidence = fact.supersedesId != null ? oldClaimsById.get(fact.supersedesId) : undefined;
     const when = whenPhrase(fact.updated_at, now);
     const line = evidence
@@ -228,15 +178,12 @@ export function renderMemoryBlock(
   };
 }
 
-/** Full retrieval: rank + exclude window + render, OpenAmika-style schema. */
 export function retrieveMemories(
   items: RecallItem[],
   query: string,
   opts: RecallOptions & { budget?: number } = {}
 ) {
   const { ranked, excludedIds, mode } = recallMemories(items, query, opts);
-  // Evidence index: superseded claims keyed by their old row id, so each
-  // replacement fact can quote the claim it superseded.
   const oldClaimsById = new Map<number | string, RecallItem>();
   for (const item of items) {
     if (item.superseded && item.id != null) oldClaimsById.set(item.id, item);

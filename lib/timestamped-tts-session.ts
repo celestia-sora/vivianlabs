@@ -18,9 +18,7 @@ export interface TimestampedTtsSessionOptions {
   turnId: string;
   signal?: AbortSignal;
   emit: (event: Record<string, unknown>) => void;
-  /** Injection point for tests. */
   stream?: TimestampStreamFn;
-  /** Phrases fetched ahead of playback emission (default 2). */
   concurrency?: number;
 }
 
@@ -41,15 +39,7 @@ function decodeBase64(b64: string): Buffer | null {
   return bytes.byteLength > 0 ? bytes : null;
 }
 
-/**
- * Drop-in alternative to `StreamingTtsSession` that synthesizes each phrase via
- * Text-to-Dialogue `stream/with-timestamps` and emits `audio_alignment` events
- * on the turn's continuous audio timeline next to the usual `audio_chunk`s.
- *
- * Phrases are fetched with limited concurrency but emitted strictly in order;
- * later phrases buffer until earlier ones finish so timeline offsets (the audio
- * seconds already emitted) are exact.
- */
+// fetches phrases concurrently but emits strictly in order so turn timeline offsets stay exact
 export class TimestampedTtsSession {
   readonly turnId: string;
   private readonly o: TimestampedTtsSessionOptions;
@@ -168,7 +158,6 @@ export class TimestampedTtsSession {
     }
   }
 
-  /** Emits buffered output for the head job, moving on when it completes. */
   private advance(): void {
     if (this._aborted || this.fatal) return;
     for (;;) {

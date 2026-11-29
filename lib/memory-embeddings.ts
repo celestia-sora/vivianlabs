@@ -1,13 +1,4 @@
-// Gemini embedding client for memory recall — server-side only.
-//
-// Additive and optional: every failure (no key, timeout, API error,
-// malformed output) returns undefined and the recall path degrades to
-// BM25-only, exactly like OpenAmika's "BM25" fallback when no vector
-// backend is available. No embedding is ever required for chat to work.
-//
-// Model is env-driven (GEMINI_EMBEDDING_MODEL); document/query task types
-// follow the Gemini convention for retrieval.
-
+// optional gemini embeddings for memory recall; failures fall back to bm25-only
 const DEFAULT_TIMEOUT_MS = 3500;
 
 async function embedTexts(texts: string[], task: "RETRIEVAL_QUERY" | "RETRIEVAL_DOCUMENT"): Promise<number[][] | undefined> {
@@ -45,12 +36,10 @@ async function embedTexts(texts: string[], task: "RETRIEVAL_QUERY" | "RETRIEVAL_
   }
 }
 
-/** Embed one query against stored documents. */
 export function embedQuery(text: string): Promise<number[] | undefined> {
   return embedTexts([text.trim()], "RETRIEVAL_QUERY").then((rows) => rows?.[0]);
 }
 
-/** Embed extracted facts for storage next to their row. */
 export function embedDocuments(texts: string[]): Promise<number[][] | undefined> {
   return embedTexts(texts, "RETRIEVAL_DOCUMENT");
 }

@@ -21,8 +21,7 @@ interface WindOptions {
 const clamp = (value: number): number => Math.max(-1, Math.min(1, value));
 const WIND_STRENGTH = 0.5;
 
-// Cubism's own physics knows which parameters move this artist's hair/clothes.
-// Change its wind before evaluation, rather than guessing output parameter IDs.
+// drive cubism's physics wind instead of guessing hair/cloth param ids
 export function attachModelWind(canvas: HTMLCanvasElement, model: WindInternalModel, options: WindOptions = {}): () => void {
   const now = options.now ?? (() => performance.now());
   const motionPreference = options.reducedMotion ? undefined : window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -68,8 +67,6 @@ export function attachModelWind(canvas: HTMLCanvasElement, model: WindInternalMo
     if (reducedMotion()) {
       targetX = targetY = forceX = forceY = 0;
     } else {
-      // Pointer events update force, never the flutter clock. Continuous
-      // movement must stay visible instead of restarting at zero each event.
       targetX *= Math.exp(-dt / 0.65);
       targetY *= Math.exp(-dt / 0.65);
       const blend = 1 - Math.exp(-dt / 0.1);
@@ -80,8 +77,7 @@ export function attachModelWind(canvas: HTMLCanvasElement, model: WindInternalMo
     }
     if (physicsWind && originalWind) {
       const flutter = 0.92 + 0.08 * Math.sin(at / 140);
-      // The rig's horizontal wind/roll convention is opposite screen drag:
-      // map it so a leftward swipe carries hair and clothing left.
+      // rig horizontal wind is inverted relative to screen drag
       physicsWind.x = originalWind.x - forceX * 0.55 * WIND_STRENGTH * flutter;
       physicsWind.y = originalWind.y + forceY * 0.2 * WIND_STRENGTH * flutter;
     }

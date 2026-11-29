@@ -17,10 +17,7 @@ function imageResponse(image: Blob, cacheControl: string): Response {
   });
 }
 
-// Scene images are strictly private per owner and tier-gated (Selected+).
-// Browsers loading <img> / CSS backgroundImage cannot send Bearer headers, so
-// /api/scenes appends a short-lived HMAC token bound to (sceneId, userId, exp).
-// Every request still rechecks account tier and scene ownership in Supabase.
+// <img>/css can't send bearer headers, so signed ?token= is accepted and rechecked against db
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const url = new URL(request.url);

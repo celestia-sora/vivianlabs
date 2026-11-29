@@ -1,4 +1,3 @@
-/** Disposable render packages, independently bounded from licensed originals. */
 interface RenderCache { key: string; copies: Array<[string, Blob]>; bytes: number; touched: number }
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_ENTRIES = 4;
@@ -44,7 +43,6 @@ export async function loadRenderCopies(key: string): Promise<Map<string, Blob> |
       await blob.slice(0, 1).arrayBuffer();
     }
     void mutateCache((store) => {
-      // Touch only if still present; never resurrect an invalidated entry.
       const request = store.get(key);
       request.onsuccess = () => { if (request.result) store.put({ ...request.result, touched: Date.now() }, key); };
     });
@@ -54,11 +52,11 @@ export async function loadRenderCopies(key: string): Promise<Map<string, Blob> |
 export function saveRenderCopies(key: string, copies: Map<string, Blob>): Promise<void> {
   const bytes = [...copies.values()].reduce((sum, blob) => sum + blob.size, 0);
   if (!copies.size || bytes > MAX_CACHE_BYTES) return Promise.resolve();
-  // Snapshot the map now: runtime URL cleanup may clear it before the IDB write.
+  // snapshot now because runtime url cleanup may clear the map before idb writes
   const entry: RenderCache = { key, copies: [...copies], bytes, touched: Date.now() };
   return mutateCache((store) => {
     store.put(entry, key);
-    store.delete("latest"); // Retire the old single-entry format.
+    store.delete("latest"); // drop legacy single-entry key
     const request = store.getAll();
     request.onsuccess = () => {
       const entries = (request.result as RenderCache[]).sort((a, b) => a.touched - b.touched);

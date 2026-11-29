@@ -12,13 +12,7 @@ function norm(text: string): string {
   return text.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
 }
 
-/**
- * STT synchronization controller. Driven purely by Scribe transcript events
- * (partial / committed / committed_with_timestamps) — it has no playback clock
- * and shares nothing with the TTS controller. Word ids are positional
- * (`w<epoch>-<n>`), so a word keeps the same DOM element when a partial is
- * corrected or later committed; corrections therefore never duplicate words.
- */
+// positional word ids keep dom nodes stable when scribe revises a partial
 export class SttSyncController {
   private committed: SegmentedToken[] = [];
   private rawCommitted: string[] = [];
@@ -32,18 +26,12 @@ export class SttSyncController {
 
   setLanguage(language: string): void { this.language = language; }
 
-  /** Replaces the uncommitted tail with the latest partial transcript. */
   partial(text: string): void {
     this.partialWords = segmentTokens(text, this.language);
     this.partialSinceCommit = true;
   }
 
-  /**
-   * Freezes a committed segment, using ordered word timestamps when provided.
-   * A repeated commit of identical text with no partial in between (Scribe
-   * emits both `committed_transcript` and `committed_transcript_with_timestamps`)
-   * is ignored so words are never duplicated.
-   */
+  // scribe can emit both committed_transcript and committed_transcript_with_timestamps for the same text
   commit(text: string, words?: readonly SttTimedWord[]): boolean {
     const orderedText =
       text.trim() ||
@@ -63,7 +51,6 @@ export class SttSyncController {
     return true;
   }
 
-  /** Full committed text of the current utterance (for submission). */
   committedText(): string {
     return this.rawCommitted.join(" ").trim();
   }

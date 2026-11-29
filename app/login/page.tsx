@@ -5,49 +5,249 @@ import { clearAuthToken, getAuthToken, setAuthToken } from "@/lib/auth/fetch";
 
 const VIVIANAUTH_LOGIN_URL = "https://vivianauth.celestiasora.workers.dev/login";
 
-// /login is now a hop shim. The real sign-in form lives on the Cloudflare
-// Workers app (vivianAuth). This page:
-// 1. consumes `#token=...` after a successful Cloudflare sign-in,
-// 2. stores it for API calls (authFetch sends it as Bearer),
-// 3. returns to the app — or forwards to the Cloudflare login when absent.
+type LoginPhase =
+  | "checking"
+  | "ready"
+  | "logged_out"
+  | "session_expired"
+  | "verification_failed"
+  | "storage_unavailable"
+  | "auth_unavailable";
+
+const PHASE_COPY: Record<
+  Exclude<LoginPhase, "checking">,
+  { icon: string; title: string; detail: string; primaryLabel: string; showRetry?: boolean }
+> = {
+  ready: {
+    icon: "✨",
+    title: "เข้าสู่ระบบ Vivian",
+    detail: "กดปุ่มด้านล่างเพื่อไปยืนยันตัวตนและเข้าใช้งาน Vivian Labs ได้เลยนะ",
+    primaryLabel: "เข้าสู่ระบบ",
+  },
+  logged_out: {
+    icon: "👋",
+    title: "ออกจากระบบเรียบร้อยแล้ว",
+    detail: "ถ้าอยากกลับมาคุยกับ Vivian ต่อ ก็กดเข้าสู่ระบบใหม่ด้านล่างได้เลยนะ",
+    primaryLabel: "เข้าสู่ระบบอีกครั้ง",
+  },
+  session_expired: {
+    icon: "🔑",
+    title: "เซสชันหมดอายุแล้วแฮะ",
+    detail: "ระบบล้างเซสชันเก่าให้แล้วนะ จะไม่เด้งวนไปหน้าล็อกอินเอง กดปุ่มด้านล่างเมื่อพร้อมล็อกอินใหม่ได้เลย",
+    primaryLabel: "เข้าสู่ระบบใหม่",
+  },
+  verification_failed: {
+    icon: "⚠️",
+    title: "ยืนยันการเข้าสู่ระบบไม่ผ่าน",
+    detail: "โทเคนที่ได้รับมาใช้งานไม่ได้หรือหมดอายุแล้ว ลองกดเข้าสู่ระบบใหม่ หรือออกจากระบบที่หน้า Vivian Auth แล้วสลับบัญชีดูนะ",
+    primaryLabel: "ลองเข้าสู่ระบบใหม่",
+  },
+  storage_unavailable: {
+    icon: "🔒",
+    title: "บันทึกสถานะล็อกอินไม่ได้แฮะ",
+    detail: "เบราว์เซอร์บล็อกการจัดเก็บข้อมูล (เช่น โหมดส่วนตัวใน Safari หรือการตั้งค่าความเป็นส่วนตัว) ลองปิดโหมดส่วนตัวหรืออนุญาต Storage แล้วลองใหม่นะ",
+    primaryLabel: "ไปหน้าล็อกอิน",
+  },
+  auth_unavailable: {
+    icon: "☁️",
+    title: "ระบบยืนยันตัวตนขัดข้องชั่วคราว",
+    detail: "ตอนนี้เชื่อมต่อระบบยืนยันตัวตนไม่ได้ชั่วคราว ลองกดตรวจสอบอีกครั้งได้เลย โดยไม่ต้องล็อกอินใหม่",
+    primaryLabel: "ไปหน้าล็อกอิน",
+    showRetry: true,
+  },
+};
+
+type VerifyOutcome = "ok" | "access_denied" | "unauthorized" | "unavailable";
+
+async function verifySessionToken(token: string): Promise<VerifyOutcome> {
+  try {
+    const response = await fetch("/api/account", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.ok) return "ok";
+    if (response.status === 403) return "access_denied";
+    if (response.status === 401) return "unauthorized";
+    return "unavailable";
+  } catch {
+    return "unavailable";
+  }
+}
+
+// never auto-redirect back to vivianAuth on failure (avoids safari redirect loops)
 export default function LoginPage(): React.JSX.Element {
-  const [phase, setPhase] = useState<"checking" | "forwarding">("checking");
+  const [phase, setPhase] = useState<LoginPhase>("checking");
 
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const error = params.get("error");
-      if (error === "access_denied") {
+    let cancelled = false;
+    const resolveOutcome = (outcome: VerifyOutcome, failurePhase: "session_expired" | "verification_failed") => {
+      if (cancelled) return;
+      if (outcome === "ok") {
+        window.location.replace("/");
+        return;
+      }
+      if (outcome === "access_denied") {
         clearAuthToken();
         window.location.replace("/access-denied");
         return;
       }
-      const hash = window.location.hash;
-      const match = hash.match(/#token=([^&]+)/);
-      if (match?.[1]) {
-        setAuthToken(decodeURIComponent(match[1]));
-        window.history.replaceState(null, "", window.location.pathname);
-        window.location.replace("/");
-        return;
-      }
-      if (error === "session_expired") {
+      if (outcome === "unauthorized") {
         clearAuthToken();
-      } else if (getAuthToken()) {
-        window.location.replace("/");
+        setPhase(failurePhase);
         return;
       }
-    } catch {
-      // storage unavailable — fall through to the Cloudflare login
+      setPhase("auth_unavailable");
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get("error");
+    const loggedOut = params.get("logged_out") === "1";
+
+    if (error === "access_denied") {
+      clearAuthToken();
+      window.location.replace("/access-denied");
+      return;
     }
-    queueMicrotask(() => setPhase("forwarding"));
-    window.location.replace(VIVIANAUTH_LOGIN_URL);
+
+    const hash = window.location.hash;
+    const match = hash.match(/#token=([^&]+)/);
+    if (match?.[1]) {
+      let token = "";
+      try {
+        token = decodeURIComponent(match[1]);
+      } catch {
+        token = match[1];
+      }
+      window.history.replaceState(null, "", window.location.pathname);
+      if (!token || !setAuthToken(token)) {
+        queueMicrotask(() => { if (!cancelled) setPhase("storage_unavailable"); });
+        return () => { cancelled = true; };
+      }
+      void verifySessionToken(token).then((outcome) => resolveOutcome(outcome, "verification_failed"));
+      return () => { cancelled = true; };
+    }
+
+    if (error === "session_expired") {
+      clearAuthToken();
+      queueMicrotask(() => { if (!cancelled) setPhase("session_expired"); });
+      return () => { cancelled = true; };
+    }
+
+    if (error === "storage_unavailable") {
+      queueMicrotask(() => { if (!cancelled) setPhase("storage_unavailable"); });
+      return () => { cancelled = true; };
+    }
+
+    if (error) {
+      clearAuthToken();
+      queueMicrotask(() => { if (!cancelled) setPhase("verification_failed"); });
+      return () => { cancelled = true; };
+    }
+
+    if (loggedOut) {
+      clearAuthToken();
+      queueMicrotask(() => { if (!cancelled) setPhase("logged_out"); });
+      return () => { cancelled = true; };
+    }
+
+    const existingToken = getAuthToken();
+    if (existingToken) {
+      void verifySessionToken(existingToken).then((outcome) => resolveOutcome(outcome, "session_expired"));
+      return () => { cancelled = true; };
+    }
+
+    queueMicrotask(() => { if (!cancelled) setPhase("ready"); });
+    return () => { cancelled = true; };
   }, []);
 
+  if (phase === "checking") {
+    return (
+      <main style={{ display: "grid", placeItems: "center", minHeight: "100dvh", padding: 24, background: "#e0d6ff", color: "#241329" }}>
+        <p role="status" style={{ fontSize: 16 }}>
+          แป๊บนะ กำลังเช็กการล็อกอินให้…
+        </p>
+      </main>
+    );
+  }
+
+  const copy = PHASE_COPY[phase];
+
   return (
-    <main style={{ display: "grid", placeItems: "center", minHeight: "100dvh", background: "#e0d6ff", color: "#241329" }}>
-      <p role="status" style={{ fontSize: 16 }}>
-        {phase === "forwarding" ? "แป๊บนึง กำลังพาไปหน้าล็อกอิน…" : "แป๊บนะ กำลังเช็กการล็อกอินให้…"}
-      </p>
+    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 24, background: "#e0d6ff", color: "#241329" }}>
+      <section
+        style={{
+          width: "min(100%, 440px)",
+          padding: 32,
+          borderRadius: 24,
+          background: "#fffaf2",
+          boxShadow: "0 18px 60px #24132920",
+          textAlign: "center",
+        }}
+      >
+        <div aria-hidden="true" style={{ fontSize: 32, marginBottom: 12 }}>
+          {copy.icon}
+        </div>
+        <h1 style={{ margin: "0 0 12px", fontSize: 24 }}>{copy.title}</h1>
+        <p style={{ margin: "0 0 24px", lineHeight: 1.7, color: "#5f5470" }}>{copy.detail}</p>
+        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+          {copy.showRetry && (
+            <button
+              type="button"
+              onClick={() => {
+                const token = getAuthToken();
+                if (!token) {
+                  setPhase("ready");
+                  return;
+                }
+                setPhase("checking");
+                void verifySessionToken(token).then((outcome) => {
+                  if (outcome === "ok") {
+                    window.location.replace("/");
+                    return;
+                  }
+                  if (outcome === "access_denied") {
+                    clearAuthToken();
+                    window.location.replace("/access-denied");
+                    return;
+                  }
+                  if (outcome === "unauthorized") {
+                    clearAuthToken();
+                    setPhase("session_expired");
+                    return;
+                  }
+                  setPhase("auth_unavailable");
+                });
+              }}
+              style={{
+                padding: "12px 20px",
+                borderRadius: 14,
+                border: "1px solid #6f4b8b40",
+                background: "transparent",
+                color: "#6f4b8b",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              ลองตรวจสอบอีกครั้ง
+            </button>
+          )}
+          <a
+            href={VIVIANAUTH_LOGIN_URL}
+            style={{
+              display: "inline-block",
+              padding: "12px 20px",
+              borderRadius: 14,
+              background: "#6f4b8b",
+              color: "white",
+              textDecoration: "none",
+              fontWeight: 600,
+            }}
+          >
+            {copy.primaryLabel}
+          </a>
+        </div>
+      </section>
     </main>
   );
 }

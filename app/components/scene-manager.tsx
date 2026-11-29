@@ -1,6 +1,5 @@
 "use client";
-/* Private authenticated image routes intentionally use native img, avoiding an
- * unauthenticated optimizer fetch or leaking storage references. */
+/* native img avoids unauthenticated optimizer fetch on private scene routes */
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";

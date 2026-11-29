@@ -1,5 +1,3 @@
-/** Small Live2D render snapshots for Character cards. Disposable like render copies. */
-
 interface PreviewEntry {
   key: string;
   blob: Blob;
@@ -14,9 +12,7 @@ async function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("vivian-model-previews", 4);
     request.onupgradeneeded = () => {
-      // Each version purges older captures: v1 was center-cropped
-      // (headless), v2 captured the full stage frame (black on iOS),
-      // v3 lacked the #c9c9ff thumbnail backdrop.
+      // bump version to purge stale thumbnails (v1-v3 had bad crop/backdrop)
       const db = request.result;
       if (db.objectStoreNames.contains("previews")) db.deleteObjectStore("previews");
       db.createObjectStore("previews");

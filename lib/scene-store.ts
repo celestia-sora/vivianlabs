@@ -38,7 +38,6 @@ export function sceneClient(signal = AbortSignal.timeout(15_000)): SupabaseClien
 }
 function check(error: unknown): void { if (error) throw new SceneError("Scene storage is temporarily unavailable. Please try again.", 503); }
 function present(row: SceneRow): VivianScene {
-  // Only an opaque revision appears in the private app URL, never storage keys.
   const imageUrl = `/api/scenes/${row.id}/image?v=${encodeURIComponent(row.updated_at)}`;
   return { id: row.id, label: row.label, imageUrl, thumbnailUrl: `${imageUrl}&thumbnail=1`, sourceType: row.source_type, createdAt: row.created_at, updatedAt: row.updated_at };
 }
@@ -71,11 +70,10 @@ async function queueObject(db: SupabaseClient, userId: string, key: string, prov
   const { error } = await db.from("vivian_scene_image_gc").upsert({ image_key: key, user_id: userId, storage_provider: provider }, { onConflict: "image_key", ignoreDuplicates: true }); check(error);
 }
 async function removeObject(db: SupabaseClient, userId: string, key: string, provider: "supabase" | "r2" = "supabase"): Promise<void> {
-  // Queue entries survive outages; cleanup is safe even if the upload failed.
   try {
     const { error } = provider === "r2" ? (await removeCloudSceneImages(db, userId, key), { error: null }) : await db.storage.from(BUCKET).remove(objectKeys(key));
     if (!error) await db.from("vivian_scene_image_gc").delete().eq("image_key", key).eq("user_id", userId);
-  } catch { /* Retried by cleanupSceneImages. */ }
+  } catch {}
 }
 export async function saveScene(db: SupabaseClient, userId: string, input: { label: string; sourceType?: "upload" | "url"; image?: Buffer; thumbnail?: Buffer; mime?: string }, id?: string, options?: SceneStoreOptions): Promise<VivianScene> {
   if (options?.tier === "free") {
@@ -98,7 +96,6 @@ export async function saveScene(db: SupabaseClient, userId: string, input: { lab
   try {
     if (newKey && input.image && input.thumbnail) {
       const optionsUpload = { contentType: input.mime ?? "image/webp", cacheControl: "3600", upsert: false };
-      // Serialize so failures cannot leave a second upload finishing after cleanup.
       if (provider === "r2") await saveCloudSceneImages(db, userId, newKey, input.image, input.thumbnail, input.mime, options?.tier ? { tier: options.tier } : undefined);
       else {
         check((await db.storage.from(BUCKET).upload(newKey, input.image, optionsUpload)).error);
@@ -120,19 +117,17 @@ export async function saveScene(db: SupabaseClient, userId: string, input: { lab
     return present(data as SceneRow);
   } catch (error) {
     if (newKey && !committed) {
-      // A network failure can leave commit status unknown. Do not delete an
-      // object that might now be referenced; the durable queue checks later.
+      // only delete if the row really didn't commit; gc queue catches the rest
       try {
         const result = await db.from("vivian_scenes").select("id").eq("user_id", userId).eq("image_key", newKey).maybeSingle();
         if (!result.error && !result.data) await removeObject(db, userId, newKey, provider);
-      } catch { /* Cleanup queue remains. */ }
+      } catch {}
     }
     throw error;
   }
 }
 export async function deleteScene(db: SupabaseClient, userId: string, id: string): Promise<void> {
   const scene = await getScene(db, userId, id);
-  // FK atomically clears the active scene; trigger atomically queues the image.
   const { error } = await db.from("vivian_scenes").delete().eq("user_id", userId).eq("id", id); check(error);
   await removeObject(db, userId, scene.image_key, scene.storage_provider);
 }
@@ -155,10 +150,7 @@ export async function setScenePreferences(db: SupabaseClient, userId: string, va
     changes.preset = null;
   }
   if ("preset" in body) {
-    // `preset: null` means "clear the default preset" (the client sends it
-    // whenever a custom scene is selected). It must not be treated as an
-    // invalid preset, and it must not clear an activeSceneId that was set
-    // in the same patch.
+    // preset: null clears the default preset without wiping activeSceneId
     if (body.preset === null) {
       changes.preset = null;
     } else if (["day", "night"].includes(body.preset as string)) {
@@ -168,8 +160,7 @@ export async function setScenePreferences(db: SupabaseClient, userId: string, va
     }
   }
   if (Object.keys(changes).length === 3) throw new SceneError("No scene settings supplied.");
-  // Ensure row exists, then update only supplied fields; upsert partial rows
-  // would reset existing preferences to defaults on conflict.
+  // ensure row exists first so partial updates don't reset untouched fields
   check((await db.from("vivian_scene_preferences").upsert({ user_id: userId }, { onConflict: "user_id", ignoreDuplicates: true })).error);
   const { data, error } = await db.from("vivian_scene_preferences").update(changes).eq("user_id", userId).select("*").single(); check(error);
   return preferences(data);
@@ -193,7 +184,7 @@ export async function cleanupSceneImages(userId: string): Promise<void> {
       const references = await db.from("vivian_scenes").select("id").eq("user_id", userId).eq("image_key", item.image_key).maybeSingle();
       if (!references.error && !references.data) await removeObject(db, userId, item.image_key, item.storage_provider);
     }
-  } catch { /* Non-critical deferred work. */ }
+  } catch {}
 }
 function sceneDebug(message: string, extra?: Record<string, unknown>): void {
   if (process.env.NODE_ENV === "development" || process.env.JEV_DEBUG === "true") console.debug("AI Auto Scene", message, extra ?? {});
@@ -203,13 +194,10 @@ export async function loadSceneContext(userId: string | null): Promise<SceneCont
   if (!AUTO_SCENE_ENABLED) return null;
   try {
     if (!userId) { sceneDebug("context skipped: no user"); return null; }
-    // 1.2s (up from 0.6s): Supabase cold/round-trip can exceed 600ms for two
-    // sequential queries, which previously made Auto Scene silently dead.
     const db = sceneClient(AbortSignal.timeout(1200));
     const result = await db.from("vivian_scene_preferences").select("*").eq("user_id", userId).maybeSingle();
     if (result.error) { sceneDebug("context preferences error", { code: "PREF_QUERY_FAILED" }); return null; }
     if (!result.data?.auto_scene) { sceneDebug("context off"); return null; }
-    // Select ONLY semantic data for this account. No storage reads on the JEV path.
     const library = await db.from("vivian_scenes").select("id,label").eq("user_id", userId).order("created_at").limit(SCENE_MAX_COUNT);
     if (library.error) { sceneDebug("context library error", { code: "LIBRARY_QUERY_FAILED" }); return null; }
     const scenes = (library.data ?? []).map((scene) => ({ id: scene.id, label: scene.label }));
@@ -227,11 +215,9 @@ export async function executeSceneDecision(context: SceneContext | null, decisio
     if (context.activeSceneId === decision.id) { sceneDebug("execute skip: same scene"); return unchanged; }
     const db = sceneClient(AbortSignal.timeout(1200));
     const scene = await getScene(db, context.userId, decision.id);
-    // Check storage availability without downloading the background during chat.
     if (scene.storage_provider === "r2") { if (await modelObjectSize(scene.image_key) === null) { sceneDebug("execute skip: r2 missing"); return unchanged; } }
     else if ((await db.storage.from(BUCKET).info(scene.image_key)).error) { sceneDebug("execute skip: storage missing"); return unchanged; }
-    // Atomic preference check protects manual selections/toggle changes while
-    // JEV or the main provider was running, and handles concurrent replies.
+    // revision check prevents overwriting manual changes made while jev was running
     const { data, error } = await db.from("vivian_scene_preferences").update({ active_scene_id: scene.id, preset: null, revision: randomUUID(), updated_at: new Date().toISOString() }).eq("user_id", context.userId).eq("auto_scene", true).eq("revision", context.revision).select("active_scene_id").maybeSingle();
     if (error || !data) { sceneDebug("execute skip: revision mismatch"); return unchanged; }
     sceneDebug("execute switched");

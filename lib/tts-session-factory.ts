@@ -18,10 +18,6 @@ export interface TtsSessionOptions {
   emit: (event: Record<string, unknown>) => void;
 }
 
-/**
- * Word-synchronized speech (ElevenLabs Text-to-Dialogue stream with timestamps)
- * is the default. `TTS_ALIGNMENT=off` restores the unaligned WebSocket path.
- */
 export function createTtsSession(options: TtsSessionOptions): TtsSessionLike {
   if (process.env.TTS_ALIGNMENT === "off") return new StreamingTtsSession(options);
   return new TimestampedTtsSession(options);

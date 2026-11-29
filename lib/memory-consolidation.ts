@@ -36,13 +36,6 @@ export type ConsolidationStats = {
 
 export type MemoryWriteResult = "inserted" | "duplicate-bumped" | "contradiction-superseded" | "secret-blocked" | "skipped";
 
-/**
- * Phase 2 write path: exact/near-dupe bumps importance + timestamps and
- * merges source ids; contradiction inserts and supersedes the old row;
- * otherwise a plain insert. All writes also populate the v2 columns
- * (type, importance_01, source_message_ids) so legacy readers keep working.
- * Secret pre-filter re-checks here as defence in depth.
- */
 export async function writeMemoryItem(
   supabase: SupabaseClient,
   item: ExtractedItem,
@@ -128,11 +121,7 @@ async function loadCandidates(supabase: SupabaseClient, type: string, ownerKey: 
   return (data ?? []) as V2MemoryRow[];
 }
 
-/**
- * On-demand consolidation. Single-flight lease per user via memory_consolidation_runs,
- * idempotent steps, hard caps, never deletes rows (superseded_by only).
- * Failed runs mark status=failed and change nothing visible.
- */
+// single-flight per user via memory_consolidation_runs; supersedes rows instead of deleting
 export async function runConsolidation(supabase: SupabaseClient, userKey = "default"): Promise<ConsolidationStats> {
   const ownerKey = normalizeUserKey(userKey);
   const started = Date.now();
@@ -184,8 +173,6 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
     let processed = 0;
     const nowIso = new Date().toISOString();
 
-    // Stale/missing embeddings are counted now; the re-embed batch is a stub
-    // (no provider until the D4 eval) so this step performs no writes.
     stats.staleEmbeddings = rows.filter((row) => !row.embedding && !row.embedding_model).length;
 
     for (const row of rows) {
@@ -194,7 +181,6 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
         break;
       }
       processed += 1;
-      // Drop expired moods: supersede to a tombstone row instead of deleting.
       if (isExpiredMood(row, started)) {
         const tombstone = await supabase.from("memories").insert({
           user_key: ownerKey,
@@ -212,7 +198,6 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
         }
         continue;
       }
-      // Decay long-idle importance (lower only, floor 0.1).
       const decayed = decayedImportance01(importance01Of(row), row.last_accessed_at ?? row.last_used_at ?? row.updated_at, started);
       if (decayed < importance01Of(row)) {
         const { error: decayError } = await supabase.from("memories").update({
@@ -223,7 +208,6 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
         if (!decayError) stats.decayed += 1;
         continue;
       }
-      // Merge near-dupes within the batch (same type, Jaccard >= 0.85).
       for (const other of rows) {
         if (other.id === row.id || processed >= CONSOLIDATION_ITEM_CAP) continue;
         const otherType = other.type ?? null;
@@ -274,9 +258,7 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
           finished_at: new Date().toISOString(),
           stats,
         }).eq("user_key", ownerKey).eq("id", runId);
-      } catch {
-        // Lease-row finalization never blocks chat.
-      }
+      } catch {}
     }
   }
 }

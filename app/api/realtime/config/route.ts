@@ -1,8 +1,6 @@
 import { requireApiAccess } from "@/lib/auth/server";
 
-// Supabase Realtime (data layer) connection values. Sign-in no longer
-// involves Supabase, but the realtime channel still reads these public
-// values — kept in env (NEXT_PUBLIC_*) on purpose.
+// realtime still uses public supabase env even though auth moved off supabase
 export async function GET(request: Request) {
   const denied = await requireApiAccess(request);
   if (denied) return denied;

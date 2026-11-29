@@ -1,9 +1,3 @@
-/**
- * Dynamic preloader for the 3D VRM & FBX runtime (Three.js + GLTFLoader +
- * FBXLoader + @pixiv/three-vrm). Call as soon as the companion mounts so
- * module downloads overlap IndexedDB catalog and cloud loading.
- */
-
 export interface ThreeAvatarModules {
   THREE: typeof import("three");
   GLTFLoader: (typeof import("three/examples/jsm/loaders/GLTFLoader.js"))["GLTFLoader"];
@@ -39,7 +33,6 @@ export function preloadThreeModules(): Promise<ThreeAvatarModules> {
   return modulesPromise;
 }
 
-/** Reset cached module promise (used in tests). */
 export function resetThreeModulesCache(): void {
   modulesPromise = null;
 }

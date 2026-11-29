@@ -4,9 +4,7 @@ import { elevenLabsLanguageParam, normalizeSpeechLanguage } from "./elevenlabs-v
 export const ELEVENLABS_TTD_STREAM_TIMESTAMPS_URL = "https://api.elevenlabs.io/v1/text-to-dialogue/stream/with-timestamps";
 
 export interface TimestampedMessage {
-  /** Base64 PCM16 audio carried by this message (may be empty). */
   audio: string;
-  /** Raw ElevenLabs `alignment` object for the message, if present. */
   alignment: unknown;
 }
 
@@ -29,7 +27,6 @@ export class TimestampStreamError extends Error {
   }
 }
 
-/** Parses a text buffer of newline-delimited JSON objects; returns messages and the unparsed tail. */
 export function parseTimestampLines(buffer: string): { messages: TimestampedMessage[]; rest: string } {
   const messages: TimestampedMessage[] = [];
   const lines = buffer.split("\n");
@@ -54,10 +51,6 @@ function toMessage(json: unknown): TimestampedMessage | null {
   return { audio, alignment };
 }
 
-/**
- * Streams one phrase from ElevenLabs Text-to-Dialogue (eleven_v4) with
- * character alignment, yielding each message as it arrives.
- */
 export async function* streamDialogueWithTimestamps(options: TimestampStreamOptions): AsyncGenerator<TimestampedMessage> {
   const doFetch = options.fetchImpl ?? fetch;
   const language = normalizeSpeechLanguage(options.language);

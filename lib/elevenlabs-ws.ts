@@ -163,8 +163,6 @@ export class ElevenLabsDialoguePool {
     };
 
     await this.waitForOpen(ws, params.connectTimeoutMs, params.signal);
-    // Register voice and authenticate server-side in the first frame.
-    // Never log apiKey.
     ws.send(
       JSON.stringify({
         voices: [params.voiceId],
@@ -234,16 +232,12 @@ export class ElevenLabsDialoguePool {
       if (sendCloseSocket && conn.ws.readyState === WS_OPEN) {
         conn.ws.send(JSON.stringify({ close_socket: true }));
       }
-    } catch {
-      // Ignore send errors on closing socket
-    }
+    } catch {}
     try {
       if (conn.ws.readyState === WS_OPEN || conn.ws.readyState === WS_CONNECTING) {
         conn.ws.close(1000, "session closed");
       }
-    } catch {
-      // Ignore close errors
-    }
+    } catch {}
   }
 
   drainAll(): void {
@@ -261,7 +255,7 @@ export class ElevenLabsDialoguePool {
     signal?: AbortSignal,
   ): Promise<void> {
     if (signal?.aborted) {
-      try { ws.close(); } catch { /* ignore */ }
+      try { ws.close(); } catch {}
       return Promise.reject(new DOMException("Aborted", "AbortError"));
     }
     if (ws.readyState === WS_OPEN) return Promise.resolve();
@@ -297,14 +291,14 @@ export class ElevenLabsDialoguePool {
         if (settled) return;
         settled = true;
         cleanup();
-        try { ws.close(); } catch { /* ignore */ }
+        try { ws.close(); } catch {}
         reject(new DOMException("Aborted", "AbortError"));
       };
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
         cleanup();
-        try { ws.close(); } catch { /* ignore */ }
+        try { ws.close(); } catch {}
         reject(new Error("ElevenLabs WebSocket connection timed out"));
       }, timeoutMs);
 
@@ -323,12 +317,6 @@ interface QueuedInput {
   flush: boolean;
 }
 
-/**
- * Manages one active speech turn over an ElevenLabs Text-to-Dialogue v4
- * WebSocket connection. Buffers outgoing phrases until the socket opens,
- * forwards incoming base64 audio chunks immediately, supports single-retry
- * reconnect before first audio, and aborts cleanly on interruption.
- */
 export class ElevenLabsDialogueTurn {
   private readonly options: ElevenLabsTurnOptions;
   private readonly callbacks: ElevenLabsTurnCallbacks;
@@ -386,15 +374,11 @@ export class ElevenLabsDialogueTurn {
     }
   }
 
-  /** Pre-warm the WebSocket connection concurrently with LLM generation. */
   warmup(): void {
     if (this.aborted || this.finished) return;
-    void this.ensureConnected().catch(() => {
-      // Errors during warmup are handled when phrases are sent / finish() is awaited.
-    });
+    void this.ensureConnected().catch(() => {});
   }
 
-  /** Send a segmented phrase to ElevenLabs. Safe to call while connecting. */
   sendPhrase(taggedText: string, flush = false): void {
     if (this.aborted || this.finished || !taggedText.trim()) return;
     const item: QueuedInput = { text: taggedText, flush };
@@ -411,10 +395,6 @@ export class ElevenLabsDialogueTurn {
     });
   }
 
-  /**
-   * Signal that no more text will arrive for this turn, flush any buffered
-   * audio at ElevenLabs, and resolve when `is_final_audio_for_turn` arrives.
-   */
   async finish(): Promise<void> {
     if (this.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -424,7 +404,6 @@ export class ElevenLabsDialogueTurn {
     }
     this.finishing = true;
 
-    // Nothing spoken for this turn (e.g. empty or stage-direction-only text).
     if (this.sentPhrases.length === 0) {
       this.completeCleanly();
       return this.turnPromise;
@@ -458,7 +437,6 @@ export class ElevenLabsDialogueTurn {
     return this.turnPromise;
   }
 
-  /** Immediately stop synthesis, close the socket, and reject pending waits. */
   abort(): void {
     if (this.aborted || this.finished) return;
     this.aborted = true;
@@ -735,9 +713,7 @@ export class ElevenLabsDialogueTurn {
       if (this.aborted || this.finished || !this.conn || this.conn.ws.readyState !== WS_OPEN) return;
       try {
         this.conn.ws.send(JSON.stringify({ keep_alive: true }));
-      } catch {
-        // Ignore keep-alive send errors; close/error handler will run.
-      }
+      } catch {}
     }, KEEP_ALIVE_INTERVAL_MS);
     if (typeof (this.keepAliveTimer as { unref?: () => void }).unref === "function") {
       (this.keepAliveTimer as { unref: () => void }).unref();

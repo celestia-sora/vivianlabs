@@ -1,41 +1,22 @@
-/**
- * Vivian 3D Natural Motion & 24-Pose Semantic Library.
- *
- * Implements the layered semantic pipeline:
- *   LLM / Conversation State -> Semantic Motion Intent -> Pose & Emotion Resolver
- *   -> Animation Controller (vrm-procedural-mocap.ts) -> Anatomical Limits -> 3D Renderer
- *
- * Design invariants:
- *  - LLM/conversation state selects semantic pose IDs from a strict allowlist (never raw bone transforms).
- *  - Every pose declares metadata, synced facial emotion, gaze mode, transition timings, priority,
- *    and safe fallback behavior when required scene props (chair / phone) are unavailable.
- *  - Prop-dependent poses (`casual_sitting`, `phone_interaction`) resolve to safe standing fallbacks
- *    when no seat/phone prop exists rather than faking invisible objects.
- */
-
 import type { AvatarEmotion } from "./avatar-emotion.ts";
 
 export type SemanticPoseCategory = "idle" | "conversation" | "emotion" | "action";
 
 export type SemanticPoseId =
-  // A. Idle & natural behavior
   | "relaxed_idle"
   | "weight_shifting"
   | "natural_breathing"
   | "looking_around"
-  // B. Conversation & listening
   | "explaining"
   | "attentive_listening"
   | "gentle_nodding"
   | "thinking"
-  // C. Emotional expressions
   | "genuine_happiness"
   | "shy_embarrassed"
   | "confused"
   | "sad_concerned"
   | "surprised"
   | "playful_teasing"
-  // D. Daily life & interactive actions
   | "greeting_wave"
   | "pointing"
   | "arms_crossed"
@@ -47,14 +28,7 @@ export type SemanticPoseId =
   | "goodbye"
   | "phone_interaction";
 
-/**
- * 5-tier priority model (lower number = higher priority):
- *  1 = Safety / rig reset
- *  2 = Explicit user-triggered action
- *  3 = Strong conversational reaction (surprise, laughter)
- *  4 = Conversation intent (explaining, listening, thinking)
- *  5 = Background idle behavior
- */
+// 1 = safety/reset, 2 = explicit action, 3 = reaction, 4 = conversation, 5 = idle
 export type MotionPriority = 1 | 2 | 3 | 4 | 5;
 
 export type GazeTargetMode =
@@ -78,11 +52,8 @@ export interface SemanticPoseDefinition {
   blendOutSec: number;
   holdSec: number;
   loopable: boolean;
-  /** Whether this pose can be rendered natively without external scene props. */
   requiresProp?: "seat" | "phone";
-  /** Safe fallback when required prop or rig capability is unavailable. */
   fallbackId?: SemanticPoseId;
-  /** Whether to expose as a manual preview button in Character -> ท่าทาง UI. */
   showInManualUi: boolean;
 }
 
@@ -124,7 +95,6 @@ export const SEMANTIC_POSE_CATEGORY_LABELS: Record<SemanticPoseCategory, string>
 };
 
 export const SEMANTIC_POSE_LIBRARY: readonly SemanticPoseDefinition[] = [
-  // --- A. Idle & natural behavior ---
   {
     id: "relaxed_idle",
     category: "idle",
@@ -186,7 +156,6 @@ export const SEMANTIC_POSE_LIBRARY: readonly SemanticPoseDefinition[] = [
     showInManualUi: true,
   },
 
-  // --- B. Conversation & listening ---
   {
     id: "explaining",
     category: "conversation",
@@ -248,7 +217,6 @@ export const SEMANTIC_POSE_LIBRARY: readonly SemanticPoseDefinition[] = [
     showInManualUi: true,
   },
 
-  // --- C. Emotional expressions ---
   {
     id: "genuine_happiness",
     category: "emotion",
@@ -340,7 +308,6 @@ export const SEMANTIC_POSE_LIBRARY: readonly SemanticPoseDefinition[] = [
     showInManualUi: true,
   },
 
-  // --- D. Daily life & interactive actions ---
   {
     id: "greeting_wave",
     category: "action",
@@ -497,7 +464,6 @@ export const SEMANTIC_POSE_LIBRARY: readonly SemanticPoseDefinition[] = [
   },
 ];
 
-// Clean up attentive_listening's defaultEmotion to a valid AvatarEmotion | null
 const POSE_MAP = new Map<SemanticPoseId, SemanticPoseDefinition>();
 for (const def of SEMANTIC_POSE_LIBRARY) {
   const normalized: SemanticPoseDefinition =
@@ -505,7 +471,6 @@ for (const def of SEMANTIC_POSE_LIBRARY) {
   POSE_MAP.set(normalized.id, normalized);
 }
 
-/** Legacy VRM gesture IDs mapped onto the canonical 24-pose semantic IDs for backwards compatibility. */
 const LEGACY_GESTURE_ALIASES: Record<string, SemanticPoseId> = {
   shy_fidget: "shy_embarrassed",
   pout_hips: "arms_crossed",
@@ -525,10 +490,6 @@ export function getSemanticPoseDefinition(id: SemanticPoseId): SemanticPoseDefin
   return POSE_MAP.get(id) ?? POSE_MAP.get("relaxed_idle")!;
 }
 
-/**
- * Validate and resolve a SemanticMotionIntent against the 24-pose allowlist,
- * prop requirements, and priority/conflict rules.
- */
 export function resolveSemanticPose(
   intent: SemanticMotionIntent,
   context: PoseResolutionContext = {},
@@ -544,7 +505,6 @@ export function resolveSemanticPose(
 
   let def = getSemanticPoseDefinition(resolvedId);
 
-  // Enforce prop guards: never fake an invisible chair or phone
   if (def.requiresProp === "seat" && !context.hasSeatProp) {
     resolvedId = def.fallbackId ?? "relaxed_idle";
     def = getSemanticPoseDefinition(resolvedId);
@@ -559,7 +519,6 @@ export function resolveSemanticPose(
 
   const priority = intent.priority ?? def.priority;
   const activePriority = context.activePriority ?? null;
-  // Lower number = higher priority. Reject if a strictly higher-priority action currently owns the body.
   const accepted = activePriority === null || priority <= activePriority;
 
   const intensity = Math.max(0.15, Math.min(1.25, intent.intensity ?? 0.85));
@@ -593,10 +552,6 @@ const GREETING_RE = /\b(hi|hello|hey|morning|evening)\b|สวัสดี|ห�
 const GOODBYE_RE = /\b(bye|goodbye|see ya|good night|gn)\b|บาย|ลาก่อน|ฝันดี|ไปนอน|ไว้เจอกัน/i;
 const EXPLAIN_RE = /เพราะว่า|อธิบาย|วิธี|ขั้นตอน|สรุปคือ|หมายถึง|basically|because|here'?s how/i;
 
-/**
- * Deterministic conversation-intent mapper: combines detected emotion + conversational context
- * into a semantic pose intent without relying solely on brittle keywords.
- */
 export function resolveConversationPoseIntent(input: ConversationPoseInput): SemanticMotionIntent {
   const combined = `${input.userText ?? ""} ${input.reply ?? ""}`;
   const intensity = Math.max(0.35, Math.min(1.15, (input.intensity ?? 55) / 70));

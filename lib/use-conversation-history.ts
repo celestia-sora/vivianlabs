@@ -52,7 +52,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
   const acknowledged = useRef(new Set<string>()), known = useRef(new Set<string>());
   const cache = useCallback((items: HistoryConversation[]) => {
     const saved = items.map((item) => ({ ...item, cloud: known.current.has(item.id) || item.cloud, messages: item.messages.map((message) => ({ ...message, synced: message.synced || acknowledged.current.has(message.id!) })) }));
-    try { localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(saved)); } catch { /* Cloud remains primary when browser storage is unavailable. */ }
+    try { localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(saved)); } catch {}
   }, []);
   const sync = useCallback(async (): Promise<void> => {
     if (paused.current || !state.current.ready) return;
@@ -63,7 +63,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
         let hadTransientError = false;
         const staleIds = new Set<string>();
         for (const conversation of state.current.conversations) {
-          // A fresh welcome stays ephemeral until the user speaks.
+          // keep welcome-only threads local until the user sends a message
           if (!conversation.messages.some((message) => message.from === "me")) continue;
           const pending = conversation.messages.filter((message) => !message.synced && !acknowledged.current.has(message.id!));
           for (let index = 0; index < pending.length; index += 100) {
@@ -77,8 +77,6 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
               cache(state.current.conversations);
             } catch (error) {
               if (error instanceof HistoryRequestError && (error.status === 409 || error.status === 404)) {
-                // Conversation was deleted on the server or belongs to another account;
-                // stop retrying it forever and prune it from local state/cache.
                 staleIds.add(conversation.id);
                 break;
               }
@@ -104,7 +102,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
             setMessages(initialRef.current ? [initialRef.current] : []);
           }
           cache(remaining);
-          try { localStorage.setItem(HISTORY_ACTIVE_KEY, nextId); } catch { /* Optional cache. */ }
+          try { localStorage.setItem(HISTORY_ACTIVE_KEY, nextId); } catch {}
         }
         if (!hadTransientError && mounted.current && generation.current === currentGeneration) if (cloudAvailable.current) setNotice(null);
       } catch {
@@ -134,8 +132,6 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       const local = state.current.conversations.filter((item) => (!item.cloud && !known.current.has(item.id)) || ids.has(item.id));
       const merged = mergeHistory(cloud, local);
       setConversations(merged);
-      // A pristine device can restore the latest cloud thread after its local
-      // composer becomes ready. Explicit navigation or a user turn wins.
       const restoreInitial = cloudRestoreId.current === state.current.activeConversationId && !state.current.messages.some((message) => message.from === "me");
       const active = (restoreInitial ? cloud[0] : undefined) ?? merged.find((item) => item.id === state.current.activeConversationId);
       cloudRestoreId.current = null;
@@ -166,7 +162,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
         const index = Array.isArray(raw) ? raw.findIndex((item) => item.id === storedActive) : -1;
         selected = cached[index]?.id ?? cached[0]?.id ?? null;
         cached.forEach((item) => { if (item.cloud) known.current.add(item.id); item.messages.forEach((message) => { if (message.synced) acknowledged.current.add(message.id!); }); });
-      } catch { /* Corrupt caches must not block chat. */ }
+      } catch {}
       const id = selected ?? crypto.randomUUID();
       cloudRestoreId.current = selected ? null : id;
       state.current.conversations = cached;
@@ -174,8 +170,8 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       setConversations(cached); setActiveConversationId(id);
       const existing = cached.find((item) => item.id === id);
       if (existing?.messages.length) setMessages(existing.messages);
-      cache(cached); // Persist migration UUIDs before any network writes.
-      setReady(true); // The local conversation and composer are immediately usable.
+      cache(cached);
+      setReady(true);
       cancelInitial = scheduleBackgroundWork(() => { void refresh(controller.signal); });
     });
     const retry = () => { void sync().then(() => refresh(controller.signal)); };
@@ -186,7 +182,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
   useEffect(() => {
     if (!ready || !activeConversationId || paused.current) return;
     cache(conversations);
-    try { localStorage.setItem(HISTORY_ACTIVE_KEY, activeConversationId); } catch { /* Optional cache. */ }
+    try { localStorage.setItem(HISTORY_ACTIVE_KEY, activeConversationId); } catch {}
   }, [conversations, activeConversationId, ready, cache]);
   useEffect(() => {
     if (!ready || paused.current) return;
@@ -199,11 +195,8 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     setNotice(null);
     setConversations([]); setActiveConversationId(crypto.randomUUID()); setMessages([]);
     state.current.conversations = [];
-    try { localStorage.removeItem(HISTORY_CACHE_KEY); localStorage.removeItem(HISTORY_ACTIVE_KEY); } catch { /* Optional cache. */ }
+    try { localStorage.removeItem(HISTORY_CACHE_KEY); localStorage.removeItem(HISTORY_ACTIVE_KEY); } catch {}
   }, [setConversations, setActiveConversationId, setMessages, setNotice]);
-  // removeConversation deletes exactly one thread: best-effort cloud DELETE
-  // (best-effort only — local deletion always succeeds), cache update, and a
-  // safe fallback when the active conversation is the one removed.
   const removeConversation = useCallback((id: string) => {
     const remaining = state.current.conversations.filter((item) => item.id !== id);
     acknowledged.current.forEach((messageId) => {
@@ -222,7 +215,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     try {
       localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(remaining));
       localStorage.setItem(HISTORY_ACTIVE_KEY, nextId);
-    } catch { /* Cloud remains the source of truth. */ }
+    } catch {}
   }, [setConversations, setActiveConversationId, setMessages]);
   const resume = useCallback(() => { paused.current = false; }, []);
   return { messages, setMessages, conversations, activeConversationId, setActiveConversationId, ready, notice, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };

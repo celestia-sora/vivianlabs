@@ -1,16 +1,4 @@
 "use client";
-/**
- * 3D VRM & FBX Companion Stage Engine for Vivian 3.0.
- *
- * Design principles (from /grill-me):
- *  - Supports VRM (0.x & 1.0 via @pixiv/three-vrm) and FBX (via Three.js FBXLoader).
- *  - Toggleable lighting modes: "anime" (soft MToon-friendly) vs "realistic" (PBR + shadows + IBL).
- *  - User interaction is strictly position + zoom + reset (no user 3D orbit/rotation).
- *  - The engine autonomously animates the avatar: relaxed standing stance (no T-pose),
- *    breathing, subtle sway, natural blinking, smooth eye/head look-at, VRM SpringBone
- *    physics + breeze, AI emotion expressions + procedural head/body reactions,
- *    real-time audio lip-sync, and embedded/companion FBX animation clip playback.
- */
 
 import type * as ThreeTypes from "three";
 import type { VRM as VrmInstance, VRMHumanBoneName } from "@pixiv/three-vrm";
@@ -66,9 +54,7 @@ export function loadLightingMode(): LightingMode {
 export function saveLightingMode(mode: LightingMode): void {
   try {
     globalThis.localStorage?.setItem(LIGHTING_STORAGE_KEY, mode);
-  } catch {
-    /* Optional preference persistence. */
-  }
+  } catch {}
 }
 
 export interface Avatar3DRuntimeInfo {
@@ -134,7 +120,6 @@ interface LoadedAvatar {
   dispose: () => void;
 }
 
-/** Standard Mixamo → VRM Humanoid bone map for companion FBX animation retargeting. */
 const MIXAMO_TO_VRM_BONE: Record<string, VRMHumanBoneName> = {
   mixamorigHips: "hips",
   mixamorigSpine: "spine",
@@ -272,7 +257,6 @@ function discoverFbxRig(THREE: ThreeAvatarModules["THREE"], root: ThreeTypes.Obj
   return rig;
 }
 
-/** Retarget a Mixamo/humanoid FBX AnimationClip onto a VRM normalized humanoid rig. */
 function retargetFbxClipToVrm(
   THREE: ThreeAvatarModules["THREE"],
   clip: ThreeTypes.AnimationClip,
@@ -373,7 +357,6 @@ export class Avatar3DStage {
   private readonly camera: ThreeTypes.PerspectiveCamera;
   private readonly isAppleMobile: boolean;
 
-  // Lighting rig
   private lightingMode: LightingMode;
   private quality: "auto" | "original" = "auto";
   private readonly hemiLight: ThreeTypes.HemisphereLight;
@@ -384,7 +367,6 @@ export class Avatar3DStage {
   private pmremGenerator: ThreeTypes.PMREMGenerator | null = null;
   private envRenderTarget: ThreeTypes.WebGLRenderTarget | null = null;
 
-  // Active avatar state
   private avatar: LoadedAvatar | null = null;
   private transform: ModelTransform = { ...DEFAULT_MODEL_TRANSFORM };
   private stageWidth = 1;
@@ -393,7 +375,6 @@ export class Avatar3DStage {
   private baseCameraZ = 2.6;
   private baseLookY = 1.15;
 
-  // Autonomous living animation state
   private rafId: number | null = null;
   private running = false;
   private pausedByVisibility = false;
@@ -406,21 +387,18 @@ export class Avatar3DStage {
   private isBlinking = false;
   private pendingDoubleBlink = false;
 
-  // Reusable scratch objects (zero per-frame GC allocations in animation loop)
   private readonly _tmpEuler: ThreeTypes.Euler;
   private readonly _tmpWorldDelta: ThreeTypes.Quaternion;
   private readonly _tmpTargetWorld: ThreeTypes.Quaternion;
   private readonly _desiredExprs = new Map<string, number>();
   private readonly physics: Avatar3DPhysicsController;
 
-  // Look-at target (normalized screen coordinates [-1, 1])
   private pointerTargetX = 0;
   private pointerTargetY = 0;
   private pointerSmoothX = 0;
   private pointerSmoothY = 0;
   private pointerLastMovedAt = 0;
 
-  // Expressions, lip-sync & procedural emotion / full-body mocap state
   private mouthTarget = 0;
   private mouthCurrent = 0;
   private speechActivity = 0;
@@ -485,8 +463,7 @@ export class Avatar3DStage {
       alpha: true,
       antialias: !this.isAppleMobile,
       powerPreference: this.isAppleMobile ? "low-power" : "high-performance",
-      // False avoids a full-screen framebuffer copy every frame on iOS/Android TBDR GPUs.
-      // captureFaceSnapshot() renders synchronously right before reading the canvas.
+      // avoids a full framebuffer copy per frame on mobile tbdr gpus; snapshot re-renders synchronously
       preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -586,7 +563,7 @@ export class Avatar3DStage {
     if (mode === "realistic") {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.08;
-      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.enabled = !this.isAppleMobile;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       this.hemiLight.color.setHex(0xeef2ff);
@@ -611,13 +588,10 @@ export class Avatar3DStage {
           const room = new this.modules.RoomEnvironment();
           this.envRenderTarget = this.pmremGenerator.fromScene(room, 0.04);
           room.dispose();
-        } catch {
-          /* Environment map is best-effort on low-memory WebGL contexts. */
-        }
+        } catch {}
       }
       this.scene.environment = this.envRenderTarget?.texture ?? null;
     } else {
-      // "anime" — clean, bright, flattering lighting ideal for VRM MToon & anime FBX over 2D scenes
       this.renderer.toneMapping = THREE.NoToneMapping;
       this.renderer.toneMappingExposure = 1.0;
       this.renderer.shadowMap.enabled = false;
@@ -646,8 +620,7 @@ export class Avatar3DStage {
     if (!this.avatar) return;
     const realistic = this.lightingMode === "realistic";
 
-    // Count visible vertices so ultra-dense Blender sculpts (>500K verts) skip the
-    // redundant full-geometry shadow-map pass while keeping ACES + IBL + PBR lighting.
+    // skip shadow-map pass on dense sculpts (>500k verts) to keep fps up
     let visibleVertices = 0;
     this.avatar.content.traverseVisible((node) => {
       const mesh = node as ThreeTypes.Mesh;
@@ -708,10 +681,6 @@ export class Avatar3DStage {
     return { vertexCount, drawCalls };
   }
 
-  /**
-   * Downscale oversized 4K/8K textures before WebGL upload when quality is
-   * "auto" to keep VRAM safe and FPS high, and enable crisp anisotropic filtering.
-   */
   private optimizeAvatarTextures(root: ThreeTypes.Object3D, vertexCount = 0): void {
     if (typeof document === "undefined") return;
     const gpuMax = Math.max(1024, this.getMaxTextureSize() || 4096);
@@ -777,10 +746,10 @@ export class Avatar3DStage {
     const dpr = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
     const denseModel = (this.avatar?.vertexCount ?? 0) > 400_000;
     const cap = this.quality === "original"
-      ? (this.isAppleMobile ? 2 : Math.min(dpr, 2.5))
+      ? (this.isAppleMobile ? 1.5 : Math.min(dpr, 2.5))
       : denseModel
         ? (this.isAppleMobile ? 1 : 1.25)
-        : (this.isAppleMobile ? 1.5 : 2);
+        : (this.isAppleMobile ? 1.25 : 2);
     this.renderer.setPixelRatio(Math.min(Math.max(dpr, 1), cap));
   }
 
@@ -813,10 +782,6 @@ export class Avatar3DStage {
     this.camera.lookAt(0, this.baseLookY, 0);
   }
 
-  /**
-   * Apply user drag & zoom transform (position + scale ONLY — no rotation).
-   * Pixel deltas map 1:1 to world units at the avatar plane.
-   */
   setTransform(transform: ModelTransform): void {
     this.transform = clampModelTransform(transform, this.stageWidth, this.stageHeight);
     this.applyTransformToAvatar();
@@ -830,7 +795,6 @@ export class Avatar3DStage {
 
     const s = this.transform.scale;
     this.avatar.root.scale.setScalar(s);
-    // Keep anchor around upper-center so zooming focuses smoothly on face & torso
     const anchorY = this.baseLookY;
     const offsetX = this.transform.x * worldPerPixel;
     const offsetY = -this.transform.y * worldPerPixel + anchorY * (1 - s);
@@ -843,7 +807,6 @@ export class Avatar3DStage {
     this.pointerLastMovedAt = performance.now();
   }
 
-  /** Apply a bounded interactive physics impulse (e.g. tap/brush gust) to hair & clothing. */
   applyPhysicsImpulse(ix: number, iy: number, iz = 0): void {
     this.physics.addImpulse(ix, iy, iz);
   }
@@ -878,7 +841,6 @@ export class Avatar3DStage {
     this.activeVrmGestureIntensity = 1.0;
   }
 
-  /** Reset motion controller back to relaxed_idle cleanly (priority 1 safety reset). */
   resetMotionController(): void {
     this.clearReaction();
     if (this.avatar?.activeAction) {
@@ -891,10 +853,6 @@ export class Avatar3DStage {
     }
   }
 
-  /**
-   * Resolve and activate a semantic 24-pose motion intent with priority rules,
-   * prop-safe fallbacks, and synchronized facial expression + gaze.
-   */
   setSemanticPose(intent: SemanticMotionIntent): ResolvedSemanticPose {
     const resolved = resolveSemanticPose(intent, {
       hasSeatProp: false,
@@ -940,10 +898,6 @@ export class Avatar3DStage {
     return resolved;
   }
 
-  /**
-   * Apply an AI-detected emotion: updates target facial expression + triggers
-   * a smooth full-body procedural mocap gesture + optional matching clip.
-   */
   playEmotionReaction(emotion: AvatarEmotion, intensity = 55): { expression: string | null; motion: string | null } {
     if (!this.avatar) return { expression: null, motion: null };
     this.activeEmotion = emotion;
@@ -1067,10 +1021,6 @@ export class Avatar3DStage {
     return this.avatar !== null;
   }
 
-  /**
-   * Load a VRM or FBX model from scoped Blob URLs. The previous avatar stays
-   * visible until the new one is completely loaded and normalized (seamless swap).
-   */
   async loadModel(
     resources: Model3DResources,
     signal?: AbortSignal,
@@ -1345,7 +1295,6 @@ export class Avatar3DStage {
     const BACKDROP_MESH_NAME = /^(?:coast|skybox|sky_?dome|sky|dome|backdrop|background|env(?:ironment)?|world|floor|ground|stage|plane(?:_\d+)?|camera|light)$/i;
     const OUTLINE_MAT_NAME = /(?:^|[_\-\s])ol$|outline/i;
 
-    // Pass 1: Hide Rigify / Auto-Rig Pro control widget meshes before measuring character bounds
     fbx.updateMatrixWorld(true);
     fbx.traverse((obj) => {
       obj.frustumCulled = false;
@@ -1358,7 +1307,6 @@ export class Avatar3DStage {
       }
     });
 
-    // Pass 2: Hide giant unskinned skyboxes / environment backdrops that would shrink the character
     const skinnedBox = this.computeVisibleBounds(fbx, true);
     const skinnedSize = new THREE.Vector3();
     const skinnedHeight = skinnedBox.isEmpty() ? 0 : skinnedBox.getSize(skinnedSize).y;
@@ -1385,7 +1333,7 @@ export class Avatar3DStage {
       }
     });
 
-    // Pass 2.5: Share identical Skeleton instances across SkinnedMeshes (e.g. 120 meshes × 600 bones → 1 skeleton)
+    // deduplicate identical skeletons across skinned meshes
     const canonicalSkeletons = new Map<string, ThreeTypes.Skeleton[]>();
     fbx.traverseVisible((obj) => {
       const skinned = obj as ThreeTypes.SkinnedMesh;
@@ -1435,7 +1383,6 @@ export class Avatar3DStage {
       return darkOutlineMat;
     };
 
-    // Pass 3: Tune materials, auto-bind unmapped Blender/Sketchfab textures, and discover morph targets
     fbx.traverse((obj) => {
       const mesh = obj as ThreeTypes.Mesh;
       if (!mesh.isMesh || !mesh.visible) return;
@@ -1452,7 +1399,6 @@ export class Avatar3DStage {
         if (!mat) continue;
 
         if (OUTLINE_MAT_NAME.test(mat.name)) {
-          // Blender Solidify inverted-hull anime outline shell (flat unlit MeshBasicMaterial = crisp & cheap)
           retiredOutlineMats.add(mat);
           mats[mIdx] = getOutlineMaterial(mat.name);
           replacedAnyMat = true;
@@ -1512,14 +1458,12 @@ export class Avatar3DStage {
     });
     for (const oldMat of retiredOutlineMats) oldMat.dispose();
 
-    // Pass 4: Batch compatible multi-mesh FBX SkinnedMeshes by (parent, skeleton, transform, material)
-    // Cuts draw calls dramatically on multi-part Blender exports (e.g. 240 draw calls → ~11 draw calls).
     this.mergeCompatibleFbxSkinnedMeshes(fbx);
 
     const root = new THREE.Group();
     root.add(fbx);
 
-    // Ensure FBX faces camera (+Z) if facial bones indicate it was exported facing -Z
+    // flip fbx to face +Z if facial bones point away from camera
     fbx.updateMatrixWorld(true);
     const headBone = fbx.getObjectByName("Head") ?? fbx.getObjectByName("head") ?? fbx.getObjectByName("headx");
     const frontBone = fbx.getObjectByName("Nose") ?? fbx.getObjectByName("Jaw") ?? fbx.getObjectByName("Eye_L");
@@ -1623,12 +1567,6 @@ export class Avatar3DStage {
     };
   }
 
-  /**
-   * Merge non-indexed FBX SkinnedMeshes that share the exact same parent,
-   * skeleton, bindMatrix, transform, attribute layout, and material into
-   * single-material SkinnedMeshes to slash WebGL draw calls without altering
-   * skinning math or morph-targeted meshes.
-   */
   private mergeCompatibleFbxSkinnedMeshes(fbx: ThreeTypes.Group): void {
     const THREE = this.THREE;
     const animatedNodeNames = new Set<string>();
@@ -1769,10 +1707,7 @@ export class Avatar3DStage {
     }
   }
 
-  /**
-   * Compute world bounding box strictly from visible meshes (unlike Three.js
-   * `Box3.setFromObject`, which also measures hidden skyboxes & rig widgets).
-   */
+  // Box3.setFromObject includes hidden skyboxes and rig widgets, so measure visible meshes only
   private computeVisibleBounds(root: ThreeTypes.Object3D, skinnedOnly: boolean): ThreeTypes.Box3 {
     const THREE = this.THREE;
     const box = new THREE.Box3();
@@ -1832,13 +1767,10 @@ export class Avatar3DStage {
     return { avatarHeight, headWorldY };
   }
 
-  /** Full-body procedural mocap for VRM 0.x & 1.0 (weight shift, legs, fingers, speech & emotion gestures). */
   private updateVrmFullBodyMocap(vrm: VrmInstance, avatar: LoadedAvatar, dt: number): void {
-    // Smooth speech activity envelope for natural talking hand gestures
     const speechTarget = this.mouthCurrent > 0.04 ? clamp(this.mouthCurrent * 1.6, 0, 1) : 0;
     this.speechActivity = damp(this.speechActivity, speechTarget, speechTarget > this.speechActivity ? 7 : 3.5, dt);
 
-    // Smoothly crossfade built-in expressive gestures in and out of the living idle stance
     const gestureActive = this.activeVrmGesture !== null
       && (this.activeVrmGestureExpireAt === null || this.elapsedSec < this.activeVrmGestureExpireAt);
     const weightTarget = gestureActive ? 1 : 0;
@@ -1851,7 +1783,6 @@ export class Avatar3DStage {
       this.activeVrmGestureIntensity = 1.0;
     }
 
-    // Procedural emotion reaction envelope (smooth ease in & out)
     let reactHeadPitch = 0;
     let reactHeadYaw = 0;
     let reactHeadRoll = 0;
@@ -1891,7 +1822,6 @@ export class Avatar3DStage {
     applyVrmFullBodyMocap(vrm, s);
   }
 
-  /** Apply a world-space Euler rotation delta to every copy of an FBX bone (independent of local bone roll). */
   private applyWorldEulerToBones(states: readonly FbxBoneState[], wx: number, wy: number, wz: number): void {
     if (!states.length) return;
     this._tmpEuler.set(wx, wy, wz, "YXZ");
@@ -1902,7 +1832,6 @@ export class Avatar3DStage {
     }
   }
 
-  /** Autonomous breathing, subtle sway, relaxed arms, and emotion head pose for FBX rigs. */
   private applyFbxProceduralPose(rig: FbxBoneRig, t: number): void {
     const breath = Math.sin(t * 1.45);
     const sway = Math.sin(t * 0.65);
@@ -2117,7 +2046,6 @@ export class Avatar3DStage {
     }
   }
 
-  /** Capture a face-focused JPEG thumbnail from the live 3D WebGL render. */
   async captureFaceSnapshot(): Promise<Blob | null> {
     if (!this.avatar || this.isContextLost()) return null;
     this.renderer.render(this.scene, this.camera);

@@ -1,9 +1,3 @@
-/**
- * Lightweight binary metadata inspector for VRM (GLB 2.0) and FBX files.
- * Runs in both browser and Node without booting Three.js / WebGL, so package
- * validation, IndexedDB catalog creation, and tests stay fast and isolated.
- */
-
 export type ModelFormat = "vrm" | "fbx";
 
 export interface VrmMetadata {
@@ -29,11 +23,6 @@ export function isSystemExpressionName(name: string): boolean {
   return SYSTEM_VRM_EXPRESSIONS.has(name.trim().toLowerCase());
 }
 
-/**
- * Parse the GLB header + JSON chunk of a VRM file (supports both VRM 1.0
- * `VRMC_vrm` and VRM 0.x `VRM` extensions), extracting display name,
- * selectable expressions, and any embedded thumbnail image bytes.
- */
 export function inspectVrmBuffer(bytes: Uint8Array): VrmMetadata {
   if (bytes.byteLength < 20) {
     throw new Error("ไฟล์ VRM ไม่สมบูรณ์ (ขนาดไฟล์เล็กเกินไป)");
@@ -155,7 +144,6 @@ export function inspectVrmBuffer(bytes: Uint8Array): VrmMetadata {
   return { version: vrmVersion, name, expressions, thumbnailBytes, thumbnailMime };
 }
 
-/** Validate whether a buffer starts with a Binary or ASCII FBX header. */
 export function isFbxBuffer(bytes: Uint8Array): boolean {
   if (bytes.byteLength < 18) return false;
   const head = new TextDecoder("ascii", { fatal: false }).decode(bytes.subarray(0, Math.min(256, bytes.byteLength)));
@@ -167,10 +155,6 @@ export function isFbxBuffer(bytes: Uint8Array): boolean {
 const MOTION_DIR_PATTERN = /(?:^|\/)(?:motions?|animations?|anims?|poses?|mixamo)\//i;
 const MOTION_FILE_PATTERN = /(?:^|[_\-\s.])(?:anim|animation|motion|idle|wave|dance|walk|run|jump|bow|cheer|clap|sit|stand|talk|greeting|happy|sad|angry|shy|think)(?:[_\-\s.]|$)/i;
 
-/**
- * Determine whether an `.fbx` file inside a multi-file package is a companion
- * animation clip rather than a standalone avatar character.
- */
 export function isCompanionMotionFbx(path: string, allAvatarCandidates: readonly string[]): boolean {
   if (!/\.fbx$/i.test(path)) return false;
   const hasVrm = allAvatarCandidates.some((candidate) => /\.vrm$/i.test(candidate));
@@ -178,16 +162,12 @@ export function isCompanionMotionFbx(path: string, allAvatarCandidates: readonly
   if (!hasVrm && otherFbx.length === 0) return false;
   if (MOTION_DIR_PATTERN.test(path)) return true;
   if (hasVrm) {
-    // When a VRM avatar is present alongside FBX files, FBX files in the same
-    // package are very commonly Mixamo/retargetable animation clips unless
-    // explicitly placed in a separate avatar/outfit folder.
     const filename = path.split("/").at(-1)?.replace(/\.fbx$/i, "") ?? "";
     if (MOTION_FILE_PATTERN.test(filename)) return true;
   }
   return false;
 }
 
-/** Validate whether a buffer starts with a glTF 2.0 Binary header (used by .vrma animations). */
 export function isVrmaBuffer(bytes: Uint8Array): boolean {
   if (bytes.byteLength < 12) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

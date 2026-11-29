@@ -1,12 +1,4 @@
-/**
- * Word segmentation for Kinetic Center Build.
- *
- * Thai does not separate words with spaces, so we rely on `Intl.Segmenter`
- * and fall back to whitespace splitting when it is unavailable. Punctuation is
- * attached to the preceding word so it never animates as a word of its own,
- * and `spaceBefore` preserves whether real whitespace separated two words so
- * Thai phrases stay tight while English/mixed spacing stays natural.
- */
+// uses Intl.Segmenter for thai word boundaries and attaches punctuation to adjacent words
 
 export interface TimedChar {
   char: string;
@@ -44,14 +36,12 @@ function getSegmenter(locale: string): SegmenterLike | null {
   return seg;
 }
 
-/** Removes `[audio tags]` (and stray unbalanced brackets) from plain text. */
 export function stripAudioTags(text: string): string {
   return text.replace(/\[[^\]\n]{0,120}\]/gu, " ").replace(/[\[\]]/gu, "").replace(/[ \t]+/gu, " ");
 }
 
 interface Span { start: number; end: number }
 
-/** Splits `text` into word spans (UTF-16 offsets) with attached punctuation. */
 export function segmentSpans(text: string, language = "th"): Span[] {
   const spans: Span[] = [];
   if (!text) return spans;
@@ -88,7 +78,6 @@ function hadSpaceBefore(text: string, span: Span, prev: Span | undefined): boole
   return /\s/u.test(text.slice(prev.end, span.start));
 }
 
-/** Plain-text tokens with source spacing metadata (audio tags stripped). */
 export function segmentTokens(text: string, language = "th"): SegmentedToken[] {
   const clean = stripAudioTags(text);
   const spans = segmentSpans(clean, language);
@@ -98,17 +87,11 @@ export function segmentTokens(text: string, language = "th"): SegmentedToken[] {
   }));
 }
 
-/** Plain-text word list (no timing). Audio tags are ignored. */
 export function segmentText(text: string, language = "th"): string[] {
   const clean = stripAudioTags(text);
   return segmentSpans(clean, language).map((s) => clean.slice(s.start, s.end));
 }
 
-/**
- * Builds timed words from ElevenLabs character alignment. Words come from the
- * aligned (original) characters themselves, so no text/alignment re-matching
- * is needed. Bracketed audio tags are dropped.
- */
 export function wordsFromTimedChars(chars: readonly TimedChar[], language = "th", idPrefix = "w", firstIndex = 0): WordTiming[] {
   let text = "";
   const unitToChar: number[] = [];

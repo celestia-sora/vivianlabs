@@ -29,7 +29,7 @@ function requestBaseUrl(request: Request): string | undefined {
     if (host) target.host = host;
     if (target.protocol === "https:" || target.protocol === "http:") return target.origin;
   } catch {
-    // Ignore malformed URLs
+    return undefined;
   }
   return undefined;
 }
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
       baseUrl ? { baseUrl } : {},
     );
 
-    // Never expose signed approveUrl / rejectUrl to the requester.
+    // never expose signed review urls to requester
     return NextResponse.json(
       {
         request: result.request,

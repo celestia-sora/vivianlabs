@@ -1,13 +1,3 @@
-/**
- * Browser client for ElevenLabs Scribe v3 Live.
- *
- * - Authenticates with a single-use token minted by `/api/stt/token`.
- * - Streams 16 kHz PCM16, buffering until the socket opens.
- * - Keeps the whole utterance's audio (bounded) so an unexpected disconnect can
- *   be replayed into a fresh session without losing words.
- * - Uses manual commits: `commit()` resolves with the committed transcript.
- */
-
 export const SCRIBE_REALTIME_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 const SAMPLE_RATE = 16_000;
 const MAX_REPLAY_BYTES = SAMPLE_RATE * 2 * 90; // 90 s of PCM16
@@ -86,9 +76,7 @@ export class ScribeRealtimeClient {
 
   constructor(options: ScribeClientOptions) { this.o = options; }
 
-  /** True while the session is usable (or recovering) and has not hard-failed. */
   get healthy(): boolean { return !this.failed && !this.stopped; }
-  /** True once any partial/committed text has arrived. */
   get hasText(): boolean { return this.heardText; }
 
   start(): void {
@@ -96,7 +84,6 @@ export class ScribeRealtimeClient {
     void this.connect();
   }
 
-  /** Queues a PCM16 chunk (16 kHz mono); sent immediately when the socket is open. */
   sendAudio(pcm: Int16Array): void {
     if (this.stopped || this.failed || pcm.length === 0) return;
     const bytes = pcmBytes(pcm);
@@ -107,10 +94,6 @@ export class ScribeRealtimeClient {
     else this.unsent.push(bytes);
   }
 
-  /**
-   * Manual commit. Resolves with the committed transcript, `""` when nothing
-   * was recognised, or `null` on failure/timeout (caller should fall back).
-   */
   commit(timeoutMs = 3500): Promise<string | null> {
     if (this.failed) return Promise.resolve(null);
     return new Promise<string | null>((resolve) => {
@@ -127,7 +110,6 @@ export class ScribeRealtimeClient {
       this.commitWaiters.push(finish);
       this.commitRequested = true;
       if (this.canSend()) this.sendCommit();
-      // Otherwise the commit is sent right after the buffered audio on open.
     });
   }
 
@@ -137,7 +119,7 @@ export class ScribeRealtimeClient {
     this.flushWaiters(null);
     const s = this.socket;
     this.socket = null;
-    if (s) { try { s.close(1000, "done"); } catch { /* ignore */ } }
+    if (s) { try { s.close(1000, "done"); } catch {} }
     this.o.callbacks.onStatus?.("closed");
   }
 
@@ -154,7 +136,7 @@ export class ScribeRealtimeClient {
     }));
   }
 
-  /** Commit rides on 100 ms of silence so the payload is never empty. */
+  // commit rides on 100ms of silence so the payload isn't empty
   private sendCommit(): void {
     this.commitRequested = false;
     this.send(new Uint8Array(SAMPLE_RATE / 10 * 2), true);

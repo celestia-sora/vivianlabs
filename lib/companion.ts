@@ -19,12 +19,6 @@ export function defaultCompanionState(): CompanionState {
 
 export function clampScore(value: number) { return Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0))); }
 
-// --- Explicit state rules (Phase 3 §9.2) ---
-// Bounded numeric state 0..100 with named bands that map to SHORT prompt
-// hints. The model may suggest a change, but code validates and clamps it:
-// one reply can never swing state to an extreme (per-turn delta caps).
-// Mood intensity decays to neutral over time; affinity/trust/familiarity
-// are long-term and do not decay.
 export const MAX_DELTA_AFFINITY_PER_TURN = 5;
 export const MAX_DELTA_TRUST_PER_TURN = 5;
 export const MAX_DELTA_FAMILIARITY_PER_TURN = 3;
@@ -65,8 +59,6 @@ export function sanitizeCompanionState(state: CompanionState): CompanionState {
   };
 }
 
-// Model-suggested change: code validates/clamps every field and caps the
-// per-turn swing, so one reply can never jump to an extreme.
 export function validateProposedState(current: CompanionState, proposed: Partial<CompanionState>): CompanionState {
   const base = sanitizeCompanionState(current);
   return sanitizeCompanionState({
@@ -86,14 +78,13 @@ export function decayCompanionState(state: CompanionState, now = Date.now()): Co
   const steps = Math.floor(((now - last) / 3_600_000) / 2);
   if (steps < 1) return state;
   const intensity = clampScore(state.moodIntensity - steps * 8);
-  // Decay to neutral: mood returns to calm once intensity is low.
-  // Affinity/trust/familiarity persist (long-term relationship state).
+  // only mood decays over time; affinity/trust/familiarity persist
   return { ...state, mood: intensity <= 18 ? "calm" : state.mood, moodIntensity: intensity };
 }
 
 export function isMood(value: string): value is Mood { return MOODS.includes(value as Mood); }
 export function normalizeMood(value: string): Mood {
-  // Keep the legacy mood value readable; stored schema values remain unchanged.
+  // map legacy stored mood values
   return value === "tsundere" || value === "shy" ? "yandere" : isMood(value) ? value : "calm";
 }
 
@@ -104,16 +95,12 @@ export function applyConversationTurn(state: CompanionState, userText: string, r
   const positive = count(userText, /ขอบคุณ|ดีใจ|รัก|ชอบ|น่ารัก|เยี่ยม|เก่ง|อบอุ่น|thank|love|cute|great|miss you/i);
   const negative = count(userText, /โง่|ห่วย|น่าเบื่อ|เงียบไป|โกรธ|โมโห|งอน|หงุดหงิด|รำคาญ|ไปเลย|stupid|hate|shut up|annoying/i);
   const personal = count(userText, /ฉันชื่อ|ชื่อของฉัน|ฉันชอบ|ฉันไม่ชอบ|จำไว้|จำว่า|เรียกฉัน|my name|call me|remember|I live|I work/i);
-  // Keep tired/anxious distinct from sad: เหนื่อย used to force melancholy
-  // and the tired mood (and its tea-rest face) almost never appeared. Check
-  // tired before sad so "เหนื่อย" wins, while "เศร้า|เหงา" stays melancholy.
+  // check tired before sad so exhaustion doesn't always collapse into melancholy
   const tired = count(combined, /ง่วง|เพลีย|อยากนอน|เหนื่อย|อ่อนล้า|tired|sleepy|exhausted/i);
   const anxious = count(userText, /กลัว|กังวล|วิตก|กังวลใจ|ไม่ไหว|afraid|anxious|worried|scared/i);
   const sad = count(combined, /เศร้า|เหงา|ร้องไห้|เสียใจ|หดหู่|lonely|sad|cry/i);
   const playful = count(combined, /ขำ|ตลก|แกล้ง|มุก|เล่น|haha|lol|fun/i);
   const flustered = count(combined, /เขิน|หน้าแดง|ไม่ได้ห่วง|ไม่ได้รอ|หยอด|ชม|หึง|หวง|fluster|blush|tsundere|jealous|flirt|crush/i);
-  // Bounded per-turn deltas (see MAX_DELTA_* above): one reply moves
-  // affinity/trust by at most 5, familiarity by at most 3.
   const affinity = boundedDelta(state.affinity, state.affinity + (idle ? 0 : 1) + positive * 3 - negative * 4, MAX_DELTA_AFFINITY_PER_TURN);
   const trust = boundedDelta(state.trust, state.trust + personal * 4 - negative * 3, MAX_DELTA_TRUST_PER_TURN);
   const familiarity = boundedDelta(state.familiarity, state.familiarity + (idle ? 0 : 1) + personal, MAX_DELTA_FAMILIARITY_PER_TURN);
@@ -136,9 +123,6 @@ export function moodLabel(mood: Mood) {
   return labels[mood];
 }
 
-// Short state hints only (layer 3, token-capped). Tunable persona content
-// (crush, fashion, memes, agency) moved to the custom-instructions
-// persona profile — it is no longer duplicated here (Phase 3 D6).
 export function companionPromptBlock(state: CompanionState): string {
   const clean = sanitizeCompanionState(state);
   const band = affinityBand(clean.affinity);

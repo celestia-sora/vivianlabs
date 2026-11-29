@@ -16,7 +16,7 @@ export function SceneBackground({ source, preview, timing }: { source: string; p
     return () => { cancelled = true; cancelTiming(loadTiming); };
   }, [source, timing]);
   useEffect(() => {
-    // The target full image/preview/placeholder is in the DOM before this mark.
+    // dom already has the target layer before this mark
     const frame = requestAnimationFrame(() => finishTiming(timing, { cacheHit: isSceneImageReady(source), presentation: fullReady ? "full" : preview ? "preview" : "placeholder" }));
     return () => cancelAnimationFrame(frame);
   }, [source, preview, timing, fullReady]);

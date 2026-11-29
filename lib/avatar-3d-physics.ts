@@ -1,20 +1,3 @@
-/**
- * Unified 3D Secondary Physics Engine for Vivian (VRM 0.x/1.0 & FBX).
- *
- * Upgrades 3D avatar physics with:
- *  1. Framerate-independent Verlet scaling (identical feel at 30Hz, 60Hz, 90Hz, 120Hz)
- *     plus automatic substepping on frame spikes so SpringBones never jitter or tunnel.
- *  2. Multi-layered organic wind field (ambient micro-breeze + traveling gusts + per-chain
- *     spatial phase offsets) that preserves each VRM joint's authored gravityDir/gravityPower.
- *  3. Bounded inertial reaction forces from avatar drag/reposition velocity and interactive
- *     tap/brush impulses so hair, skirts, ribbons, and coats trail and settle naturally.
- *  4. Auto-generated head/chest/pelvis sphere colliders for VRM SpringBones that ship
- *     with zero authored colliders (preventing hair/cloth clipping through the body).
- *  5. Full Verlet secondary-bone chain solver for FBX models (hair, bangs, twintails,
- *     skirts, dresses, coats, capes, ribbons, ties, tails, ears, bust) with body colliders
- *     and cone angle limits — giving FBX avatars living secondary physics out of the box.
- */
-
 import type * as ThreeTypes from "three";
 import type { VRM as VrmInstance, VRMSpringBoneJoint } from "@pixiv/three-vrm";
 import type { ThreeAvatarModules } from "./model-runtime-3d.ts";
@@ -149,7 +132,6 @@ const CATEGORY_PATTERNS: ReadonlyArray<{ category: PhysicsPartCategory; pattern:
   },
 ];
 
-/** Exclude core humanoid skeleton bones from automatic FBX secondary physics discovery. */
 const CORE_HUMANOID_BONE_PATTERN =
   /(?:^|[:_\s.-])(?:root|hips?|pelvis|spine\d*|chest|upper_?chest|neck|head|jaw|chin|nose|eye(?:_?[lr])?|eyelid|eyebrow|brow|mouth|lip|tongue|shoulder|clavicle|collar|upper_?arm|lower_?arm|fore_?arm|arm|elbow|hand|wrist|thumb|index|middle|ring|pinky|little|finger|upper_?leg|lower_?leg|thigh|calf|shin|knee|leg|foot|ankle|toe|heel|ik|pole|target|ctrl|control|rig|wgt|mch|org|def_spine|def_pelvis|def_neck|def_head|センター|グルーブ|腰|上半身|下半身|首|頭|肩|腕|ひじ|手首|指|足|ひざ|足首|つま先|目)(?:[_\s.-]*[lr\d]*)?$/i;
 
@@ -172,7 +154,6 @@ export function isSecondaryPhysicsBoneName(name: string): boolean {
   return false;
 }
 
-/** Deterministic phase hash in [0, 2π) so neighboring strands sway organically out of phase. */
 export function hashBonePhase(name: string, index: number): number {
   let hash = 2166136261 ^ index;
   for (let i = 0; i < name.length; i++) {
@@ -182,11 +163,6 @@ export function hashBonePhase(name: string, index: number): number {
   return ((hash >>> 0) % 6283) / 1000;
 }
 
-/**
- * Compute framerate-independent Verlet drag & force scaling relative to 60Hz.
- * Guarantees identical damping time-constant, oscillation frequency, and rest droop
- * on 30Hz, 60Hz, 90Hz, and 120Hz displays.
- */
 export function computeFramerateIndependentParams(
   baseStiffness: number,
   baseDragForce: number,
@@ -203,10 +179,6 @@ export function computeFramerateIndependentParams(
   };
 }
 
-/**
- * Evaluate organic multi-layered wind vector (ambient breeze + traveling gusts + per-chain flutter).
- * Writes directly into `out` to remain 100% zero-GC.
- */
 export function evaluateWindField(
   elapsedSec: number,
   phase: number,
@@ -214,21 +186,17 @@ export function evaluateWindField(
   worldY: number,
   out: { x: number; y: number; z: number },
 ): void {
-  // Slow rolling gust envelope in [0.18, 1.0]
   const gustWave = 0.5 + 0.5 * Math.sin(elapsedSec * 0.42 + worldX * 1.15 - worldY * 0.45);
   const gust = 0.22 + 0.78 * gustWave * gustWave;
 
-  // Primary gentle lateral breeze + secondary harmonic + per-strand phase turbulence
   const primaryX = Math.sin(elapsedSec * 0.85 + phase * 0.35) * 0.065;
   const flutterX = Math.sin(elapsedSec * 2.15 + phase + worldY * 2.2) * 0.032;
   const microX = Math.cos(elapsedSec * 3.7 + phase * 1.7) * 0.014;
 
-  // Gentle depth (front/back) breathing wave so hair/skirts lift softly in 3D space
   const breezeZ =
     Math.sin(elapsedSec * 0.72 + phase * 0.5 + 1.1) * 0.038 +
     Math.cos(elapsedSec * 1.9 + phase * 1.3) * 0.018;
 
-  // Subtle upward lift during stronger gusts
   const liftY = (gust - 0.35) * 0.018 * (0.5 + 0.5 * Math.sin(elapsedSec * 1.6 + phase));
 
   out.x = (primaryX + flutterX + microX) * gust;
@@ -290,10 +258,6 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
-/**
- * Manages enhanced secondary physics for either a VRM avatar (augmenting `@pixiv/three-vrm`'s
- * SpringBoneManager) or an FBX avatar (running a dedicated Verlet chain solver with body colliders).
- */
 export class Avatar3DPhysicsController {
   private readonly THREE: ThreeAvatarModules["THREE"];
   private readonly VRM: ThreeAvatarModules["VRM"];
@@ -306,7 +270,6 @@ export class Avatar3DPhysicsController {
   private fbxJoints: FbxSpringJoint[] = [];
   private fbxColliders: BodySphereCollider[] = [];
 
-  // Inertial & interactive impulse state (smoothed, bounded, zero-GC)
   private impulseX = 0;
   private impulseY = 0;
   private impulseZ = 0;
@@ -315,7 +278,7 @@ export class Avatar3DPhysicsController {
   private lastRootZ = 0;
   private hasLastRootPos = false;
 
-  // Scratch vectors/quaternions/matrices for zero-GC per-frame updates
+  // scratch objects to avoid per-frame allocations
   private readonly _wind = { x: 0, y: 0, z: 0 };
   private readonly _worldPos: ThreeTypes.Vector3;
   private readonly _forceVec: ThreeTypes.Vector3;
@@ -377,20 +340,12 @@ export class Avatar3DPhysicsController {
     this.hasLastRootPos = false;
   }
 
-  /**
-   * Inject an interactive impulse (e.g. from user drag flick, tap/brush, or expressive jump).
-   * Values are in world-ish acceleration units and safely clamped so chains never explode.
-   */
   addImpulse(ix: number, iy: number, iz = 0): void {
     this.impulseX = clamp(this.impulseX + ix, -0.75, 0.75);
     this.impulseY = clamp(this.impulseY + iy, -0.55, 0.55);
     this.impulseZ = clamp(this.impulseZ + iz, -0.55, 0.55);
   }
 
-  /**
-   * Attach to a loaded VRM avatar: capture every SpringBone joint's authored baseline,
-   * classify its body part, and auto-add lightweight body colliders if the model has none.
-   */
   attachVrm(vrm: VrmInstance, root: ThreeTypes.Object3D): void {
     this.clear();
     this.mode = "vrm";
@@ -400,7 +355,6 @@ export class Avatar3DPhysicsController {
     const mgr = vrm.springBoneManager;
     if (!mgr) return;
 
-    // Auto-add basic head/chest/hips colliders ONLY if the model has SpringBones with zero colliders
     const jointsArr = Array.from(mgr.joints);
     const hasAnyCollider = jointsArr.some((j) => j.colliderGroups.length > 0);
     if (!hasAnyCollider && jointsArr.length > 0 && vrm.humanoid) {
@@ -470,17 +424,12 @@ export class Avatar3DPhysicsController {
     }
   }
 
-  /**
-   * Attach to a loaded FBX avatar: discover secondary physics bone chains (hair, skirts,
-   * coats, ribbons, tails, ears, bust) and build head/chest/hips body sphere colliders.
-   */
   attachFbx(fbxRoot: ThreeTypes.Object3D, avatarRoot: ThreeTypes.Object3D, animatedNodeNames?: ReadonlySet<string>): void {
     this.clear();
     this.mode = "fbx";
     this.captureRootPos(avatarRoot);
     fbxRoot.updateMatrixWorld(true);
 
-    // 1. Discover body sphere colliders from core humanoid bones
     const colliderCandidates: Array<{ patterns: RegExp[]; offsetY: number; radius: number }> = [
       { patterns: [/^(?:mixamorig\d*)?head$/i, /(?:^|[:_\s])head$/i, /頭/], offsetY: 0.07, radius: 0.11 },
       { patterns: [/^(?:mixamorig\d*)?(?:chest|spine_?0?2|upper_?chest)$/i, /上半身2/], offsetY: 0.03, radius: 0.13 },
@@ -508,7 +457,6 @@ export class Avatar3DPhysicsController {
       }
     }
 
-    // 2. Discover secondary physics bones in parent-first traversal order (so chains update top-down)
     const discovered: Array<{ bone: ThreeTypes.Object3D; category: PhysicsPartCategory }> = [];
     const seen = new Set<ThreeTypes.Object3D>();
     const visit = (node: ThreeTypes.Object3D, inheritedCategory: PhysicsPartCategory | null) => {
@@ -523,7 +471,6 @@ export class Avatar3DPhysicsController {
             seen.add(node);
             discovered.push({ bone: node, category: nextCategory });
           } else if (inheritedCategory && !CORE_HUMANOID_BONE_PATTERN.test(name)) {
-            // Child bone inside an already-matched secondary chain (e.g. Hair_01 -> Hair_02 -> Hair_03)
             seen.add(node);
             discovered.push({ bone: node, category: inheritedCategory });
           } else {
@@ -539,7 +486,6 @@ export class Avatar3DPhysicsController {
     };
     visit(fbxRoot, null);
 
-    // 3. Build Verlet joints for every discovered bone (capped at 160 joints for mobile GPU/CPU budget)
     const THREE = this.THREE;
     const bonePos = new THREE.Vector3();
     const childPos = new THREE.Vector3();
@@ -549,7 +495,6 @@ export class Avatar3DPhysicsController {
       const { bone, category } = discovered[i];
       const childBone = bone.children.find((c) => (c as ThreeTypes.Bone).isBone || c.type === "Bone") ?? null;
 
-      // Skip leaf tips with zero length unless they are single-bone bust/ear/ribbon jiggle bones
       bone.getWorldPosition(bonePos);
       let boneLength = 0.08;
       const boneAxis = new THREE.Vector3(0, -1, 0);
@@ -563,7 +508,6 @@ export class Avatar3DPhysicsController {
           boneAxis.copy(childBone.position).normalize();
         }
       } else if (category !== "bust" && category !== "ear" && category !== "ribbon") {
-        // Pure leaf end-effector of a multi-bone chain doesn't need its own rotation
         continue;
       }
 
@@ -603,10 +547,6 @@ export class Avatar3DPhysicsController {
     this.hasLastRootPos = true;
   }
 
-  /**
-   * Track smooth root displacement (e.g. user dragging the avatar) and convert it into
-   * a bounded inertial reaction force so hair & clothing trail behind gracefully.
-   */
   private updateDragInertia(root: ThreeTypes.Object3D, dt: number): void {
     const rx = root.position.x;
     const ry = root.position.y;
@@ -627,19 +567,17 @@ export class Avatar3DPhysicsController {
     const vy = dy / safeDt;
     const vz = dz / safeDt;
 
-    // Ignore huge teleports (e.g. resize / instant reset) so SpringBones don't snap
+    // skip teleports (resize/reset) so springbones don't snap
     if (Math.hypot(dx, dy, dz) > 0.45) {
       return;
     }
 
-    // Opposite to root movement = inertial lag force
     if (Math.abs(vx) > 0.01 || Math.abs(vy) > 0.01 || Math.abs(vz) > 0.01) {
       this.impulseX = clamp(this.impulseX - vx * 0.055, -0.75, 0.75);
       this.impulseY = clamp(this.impulseY - vy * 0.045, -0.55, 0.55);
       this.impulseZ = clamp(this.impulseZ - vz * 0.04, -0.55, 0.55);
     }
 
-    // Exponentially decay impulses back to rest
     this.impulseX = damp(this.impulseX, 0, 5.2, dt);
     this.impulseY = damp(this.impulseY, 0, 5.2, dt);
     this.impulseZ = damp(this.impulseZ, 0, 5.2, dt);
@@ -648,21 +586,14 @@ export class Avatar3DPhysicsController {
     if (Math.abs(this.impulseZ) < 0.0005) this.impulseZ = 0;
   }
 
-  /**
-   * Step VRM components + enhanced framerate-independent SpringBone physics.
-   * Replaces a raw `vrm.update(dt)` call so humanoid/lookAt/expressions update once per frame
-   * while SpringBones run with framerate-independent Verlet scaling, organic wind, and inertia.
-   */
   updateVrm(vrm: VrmInstance, root: ThreeTypes.Object3D, elapsedSec: number, dt: number): void {
     this.updateDragInertia(root, dt);
 
-    // 1. Update core VRM systems once per frame (matching VRMCore.update + nodeConstraintManager)
     vrm.humanoid?.update();
     vrm.lookAt?.update(dt);
     vrm.expressionManager?.update();
     vrm.nodeConstraintManager?.update();
 
-    // 2. Step SpringBoneManager with framerate-independent scaling + organic wind + drag inertia
     const mgr = vrm.springBoneManager;
     if (mgr && this.vrmJoints.length > 0) {
       const substeps = dt > MAX_SUBSTEP_DT ? Math.min(MAX_SUBSTEPS, Math.ceil(dt / REF_DT)) : 1;
@@ -677,7 +608,6 @@ export class Avatar3DPhysicsController {
 
           evaluateWindField(stepTime, entry.phase, this._worldPos.x, this._worldPos.y, this._wind);
 
-          // Combine authored gravity + organic per-strand wind + bounded drag/tap inertia
           const fx =
             entry.baseGravityDir.x * entry.baseGravityPower +
             this._wind.x * entry.windScale +
@@ -717,7 +647,6 @@ export class Avatar3DPhysicsController {
       mgr.update(dt);
     }
 
-    // 3. Update MToon materials (UV animation, etc.)
     const materials = (vrm as unknown as { materials?: Array<{ update?: (d: number) => void }> }).materials;
     if (materials) {
       for (let i = 0; i < materials.length; i++) {
@@ -726,10 +655,6 @@ export class Avatar3DPhysicsController {
     }
   }
 
-  /**
-   * Step FBX Verlet secondary-bone chains with organic wind, drag inertia,
-   * angular cone limits, and head/chest/hips body sphere colliders.
-   */
   updateFbx(root: ThreeTypes.Object3D, elapsedSec: number, dt: number): void {
     this.updateDragInertia(root, dt);
     if (!this.fbxJoints.length) return;
@@ -737,7 +662,6 @@ export class Avatar3DPhysicsController {
     root.updateMatrixWorld(true);
     const rootScale = Math.max(0.05, Math.abs(root.scale.y) || 1);
 
-    // Update collider world centers once per frame in world meters
     for (let c = 0; c < this.fbxColliders.length; c++) {
       const col = this.fbxColliders[c];
       col.bone.getWorldPosition(col.worldCenter);
@@ -763,7 +687,6 @@ export class Avatar3DPhysicsController {
         this._initWorldMatInv.copy(this._initWorldMat).invert();
         this._worldPos.setFromMatrixPosition(j.bone.matrixWorld);
 
-        // Rest-pose direction in world space
         this._restDir.copy(j.boneAxis).transformDirection(this._initWorldMat).normalize();
 
         evaluateWindField(stepTime, j.phase, this._worldPos.x, this._worldPos.y, this._wind);
@@ -775,7 +698,6 @@ export class Avatar3DPhysicsController {
         const scaled = computeFramerateIndependentParams(j.stiffness, j.dragForce, 1.0, subDt);
         const forceScale = subDt * (subDt / REF_DT);
 
-        // Verlet step: nextTail = current + inertia * (1 - drag) + stiffness * restDir + externalForce
         this._vA.subVectors(j.currentTail, j.prevTail).multiplyScalar(1 - scaled.dragForce);
         this._nextTail
           .copy(j.currentTail)
@@ -783,7 +705,6 @@ export class Avatar3DPhysicsController {
           .addScaledVector(this._restDir, scaled.stiffness * subDt)
           .addScaledVector(this._forceVec.set(fx, fy, fz), forceScale);
 
-        // Normalize direction from joint origin
         this._vB.subVectors(this._nextTail, this._worldPos);
         const dist = this._vB.length();
         if (dist > 1e-6) {
@@ -792,10 +713,8 @@ export class Avatar3DPhysicsController {
           this._vB.copy(this._restDir);
         }
 
-        // Enforce angular cone limit around rest direction so skirts/hair never invert
         const dot = clamp(this._vB.dot(this._restDir), -1, 1);
         if (dot < j.maxAngleCos) {
-          // Project onto cone boundary
           this._vC.copy(this._vB).addScaledVector(this._restDir, -dot);
           const perpLen = this._vC.length();
           if (perpLen > 1e-6) {
@@ -811,11 +730,9 @@ export class Avatar3DPhysicsController {
           }
         }
 
-        // Reconstruct constrained tail at exact scaled boneLength
         const scaledBoneLength = j.boneLength * rootScale;
         this._nextTail.copy(this._worldPos).addScaledVector(this._vB, scaledBoneLength);
 
-        // Resolve sphere collisions against head / chest / hips
         for (let c = 0; c < this.fbxColliders.length; c++) {
           const col = this.fbxColliders[c];
           const minDist = (col.radius + j.hitRadius) * rootScale;
@@ -825,7 +742,6 @@ export class Avatar3DPhysicsController {
             const d = Math.sqrt(dSq);
             this._vC.divideScalar(d);
             this._nextTail.copy(col.worldCenter).addScaledVector(this._vC, minDist);
-            // Re-project to bone length after push-out
             this._vB.subVectors(this._nextTail, this._worldPos).normalize();
             this._nextTail.copy(this._worldPos).addScaledVector(this._vB, scaledBoneLength);
           }
@@ -834,7 +750,6 @@ export class Avatar3DPhysicsController {
         j.prevTail.copy(j.currentTail);
         j.currentTail.copy(this._nextTail);
 
-        // Convert world tail direction back to bone local space & apply rotation
         this._vA.copy(this._nextTail).applyMatrix4(this._initWorldMatInv).normalize();
         this._quatA.setFromUnitVectors(j.boneAxis, this._vA);
         j.bone.quaternion.copy(j.initialLocalRotation).multiply(this._quatA);

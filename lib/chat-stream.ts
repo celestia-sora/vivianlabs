@@ -5,7 +5,7 @@ export interface ChatStreamControl {
   emitReply: (status: number, data: unknown) => void;
 }
 
-/** Consume provider SSE without exposing unsanitized dialogue to the UI. */
+// consume provider sse without exposing unsanitized dialogue to the ui
 export async function readProviderStream(
   response: Response,
   format: "openai" | "gemini",
@@ -41,8 +41,7 @@ export async function readProviderStream(
     while (true) {
       const chunk = await reader.read();
       buffer += decoder.decode(chunk.value, { stream: !chunk.done });
-      // Normalize line endings only at complete event boundaries (a CRLF may
-      // straddle two network chunks).
+      // normalize line endings per event since crlf can split across chunks
       let boundary: RegExpExecArray | null;
       while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
         event(buffer.slice(0, boundary.index).replaceAll("\r\n", "\n"));
@@ -58,8 +57,7 @@ export async function readProviderStream(
   finally { reader.releaseLock(); }
 }
 
-/** Timing-only NDJSON contains no partial dialogue. The final reply retains the
- * existing sanitized JSON contract and authenticated error status. */
+// timing-only ndjson; final reply keeps the sanitized json contract
 export function timedChatResponse(
   reply: (
     firstToken: (provider: string, timing?: TokenTiming) => void,

@@ -35,6 +35,8 @@ test('access, rate limit, missing key and empty upload prevent provider calls',a
 });
 test('upstream rejection, network failure and invalid JSON remain controlled errors',async()=>{
  assert.equal((await handler(async()=>new Response('private provider error',{status:429}))()).status,429);
+ assert.equal((await handler(async()=>new Response('invalid key',{status:401}))()).status,502);
+ assert.equal((await handler(async()=>new Response('forbidden',{status:403}))()).status,502);
  assert.equal((await handler(async()=>{throw new Error('network');})()).status,504);
  assert.equal((await handler(async()=>new Response('not json'))()).status,504);
  const empty=await handler(async()=>Response.json({}))();assert.deepEqual(await empty.json(),{text:''});

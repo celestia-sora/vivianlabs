@@ -21,7 +21,7 @@ import { subscribeModelLibrary } from "@/lib/model-library-realtime";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { historyMessage, HISTORY_CACHE_KEY, type HistoryMessage, type HistoryConversation } from "@/lib/chat-history";
 import { deleteCloudHistory } from "@/lib/chat-history-client";
-import { authFetch, getAuthToken } from "@/lib/auth/fetch";
+import { authFetch, getAuthToken, setAuthToken } from "@/lib/auth/fetch";
 import { speechText } from "@/lib/speech";
 import { KineticText } from "@/components/KineticText";
 import { KineticStore } from "@/lib/kinetic/types";
@@ -31,7 +31,7 @@ import { SttSyncController } from "@/lib/kinetic/stt-sync";
 import { ScribeRealtimeClient } from "@/lib/scribe-realtime";
 import { startPcmCapture, type PcmCapture } from "@/lib/pcm-capture";
 import { hapticFeedback, hapticPatterns } from "@/lib/haptics";
-import { decayCompanionState, type CompanionState, defaultCompanionState, normalizeMood, moodLabel, type Mood } from "@/lib/companion";
+import { decayCompanionState, type CompanionState, defaultCompanionState, normalizeMood, moodLabel } from "@/lib/companion";
 import { detectLive2DEmotion, resolveLive2DExpression, resolveLive2DMotion } from "@/lib/live2d-emotion";
 import { createExpressionStack, loadExpressionParameterSets, SAVED_EXPRESSION_STACK_FILE, SAVED_EXPRESSION_STACK_NAME } from "@/lib/live2d-expression-stack";
 import { MODEL_CONFIG, type ModelKey } from "@/lib/models";
@@ -74,7 +74,6 @@ async function availableModelPackage(pack: ModelPackage, cloud: CloudLibrary | P
   return singleFlightModel(pack.id, (sharedSignal) => hydrateModelPackage(pack, {
     signal: sharedSignal,
     recover: cloud ? async () => {
-      // A readable local cache never waits for the cloud request.
       const library = await cloud;
       sharedSignal.throwIfAborted();
       const remote = library?.models.find((model) => model.id === pack.id);
@@ -115,7 +114,6 @@ const LANGUAGE_OPTIONS: Array<{ code: SpeechLanguage; label: string; nativeName:
   { code: "ko", label: "ภาษาเกาหลี", nativeName: "KR" },
   { code: "zh", label: "ภาษาจีน", nativeName: "CN" },
 ];
-// Quick actions shown as a frosted glass row above the orb on double-tap.
 const ORB_DIRECTIONS: Array<{ key: OrbDirection; icon: IconName; label: string }> = [
   { key: "mic", icon: "mic", label: "ไมค์" },
   { key: "camera", icon: "video", label: "กล้อง" },
@@ -127,8 +125,7 @@ const PRESET_SCENE_IMAGES = Object.values(BACKGROUNDS);
 const APP_CODENAME = "None";
 const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 const CHAT_TIMEOUT_MS = 35000;
-// The server aborts Fish at 14 seconds. Give the response a small transport
-// margin, then always release the sending state instead of leaving "Thinking".
+// server aborts tts at 14s; small margin so ui never stays stuck
 const TTS_TIMEOUT_MS = 17000;
 const STT_TIMEOUT_MS = 28000;
 const AUDIO_UNLOCK_MS = 1200;
@@ -162,21 +159,23 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [limitModalOpen, setLimitModalOpen] = useState(false);
 
-  // Sign-in gate (Cloudflare flow): the bearer token lives in localStorage
-  // (vivian_auth_token). Consume `#token=...` first, then enforce login.
+  // bearer token lives in localStorage; /login handles failures without bouncing back
   useEffect(() => {
     try {
       const match = window.location.hash.match(/#token=([^&]+)/);
       if (match?.[1]) {
-        window.localStorage.setItem("vivian_auth_token", decodeURIComponent(match[1]));
+        const token = decodeURIComponent(match[1]);
         window.history.replaceState(null, "", window.location.pathname);
+        if (!setAuthToken(token)) {
+          window.location.replace("/login?error=storage_unavailable");
+        }
         return;
       }
-      if (!window.localStorage.getItem("vivian_auth_token")) {
+      if (!getAuthToken()) {
         window.location.replace("/login");
       }
     } catch {
-      // Storage unavailable — let the API 401s drive the flow
+      window.location.replace("/login?error=storage_unavailable");
     }
   }, []);
 
@@ -210,7 +209,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         void sceneLibraryRef.current?.refresh().catch(() => {});
       }
     } catch {
-      // Companion remains usable on cached/local state if /api/account is temporarily unavailable.
+      // stay usable on local state if /api/account is down
     } finally {
       if (!signal?.aborted) setAccountLoading(false);
     }
@@ -239,6 +238,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   refreshAccountRef.current = refreshAccount;
   const refreshAccountStable = useCallback(() => refreshAccountRef.current(), []);
   const [avatarMode, setAvatarModeState] = useState<AvatarMode>("live2d");
+  const [avatarModeReady, setAvatarModeReady] = useState(false);
   const avatarModeRef = useRef<AvatarMode>("live2d");
   avatarModeRef.current = avatarMode;
   useEffect(() => {
@@ -246,6 +246,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const saved = window.localStorage.getItem(AVATAR_MODE_STORAGE_KEY);
       if (saved === "3d") queueMicrotask(() => setAvatarModeState("3d"));
     } catch { /* Optional preference persistence. */ }
+    queueMicrotask(() => setAvatarModeReady(true));
   }, []);
   const switchAvatarMode = useCallback((next: AvatarMode) => {
     setAvatarModeState(next);
@@ -295,12 +296,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const chatStreamAbortRef = useRef<AbortController | null>(null);
   const userInterruptedRef = useRef(false);
   const audioStreamingRef = useRef<AudioStreamingManager | null>(null);
-  // Kinetic Center Build (Vivian side): word-synchronized speech text driven by the audio clock.
   const [vivianKinetic] = useState(() => new KineticStore());
   const [ttsSync] = useState(() => new TtsSyncController());
   const [ttsTracker] = useState(() => new TtsAlignmentTracker());
   const kineticLoopRef = useRef<number | null>(null);
-  // Kinetic Center Build (user side): live Scribe v3 Live transcript. Separate controller and no shared clock.
   const [userKinetic] = useState(() => new KineticStore());
   const [sttSync] = useState(() => new SttSyncController());
   const scribeRef = useRef<ScribeRealtimeClient | null>(null);
@@ -339,11 +338,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [radialOpen, setRadialOpen] = useState(false);
   const radialOpenRef = useRef(false);
   const orbPointerRef = useRef<{ x: number; y: number } | null>(null);
-  // Push-to-talk: hold ≈220ms starts recording; release stops and transcribes.
   const orbHoldTimerRef = useRef<number | null>(null);
   const orbPttActiveRef = useRef(false);
   const orbLastTapRef = useRef(0);
-  // Live mic loudness lives in a MotionValue so 60fps updates never re-render.
+  // MotionValue avoids 60fps react re-renders
   const micAmplitude = useMotionValue(0);
   const [sttPreview, setSttPreview] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -412,11 +410,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const live2dBusy = startupModelPending || modelSwitchPending || modelStatus === "loading";
   live2dBusyRef.current = live2dBusy;
 
-  // Ease-out / asymptotic upload bar: the displayed value always moves
-  // toward a simulation that starts fast and saturates below 100% until the
-  // real step finishes. Each import stage resets the curve.
-  // State updates are throttled (~12fps + only on change) so the main
-  // thread stays responsive while the bar is visible.
+  // ease-out progress bar, throttled ~12fps so main thread stays responsive
   useEffect(() => {
     if (!modelImporting) {
       displayedImportRef.current = 0;
@@ -462,8 +456,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
   }, [modelImporting]);
 
-  // Watchdog: never let the full-screen preloader lock the UI forever.
-  // If a model load stalls, surface an error so chat/scroll work again.
+  // watchdog so a stalled model load doesn't lock the ui
   useEffect(() => {
     if (!live2dBusy) return;
     const timer = window.setTimeout(() => {
@@ -495,7 +488,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }), [cloudLibrary, live2dBusy, modelCarouselEntries, modelPreviews, modelStatus, pendingModelId, activeModelId]);
   const [preferencesReady, setPreferencesReady] = useState(false);
   const avatar3d = useAvatar3D({
-    enabled: avatarMode === "3d",
+    enabled: avatarModeReady && avatarMode === "3d",
     accountId,
     preferencesReady,
     canvasRef: canvas3dRef,
@@ -589,7 +582,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    // Start the PIXI/Live2D module download now only when Live2D is active.
     if (localStorage.getItem("vivian-avatar-mode") !== "3d") void preloadLive2DModules().catch(() => {});
     const localRequest = loadModelCatalog().catch(() => [] as ModelPackage[]);
     let cancelCloudStart: (() => void) | undefined;
@@ -599,7 +591,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         void getCloudModels(AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])).then(resolve, () => resolve(null));
       };
       if (local.some((pack) => isModelVisible(pack, accountId))) cancelCloudStart = scheduleBackgroundWork(start);
-      else start(); // A cloud-only active model remains critical work.
+      else start();
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     }));
     modelCloudRequestRef.current = cloudRequest;
@@ -619,7 +611,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             setModelStatus("error");
             setModelNotice("โมเดลโหลดสะดุดไปสองรอบอะ กด 'โหลดโมเดลใหม่อีกที' เพื่อใช้โหมดออโต้ดูนะ");
           }
-        } catch { /* Storage restrictions do not block chat. */ }
+        } catch { /* ignore storage errors */ }
         return paused;
       };
       const startupPaused = restoreStartup(selected);
@@ -629,7 +621,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       setActiveModelId(selected);
       if (selected && !startupModelResolvedRef.current) setStartupModelPending(true);
       setModelSelectionResolved(false);
-      // Render cached originals immediately; cloud latency is independent.
       if (selected) setModelsReady(true);
       const cloud = await cloudRequest;
       if (cancelled) return;
@@ -640,7 +631,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       }
       const live2dCloudModels = cloud.models.filter((model) => !Array.isArray(model.manifests) || model.manifests.some((entry) => /\.model3\.json$/i.test(entry.path)));
       setModelPackages((current) => {
-        // Retain hydrated object identities so catalog sync doesn't reload GPU assets.
+        // keep hydrated object refs so catalog sync doesn't reload gpu assets
         const sharedIds = new Set(live2dCloudModels.filter((model) => model.scope === "shared").map((model) => model.id));
         const merged = current.filter((pack) => !pack.cloudOwner || live2dCloudModels.some((model) => model.id === pack.id))
           .map((pack) => sharedIds.has(pack.id) && pack.cloudOwner !== "shared" ? { ...pack, cloudOwner: "shared" } : pack);
@@ -662,8 +653,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (selected && !startupModelResolvedRef.current) setStartupModelPending(true);
       setModelSelectionResolved(true);
       refreshSnapshots(allPackages);
-      // Background preload is deferred until the selected model reaches
-      // first frame (modelStatus === "ready"). See the priority effect below.
     })().catch(() => {
       if (!cancelled) setModelNotice("เข้าคลังโมเดลในเครื่องไม่ได้แฮะ ลองรีเฟรชอีกทีนะ");
     }).finally(() => { if (!cancelled) { setModelSelectionResolved(true); setModelsReady(true); } });
@@ -680,9 +669,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     if (pendingModelId && pendingModelId === activeModelId) queueMicrotask(() => setPendingModelId(null));
   }, [activeModelId, pendingModelId]);
 
-  // Priority: the selected model owns initialization until first frame
-  // (modelStatus === "ready"). Background preloading for other packages
-  // starts only after that point and pauses immediately on any new load.
+  // only preload other models after active model hits first frame
   useEffect(() => {
     if (avatarMode !== "live2d" || modelStatus !== "ready" || !activeModelId) {
       stopBackgroundPreload();
@@ -690,8 +677,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     }
     startBackgroundPreload(modelPackages, activeModelId, cloudLibrary ?? modelCloudRequestRef.current);
     return () => {
-      // Restart when packages/cloud change so newly synced models join the
-      // queue; abort on unmount or when leaving the ready state.
       stopBackgroundPreload();
     };
   }, [avatarMode, modelStatus, activeModelId, modelPackages, cloudLibrary]);
@@ -715,10 +700,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             for (const model of live2dCloudModels) if (!merged.some((pack) => pack.id === model.id)) merged.push(cloudModelPlaceholder(model));
             return merged;
           });
-          // Priority queue re-runs from the ready-effect after this merge;
-          // do not start background loads while the active model is busy.
           refreshSnapshots(live2dCloudModels.map(cloudModelPlaceholder));
-          // Deliberately do not change activeModelId here; other tabs pick this on reload.
         })();
       }, 400);
     });
@@ -848,10 +830,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       (pack, signal) => preloadPackage(pack, cloud, signal),
       controller.signal,
       { isActiveBusy: () => live2dBusyRef.current },
-    ).catch(() => {
-      // Individual package failures are handled inside the queue; a
-      // background-only failure must never affect the active model/chat.
-    });
+    ).catch(() => {});
   }
 
   async function importModels(files: File[]) {
@@ -865,8 +844,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     setModelPaused(true);
     setModelNotice(null);
     try {
-      // Let the render effect release the old model and GPU textures before
-      // expanding another package. Keep rendering paused through cloud sync.
+      // let render effect release gpu textures before expanding next package
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const importingZip = files.length === 1 && /\.zip$/i.test(files[0].name);
       setModelImportProgress(importingZip ? { label: "กำลังแตกไฟล์โมเดล…", percent: 0 } : { label: "กำลังเช็กไฟล์โมเดลให้…", percent: null });
@@ -906,7 +884,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const match = /(\d{1,3})%/.exec(message);
       setModelImportProgress({ label: message.replace(/\s*\d{1,3}%\s*$/, "").trim(), percent: match ? Math.min(100, Number(match[1])) : null });
     }, originalZip);
-    // Commit the new cache before discarding the existing local-only package.
     await saveModelPackage(saved.pack).catch(() => {});
     setModelPackages((current) => current.map((entry) => entry.id === pack.id ? saved.pack : entry));
     const selectedId = saved.pack.models.find((model) => model.manifestPath === activeModel?.manifestPath)?.id ?? saved.pack.models[0].id;
@@ -950,7 +927,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const abort = new AbortController(); modelSelectionAbortRef.current = abort;
     cancelTiming(modelSelectionTimingRef.current);
     modelSelectionTimingRef.current = startTiming("model_select_to_first_frame");
-    // Cancel pending render preparation immediately, while retaining its predecessor.
     modelLoadIdRef.current++;
     modelRenderAbortRef.current?.abort();
     setModelNotice("กำลังโหลดไฟล์โมเดล…");
@@ -1139,7 +1115,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }, [avatarMode]);
 
   useEffect(() => {
-    if (avatarMode !== "live2d" || !preferencesReady || !modelsReady || graphicsLost || modelPaused) return;
+    if (!avatarModeReady || avatarMode !== "live2d" || !preferencesReady || !modelsReady || graphicsLost || modelPaused) return;
     stopBackgroundPreload();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setActiveExpression(null);
@@ -1150,7 +1126,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       setModelStatus("empty"); setModelSwitchPending(false);
       startupModelResolvedRef.current = true; setStartupModelPending(false); return;
     }
-    // Restore this model's saved drag position/zoom before the first frame.
     modelTransformRef.current = loadModelTransform(activeModel.id);
     modelBaseScaleRef.current = 1;
     setModelStatus("loading");
@@ -1174,19 +1149,16 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const loadId = ++modelLoadIdRef.current;
     const clearBreadcrumb = () => {
       if (loadId !== modelLoadIdRef.current) return;
-      try { clearModelLoadState(sessionStorage, activeModel.id); } catch { /* Optional crash recovery. */ }
+      try { clearModelLoadState(sessionStorage, activeModel.id); } catch { /* ignore */ }
     };
     const clearRecovery = () => {
       if (loadId !== modelLoadIdRef.current) return;
-      try { clearModelLoadState(sessionStorage, activeModel.id, true); } catch { /* Optional crash recovery. */ }
+      try { clearModelLoadState(sessionStorage, activeModel.id, true); } catch { /* ignore */ }
     };
-    // Normal refresh/navigation is not a WebContent crash.
     window.addEventListener("pagehide", clearRecovery);
-    try { sessionStorage.setItem("vivian-model-loading", activeModel.id); } catch { /* Optional crash recovery. */ }
+    try { sessionStorage.setItem("vivian-model-loading", activeModel.id); } catch { /* ignore */ }
     void (async () => {
       try {
-        // Start hydration now so IndexedDB/cloud work overlaps the module
-        // download instead of waiting for PIXI to parse first.
         const hydrationPromise = availableModelPackage(activePackage, cloudLibraryRef.current ?? modelCloudRequestRef.current, textureAbort.signal);
         const [[PIXI, { Live2DModel, Cubism4ModelSettings }], , renderPackage] = await Promise.all([
           preloadLive2DModules(),
@@ -1196,10 +1168,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         textureAbort.signal.throwIfAborted();
         if (!canvasRef.current || disposed) return;
         const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-        // Keep the 4096 textures intact, but render the canvas above CSS
-        // resolution on iPad/iPhone so the model is not visibly soft. The
-        // 1.5 cap is a deliberate memory/performance guard for Safari.
-        const appleResolution = Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.5);
+        // cap dpr on ios safari to avoid jetsam oom
+        const appleResolution = Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.25);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (window as any).PIXI = PIXI;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1220,14 +1190,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         const maxTextureSize = app.renderer.gl.getParameter(app.renderer.gl.MAX_TEXTURE_SIZE) as number;
         canvasRef.current.dataset.gpuTextureLimit = String(maxTextureSize);
         const mobileDevice = isAppleMobile || /Android|Mobile/i.test(navigator.userAgent);
-        // Catalog entries deliberately have no assets. Every path into this
-        // effect (refresh, deletion, retry or selection) must hydrate first —
-        // hydration already ran alongside the module download above.
         if (!renderPackage) throw new Error("หาไฟล์โมเดลในเครื่องไม่เจอแฮะ ลองโหลดจาก Cloud หรือเอาไฟล์โมเดลเข้ามาใหม่อีกรอบนะ");
         cacheModelPreviews(renderPackage);
         if (renderPackage !== activePackage) {
-          // Replace stale Blob handles in React too; otherwise every quality
-          // change would try the broken in-memory copy and download again.
+          // swap in hydrated package so quality changes don't re-download
           setModelPackages((current) => current.map((entry) => entry.id === renderPackage.id ? renderPackage : entry));
           setModelNotice(null);
           return;
@@ -1253,10 +1219,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         let shouldApplyStack = false;
         renderTiming = startTiming("model_load_to_first_frame");
         const resources = await createModelResources(renderPackage, renderModel, {
-          // GPU limits alone do not account for framebuffers, decoded images,
-          // Cubism masks and the rest of the page. Leave room for those too.
-          maxDimension: textureQuality === "original" ? Math.min(maxTextureSize, mobileDevice ? 4096 : 8192) : Math.min(maxTextureSize, 4096),
-          budgetBytes: (mobileDevice ? 64 : 128) * 1024 * 1024,
+          maxDimension: textureQuality === "original"
+            ? Math.min(maxTextureSize, isAppleMobile ? 2048 : mobileDevice ? 4096 : 8192)
+            : Math.min(maxTextureSize, isAppleMobile ? 2048 : 4096),
+          budgetBytes: (isAppleMobile ? 36 : mobileDevice ? 64 : 128) * 1024 * 1024,
           original: textureQuality === "original",
           signal: textureAbort.signal,
         });
@@ -1343,8 +1309,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           const transform = clampModelTransform(modelTransformRef.current, width, height);
           modelTransformRef.current = transform;
           model.scale.set(baseScale * transform.scale);
-          // Models from different artists use different local origins. Pivot
-          // from their measured bounds so none of them can land off-canvas.
+          // pivot from measured bounds since artist origins vary
           model.anchor.set(0, 0);
           model.pivot.set(bounds.x + bounds.width / 2, bounds.y + bounds.height);
           model.x = width / 2 + transform.x;
@@ -1361,7 +1326,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           queueResize();
         };
         queueResize();
-        // If the artist did not supply a thumbnail, capture the rendered model.
         resizeModel();
         textureAbort.signal.throwIfAborted();
         if (loadId !== modelLoadIdRef.current) throw new DOMException("Superseded model", "AbortError");
@@ -1393,12 +1357,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         startupModelResolvedRef.current = true;
         setStartupModelPending(false);
         clearRecovery();
-        // Thumbnail for Character cards: supplied previews win, otherwise
-        // snapshot the live render once. Capture the model tight (a stage
-        // target renders to a RenderTexture synchronously — the reliable
-        // path on iOS, where full-frame readbacks come back black) and crop
-        // to the top so the face stays visible. Fire-and-forget so the
-        // first frame is never delayed by thumbnail work.
+        // fallback thumbnail via RenderTexture (full-frame readback is black on ios)
         if (!renderModel.previewPath) {
           void (async () => {
             try {
@@ -1463,8 +1422,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         window.visualViewport?.removeEventListener("resize", queueResize);
       }
       cancelTiming(renderTiming);
-      // A promoted model belongs to the stage until its replacement has rendered.
-      // Pending candidates still release all textures/URLs when superseded.
       if (!promoted) {
         if (ownedModel && app) {
           app.stage.removeChild(ownedModel);
@@ -1474,14 +1431,14 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         releaseResources?.();
       }
     };
-  }, [avatarMode, preferencesReady, modelsReady, activeModel, activePackage, cloudLibrary, textureQuality, modelReload, graphicsLost, modelPaused]);
+  }, [avatarModeReady, avatarMode, preferencesReady, modelsReady, activeModel, activePackage, cloudLibrary, textureQuality, modelReload, graphicsLost, modelPaused]);
 
   useEffect(() => {
     if (avatarMode !== "live2d") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const lost = (event: Event) => {
-      event.preventDefault(); // Allow the browser to restore this context.
+      event.preventDefault();
       pixiAppRef.current?.stop();
       setGraphicsLost(true);
       setModelStatus("error");
@@ -1611,7 +1568,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       }
       if (pointers.size === 0) {
         if (wasDrag) persist();
-        // Double-tap reset for touch (dblclick covers mouse).
         if (hadPointers && dragMoved < 8 && !pinchStart) {
           const now = Date.now();
           if (now - lastTapAt < 350) reset();
@@ -1642,7 +1598,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const { width, height } = stageSize();
       modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
       apply();
-      // Wheel fires many times per gesture; debounce the write.
       if (wheelPersistTimer !== undefined) window.clearTimeout(wheelPersistTimer);
       wheelPersistTimer = window.setTimeout(persist, 200);
     };
@@ -1672,7 +1627,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     cancelTiming(modelSelectionTimingRef.current); cancelTiming(startupTimingRef.current);
     modelPresentationRef.current?.dispose(); modelPresentationRef.current = null;
     modelRef.current = null; modelRestStateRef.current = null;
-    // React owns this canvas; removing it breaks effect replay/remounting.
+    // react owns the canvas; removing it breaks remounting
     pixiAppRef.current?.destroy(false, { children: true });
     pixiAppRef.current = null;
   }, []);
@@ -1728,7 +1683,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     sttSync.reset();
     userKinetic.clear();
   }
-  /** Streams the live microphone to Scribe v3 Live; any failure leaves the batch STT path in charge. */
   function startRealtimeStt(stream: MediaStream, generation: number) {
     clearUserKinetic();
     sttSync.setLanguage(speechLanguageRef.current);
@@ -1768,7 +1722,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const position = streamer.getPlaybackPositionSec();
       if (ttsSync.isEnded && ttsSync.wordCount === 0) return;
       if (ttsSync.isFinished(position)) {
-        // Hold the final words in their settled (past) state.
         vivianKinetic.set(ttsSync.frame(Number.MAX_SAFE_INTEGER).map((word) => ({ ...word, state: "past" as const })));
         return;
       }
@@ -1908,9 +1861,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     if (!coreModel) return;
     try {
       coreModel.setParameterValueById("ParamMouthOpenY", mouth);
-      // Some Cubism models expose mouth shape separately. It is optional, so
-      // keep this best-effort and preserve compatibility with older models.
-      try { coreModel.setParameterValueById("ParamMouthForm", (mouth - .5) * .18); } catch { /* optional parameter */ }
+      try { coreModel.setParameterValueById("ParamMouthForm", (mouth - .5) * .18); } catch { /* optional param */ }
     } catch (error) { console.warn("Live2D mouth parameter unavailable", error); }
   }
   function resetReaction() {
@@ -1923,8 +1874,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const expressionManager = modelRef.current?.internalModel?.motionManager?.expressionManager;
     try {
       if (expressionManager) {
-        // Cubism's resetExpression only resets playback. Clear its selection and
-        // pending load too, so the same expression can be enabled again.
+        // clear selection too so the same expression can be re-enabled
         expressionManager.reserveExpressionIndex = -1;
         expressionManager.currentExpression = expressionManager.defaultExpression;
         expressionManager.resetExpression();
@@ -1943,18 +1893,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   }
   function startNativeLipSync(audio: HTMLAudioElement) {
-    // Do not route an iOS media element through AudioContext. Safari can show
-    // playback in Dynamic Island while that routed output is silent. Native
-    // playback is reliable; this keeps a lightweight visual mouth movement.
+    // don't route ios audio through AudioContext or safari plays silent
     stopLipSync();
     let smoothed = 0;
     let previousTime = audio.currentTime;
     const update = () => {
       if (audio.paused || audio.ended) { setMouthOpen(0); lipSyncFrameRef.current = null; return; }
-      // iOS Safari must stay on native playback, so there is no safe analyser
-      // stream here. Use playback-time pulses with attack/release smoothing;
-      // this avoids the old harsh, constant jaw oscillation while keeping the
-      // mouth moving in sync with the spoken audio.
       const delta = Math.max(0, audio.currentTime - previousTime);
       previousTime = audio.currentTime;
       const pulse = .08 + (Math.sin(audio.currentTime * 17) * .5 + .5) * .34 + (Math.sin(audio.currentTime * 31) * .5 + .5) * .12;
@@ -2016,8 +1960,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const downloadTiming = startTiming("tts_request_to_audio_ready");
     let playbackTiming: LocalTiming | undefined;
     try {
-      // Audio unlocking and provider generation are independent. Playback still
-      // waits for unlocking before using the shared Safari audio element.
       const [ready] = await Promise.all([
         authFetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, signal: abort.signal, body: JSON.stringify({ text, voiceId: voiceIdRef.current, language: speechLanguageRef.current }) }).then(async (response) => {
           const blob = response.ok ? await withTimeout(response.blob(), TTS_TIMEOUT_MS, null) : null;
@@ -2063,8 +2005,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         throw new Error("TTS playback did not start");
       }
       finishTiming(ttsTiming); finishTiming(replyTiming); finishTiming(playbackTiming);
-      // Start the animation only after playback begins. Starting it before
-      // audio.play() lets the first frame see `paused` and permanently stop.
+      // start after play() so first frame doesn't see paused and bail
       startLipSync(audio);
       await new Promise<void>((resolve) => window.setTimeout(resolve, AUDIO_SYNC_SETTLE_MS));
       return speakId === speakIdRef.current;
@@ -2284,7 +2225,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         }
         throw err;
       });
-      // Background audio chunk errors after reply has settled are handled by streamer callbacks.
       void streamPromise.catch(() => {});
 
       const { data, ok } = await replyPromise;
@@ -2310,8 +2250,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const reply = data.text;
       setErrorNotice(null);
 
-      // Do not reveal the reply bubble before TTS playback has started. This
-      // keeps the visible text and spoken response arriving together.
+      // wait for tts playback to start so bubble and voice arrive together
       if (!mutedRef.current) {
         if (streamer) {
           const replyToAudioTiming = startTiming("reply_to_audio_start");
@@ -2328,7 +2267,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             finishTiming(replyToAudioTiming);
           } else {
             cancelTiming(replyToAudioTiming);
-            // Only fall back to non-streaming TTS if zero streaming audio started.
             streamer.interrupt();
             await speak(reply, startTiming("reply_to_audio_start"));
           }
@@ -2371,11 +2309,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       sendingRef.current = false;
     }
   }
-  // Thin adapter kept for the old call shape: the scoring engine lives in
-  // lib/live2d-emotion so it is testable without booting the whole client.
-  function situationEmotion(reply: string, userText: string, mood: Mood, intensity: number, idle: boolean) {
-    return detectLive2DEmotion({ reply, userText, mood, intensity, idle });
-  }
   async function handleExpressionCommand(text: string) {
     const match = text.match(/^\/(?:expression|exp)(?:\s+(.+))?$/i);
     if (!match) return false;
@@ -2417,7 +2350,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }
   async function playReaction(reply: string, userText: string, idle = false) {
     const { mood, moodIntensity: intensity } = companionRef.current;
-    const emotion = situationEmotion(reply, userText, mood, intensity, idle);
+    const emotion = detectLive2DEmotion({ reply, userText, mood, intensity, idle });
     if (avatarModeRef.current === "3d") {
       if (!avatar3d.hasAvatar()) return;
       try {
@@ -2432,8 +2365,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const model = modelRef.current;
     if (!model) return;
     const supportedExpressions = activeModel?.expressions ?? [];
-    // Tags first, then mood, then words. A model with no matching face keeps
-    // its last reaction instead of flashing back to neutral every turn.
     const expression = resolveLive2DExpression(emotion, supportedExpressions);
     try {
       if (expression) {
@@ -2465,9 +2396,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
-      // A push-to-talk hold can be released while Safari's permission prompt is
-      // still pending. Do not leave a late-resolving stream recording in the
-      // background after the user has already released the orb.
+      // stop late-resolving stream if user released ptt during permission prompt
       if (generation !== memoryGenerationRef.current || !micEnabledRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -2482,7 +2411,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         scribeRef.current = null;
         pcmCaptureRef.current?.stop();
         pcmCaptureRef.current = null;
-        // Automatic rearming waits for Vivian to finish, and never survives reset.
         const resumeListening = () => {
           if (generation !== memoryGenerationRef.current || resettingRef.current || !micEnabledRef.current || recordingRef.current) return;
           if (speakingRef.current || sendingRef.current) {
@@ -2505,7 +2433,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           window.setTimeout(resumeListening, 250);
           return;
         }
-        // Prefer the realtime transcript (already on screen); fall back to batch STT when unavailable.
         if (realtime) {
           const realtimeText = await realtime.commit();
           realtime.stop();
@@ -2565,8 +2492,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       recordingRef.current = true;
       setRecording(true);
       startRealtimeStt(stream, generation);
-      // Keep the recorder open and split speech into utterances using local
-      // voice activity detection. Only the resulting clip is sent to STT.
       const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioContextClass) {
         const voiceContext = new AudioContextClass();
@@ -2712,7 +2637,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
   async function switchCamera() {
     const nextFacing = cameraFacing === "user" ? "environment" : "user";
-    // Stop current tracks before switching
     videoStreamRef.current?.getTracks().forEach((track) => track.stop());
     videoStreamRef.current = null;
     await startCamera(nextFacing);
@@ -2844,8 +2768,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (!response.ok) throw new Error("Reset failed");
       const data = await response.json() as { ok?: boolean };
       if (data.ok !== true) throw new Error("Reset unconfirmed");
-      // D7: Reset KEEPS custom instructions (persona persists) — do not
-      // remove the vivian-custom-instructions cache or cloud singleton.
+      // reset keeps custom instructions intact
       for (const key of [CONVERSATIONS_KEY, "vivian-active-conversation", "vivian-checkin-date", "vivian-streak"]) window.localStorage.removeItem(key);
       const id = crypto.randomUUID();
       window.localStorage.setItem("vivian-active-conversation", id);
@@ -2986,7 +2909,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     { key: "status", label: "สิทธิ์ & พื้นที่", icon: "status" },
     { key: "settings", label: "ตั้งค่า", icon: "config" },
   ];
-  // One shared state vocabulary for the orb: it follows radio/TTS/mic reality.
   const orbState: AIState =
     errorNotice
       ? "error"
@@ -3003,7 +2925,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       return !open;
     });
   }
-  // ---- Orb interaction: double tap = quick-actions row, press & hold = talk (STT). ----
   function setRadialVisible(open: boolean) {
     radialOpenRef.current = open;
     setRadialOpen(open);
@@ -3023,7 +2944,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
   }, [radialOpen]);
   function closeComposer() {
-    // Closing the composer resets its draft: text and attachment clear.
     setAttachedImage(null);
     setMessage("");
     setTextOpen(false);
@@ -3031,8 +2951,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   function runOrbDirection(action: OrbDirection) {
     setRadialVisible(false);
     hapticFeedback(hapticPatterns.pick);
-    // Picking mic, camera or the menu hub folds the text pill away first, so
-    // the composer never floats open behind the action you chose.
     if (action === "mic") { closeComposer(); toggleRecording(); }
     else if (action === "camera") { closeComposer(); void toggleCamera(); }
     else if (action === "type") { if (textOpen) closeComposer(); else setTextOpen(true); }
@@ -3041,8 +2959,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   function onOrbPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
     void event.currentTarget.setPointerCapture(event.pointerId);
     orbPointerRef.current = { x: event.clientX, y: event.clientY };
-    if (radialOpenRef.current) return; // toolbar is open: taps select buttons, no PTT
-    // Arm push-to-talk: a short hold starts recording, a quick tap does not.
+    if (radialOpenRef.current) return;
     if (orbHoldTimerRef.current !== null) window.clearTimeout(orbHoldTimerRef.current);
     orbHoldTimerRef.current = window.setTimeout(() => {
       orbHoldTimerRef.current = null;
@@ -3069,12 +2986,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       return;
     }
     if (radialOpenRef.current) {
-      // The quick-action row is selected by tapping its buttons directly.
       closeOrbRadial();
       orbLastTapRef.current = 0;
       return;
     }
-    // A quick tap: the second tap inside 320ms opens the quick-action row.
     const now = Date.now();
     if (orbLastTapRef.current && now - orbLastTapRef.current <= 320) {
       orbLastTapRef.current = 0;
@@ -3085,7 +3000,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     }
   }
 
-  // Show Vivian preloader while the active Live2D or 3D avatar is loading.
   const avatarLoading = avatarMode === "3d"
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
@@ -3629,7 +3543,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 )}
                 <div className="custom-instructions"><strong>เริ่มใหม่กับ Vivian (รีเซ็ต)</strong><p>ลบความจำ ฟีล ความสนิท และประวัติแชตทั้งหมดออกให้โล่งเลย — แต่สไตล์คุยส่วนตัวที่เธอเซ็ตไว้ยังอยู่ครบนะ</p>{resetConfirming ? <div role="alertdialog" aria-label="ยืนยันรีเซ็ต Vivian"><p>ถ้ากดยืนยัน ความจำกับแชตทั้งหมดจะหายถาวรเลยนะ แต่น้องโมเดล การตั้งค่าเสียง แล้วก็บัญชียังอยู่ครบ</p><button type="button" className="floating-option" disabled={sending || resetting} onClick={() => { void resetVivian(); }}>จัดเลย ล้างใหม่</button><button type="button" className="floating-option" onClick={() => setResetConfirming(false)}>ยกเลิก</button></div> : <button type="button" className="floating-option" disabled={sending || resetting} onClick={() => setResetConfirming(true)}>{resetting ? "กำลังล้างให้อยู่…" : "รีเซ็ตความจำและเริ่มคุยใหม่"}</button>}{resetNotice && <p role="status">{resetNotice}</p>}</div><div className="custom-instructions"><strong>ปรับนิสัย &amp; สไตล์การคุยของ Vivian</strong><p>อยากให้ Vivian พูดจาแนวไหน ขี้อ้อนขึ้น ขี้แซวขึ้น หรือเม้าท์แบบไหน พิมพ์บอกตรงนี้ได้เลย น้องจะปรับตามใจเธอเป็นหลักเลยนะ (ส่วนกติกาพื้นฐานของระบบยังเหมือนเดิม)</p><textarea aria-label="ปรับนิสัยและสไตล์การคุยของ Vivian" value={customInstructions} maxLength={2000} onChange={(event) => updateCustomInstructions(event.target.value)} placeholder="เช่น: อยากให้ Vivian คุยเป็นกันเอง ชอบแซวแบบน่ารัก เล่นมุกเก่ง ๆ ไม่ต้องคอยถามปิดท้ายทุกประโยค..."/><div className="custom-instructions-actions"><button type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => { void saveCustomInstructions(); }}>{savingCustomInstructions ? "กำลังเซฟ…" : "เซฟเลย"}</button><button type="button" className="floating-option" disabled={savingCustomInstructions || !savedCustomInstructions} onClick={() => { void clearCustomInstructions(); }}>ล้างที่ตั้งไว้</button><span role="status">{customInstructionsNotice || (!customInstructionsSynced ? "กำลังซิงก์…" : customInstructionsDirty ? "ยังไม่ได้เซฟนะ" : "ซิงก์ครบทุกเครื่องแล้ว")}</span><span role="status">{customInstructions.length} / 2000</span></div>{customInstructionVersions.length > 1 && <div className="custom-instruction-versions"><span>ที่เคยเซฟไว้ก่อนหน้า</span>{customInstructionVersions.slice(1, 4).map((v) => <button key={v.id} type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => restoreCustomInstructions(v.instructions)}>ย้อนกลับไปใช้อันเมื่อ {new Date(v.created_at).toLocaleString("th-TH")}</button>)}</div>}</div><button type="button" className="floating-option" onClick={() => setLanguageOpen(true)}><Icon name="language" size={18}/> ภาษาที่คุยกัน <strong>{speechLanguage.toUpperCase()}</strong></button><button type="button" onClick={() => setInfoOpen(true)} className="floating-option"><Icon name="info" size={18}/> เกี่ยวกับ Vivian</button>
               </>}
-            {panel === "settings" && <div className="account-settings"><div><small>ล็อกอินด้วยบัญชี</small><p>{accountEmail || "กำลังเช็กบัญชีให้อยู่…"}</p></div><button type="button" onClick={async () => { const token = window.localStorage.getItem("vivian_auth_token"); window.localStorage.removeItem("vivian_auth_token"); for (const key of [CONVERSATIONS_KEY, "vivian-active-conversation", "vivian-checkin-date", "vivian-streak", "vivian-user-profile-user", "vivian-custom-instructions-user"]) window.localStorage.removeItem(key); if (token) { try { await fetch("https://vivianauth.celestiasora.workers.dev/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }); } catch { /* best effort */ } } window.location.assign("/login"); }}>ออกจากระบบ <span aria-hidden="true">↗</span></button></div>}
+            {panel === "settings" && <div className="account-settings"><div><small>ล็อกอินด้วยบัญชี</small><p>{accountEmail || "กำลังเช็กบัญชีให้อยู่…"}</p></div><button type="button" onClick={async () => { const token = getAuthToken(); try { window.localStorage.removeItem("vivian_auth_token"); for (const key of [CONVERSATIONS_KEY, "vivian-active-conversation", "vivian-checkin-date", "vivian-streak", "vivian-user-profile-user", "vivian-custom-instructions-user"]) window.localStorage.removeItem(key); } catch { /* storage unavailable */ } if (token) { try { await fetch("https://vivianauth.celestiasora.workers.dev/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }); } catch { /* best effort */ } } window.location.assign("/login?logged_out=1"); }}>ออกจากระบบ <span aria-hidden="true">↗</span></button></div>}
           </div>
         </section>
       </div>

@@ -1,4 +1,3 @@
-/** Validated Cubism packages; originals stay in IndexedDB and may sync to private R2. */
 import { startTiming, finishTiming } from "./performance.ts";
 import type { TextureBudget, TexturePlan } from "./model-textures";
 export interface ModelAsset { path: string; blob: Blob }
@@ -15,7 +14,6 @@ export interface LocalModel {
 export interface ModelPackage { id: string; assets: ModelAsset[]; models: LocalModel[]; cloudOwner?: string; renderRevision?: string }
 export interface ModelSelectionRecord { modelId: string; lastSelectedAt: number; revision: number }
 
-/** Resolve a saved selection against the packages available in this startup snapshot. */
 export function resolveStartupModel(packages: ModelPackage[], savedId: string | null, selection: ModelSelectionRecord | null): string | null {
   const available = new Set(packages.flatMap((pack) => pack.models.map((model) => model.id)));
   if (selection && available.has(selection.modelId)) return selection.modelId;
@@ -65,7 +63,6 @@ export function normalizePath(path: string): string {
   return result.join("/");
 }
 export function resolveAsset(manifestPath: string, reference: string): string {
-  // Validate the reference itself before joining: external URLs are never fetched.
   if (/^(?:[a-z][\w+.-]*:|\/|\\)/i.test(reference)) throw new Error("Models must reference local assets only.");
   return normalizePath(manifestPath.slice(0, manifestPath.lastIndexOf("/") + 1) + reference);
 }
@@ -80,7 +77,7 @@ export function parseManifest(value: unknown): CubismManifest {
   if (refs.Motions !== undefined && (!refs.Motions || typeof refs.Motions !== "object" || Array.isArray(refs.Motions) || Object.values(refs.Motions).some((items) => !Array.isArray(items) || items.some((item) => !item || typeof item.File !== "string" || (item.Sound !== undefined && typeof item.Sound !== "string"))))) throw new Error("Invalid motion definitions.");
   return manifest;
 }
-/** Some artist packages omit animations from FileReferences entirely. */
+// some artist packages omit animations from FileReferences
 export function discoverManifest(assets: ModelAsset[], manifestPath: string, value: unknown): CubismManifest {
   const manifest = parseManifest(value);
   const refs = manifest.FileReferences;
@@ -163,21 +160,20 @@ function mime(path: string): string {
 }
 export async function importModelFiles(files: File[], onProgress?: (ratio: number) => void): Promise<ModelPackage> {
   if (!files.length) throw new Error("Select a model ZIP or folder.");
-  let assets: ModelAsset[];
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
     if (files[0].size > MAX_BYTES) throw new Error("ZIP exceeds 512 MB.");
     const { extractModelZip } = await import("./model-zip.ts");
     const extracted = await extractModelZip(files[0], MAX_BYTES, MAX_FILES, onProgress);
-    assets = extracted.assets.map((asset) => ({ path: asset.path, blob: new Blob([asset.blob], { type: mime(asset.path) }) }));
+    const assets = extracted.assets.map((asset) => ({ path: asset.path, blob: new Blob([asset.blob], { type: mime(asset.path) }) }));
     let pathError: unknown;
     for (const paths of extracted.paths) {
       try {
-        // Decode only ZIP entry metadata. Manifest references stay untouched.
         return await inspectPackage(assets.map((asset) => ({ ...asset, path: paths.get(asset.path) ?? asset.path })));
       } catch (error) { pathError ??= error; }
     }
     throw pathError;
-  } else assets = files.map((file) => ({ path: file.webkitRelativePath || file.name, blob: file }));
+  }
+  const assets = files.map((file) => ({ path: file.webkitRelativePath || file.name, blob: file }));
   return inspectPackage(assets);
 }
 
@@ -198,13 +194,11 @@ export async function createModelResources(pack: ModelPackage, model: LocalModel
         if (!file) throw new Error(`Missing texture: ${path}`);
         return file;
       });
-      // Read all texture sizes in parallel -- header-only reads, safe to run concurrently.
       const sizes = await Promise.all(textures.map((texture) => { budget.signal?.throwIfAborted(); return readTextureSize(texture.blob); }));
       texturePlan = planTextures(sizes, budget);
       const cacheKey = JSON.stringify(["area-v2", pack.id, pack.renderRevision ?? "legacy", model.manifestPath, Boolean(budget.original), budget.maxDimension, budget.budgetBytes, textures.map((texture, index) => [texture.path, texture.blob.size, texturePlan[index]])]);
       const cached = texturePlan.some((plan) => plan.source.width !== plan.render.width || plan.source.height !== plan.render.height)
         ? await loadRenderCopies(cacheKey) : undefined;
-      // Resize all atlases in parallel -- createImageBitmap+canvas.toBlob calls are independent.
       const resizeResults = await Promise.all(
         textures.map(async (texture, index) => {
           const plan = texturePlan[index];
@@ -280,8 +274,6 @@ export const loadModelCatalog = (): Promise<ModelPackage[]> => storage("readonly
 export async function loadModelPackage(id: string): Promise<ModelPackage | undefined> {
   const pack = await storage<ModelPackage | undefined>("readonly", (store) => store.get(id));
   if (!pack?.assets.length) return undefined;
-  // Older caches were re-inspected by loadModelPackages. Retain that normalization
-  // when hydrating one package rather than trusting stale cached model metadata.
   return { ...await inspectPackage(pack.assets, pack.id), ...(pack.renderRevision ? { renderRevision: pack.renderRevision } : {}), ...(pack.cloudOwner ? { cloudOwner: pack.cloudOwner } : {}) };
 }
 export function isModelBlobReadError(error: unknown): boolean {
@@ -290,10 +282,7 @@ export function isModelBlobReadError(error: unknown): boolean {
   return name === "NotFoundError" || name === "NotReadableError" || /(?:blob object.*not.*found|requested object.*could not be found|I\/O read operation failed)/i.test(message ?? "");
 }
 async function checkModelBlobs(pack: ModelPackage, signal?: AbortSignal): Promise<void> {
-  // Safari can restore Blob handles whose backing objects were evicted or lost
-  // in a WebContent crash. Probe bounded slices before creating runtime URLs.
-  // Probe in small parallel batches: serial reads make startup slow for
-  // packages with hundreds of files, while unbounded fan-out can thrash memory.
+  // safari can keep stale blob handles after a crash; probe 1 byte per asset
   const CONCURRENCY = 8;
   let next = 0;
   const probe = async () => {

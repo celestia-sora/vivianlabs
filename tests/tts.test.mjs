@@ -22,6 +22,7 @@ function handler(fetch, denied = null, payload = { text: "สวัสดีค�
     AbortSignal: { timeout(ms) { assert.equal(ms, 14000); return AbortSignal.timeout(15); } },
     console: { warn: (...args) => logs.push(args), info: (...args) => logs.push(args) },
     require(name) {
+      if (name === "@/lib/auth/policy") return { isSorachanEmail: () => false };
       if (name === "@/lib/auth/server") return { requireAuthorizedUser: async () => denied ? { user: null, denied } : { user, denied: null } };
       if (name === "@/lib/rate-limit") return { rateLimit: () => ({ allowed: true }) };
       if (name === "@/lib/speech") return speech;
@@ -96,6 +97,13 @@ test("complete MP3 is preserved; empty audio and provider rejections stay JSON e
   const rejected = await handler(async () => new Response("rate limited", { status: 429 })).post();
   assert.equal(rejected.status, 429);
   assert.equal((await rejected.json()).code, "TTS_UPSTREAM");
+  for (const upstreamStatus of [401, 403]) {
+    const providerAuth = await handler(async () => new Response("invalid api key", { status: upstreamStatus })).post();
+    assert.equal(providerAuth.status, 502);
+    const body = await providerAuth.json();
+    assert.equal(body.code, "TTS_UPSTREAM");
+    assert.equal(body.upstreamStatus, upstreamStatus);
+  }
 });
 
 test("access denial stops synthesis before contacting ElevenLabs", async () => {

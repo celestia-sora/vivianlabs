@@ -7,14 +7,11 @@ export interface SpeechStyle {
   repetitionPenalty: number;
 }
 
-// Remove only recognizable stage directions; spoken explanations in
-// parentheses (including technical terms and numbers) must survive.
+// strip stage directions only, keeping normal parenthetical text intact
 const stageDirection = /^[\s]*(?:หลบตา|เม้มปาก|กลบยิ้ม|ยิ้ม|หัวเราะ|หน้าแดง|เขิน|ทำหน้า|หันหน้า|กอดอก|ถอนหายใจ|ขยับ|พยักหน้า|ส่ายหน้า|looks? away|blush(?:es|ing)?|smiles?|sighs?|chuckles?|laughs?|pouts?)/iu;
 const repeatedStammer = /(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]{1,12})\s*[-‐‑‒–—…]\s*\1\s*[-‐‑‒–—…]/iu;
 const audibleStammer = /(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]{1,12})…\s*(?:[เแโใไ])?\1[\p{L}\p{M}]/iu;
 const elevenLabsEmotionTag = /\[(?:weak|angry|bored|menacing|playful|tired|excited|amazed|powerful|proud|optimistic|startled|mad|aggressive|bitter|critical|repelled|anxious|stressed|scared|threatened|vulnerable|confused|busy|distant|despair|let down|peaceful|content|curious|thoughtful|trusting)\]/iu;
-// Eleven v4 accepts the built-in tag catalog and user-written audio cues.
-// Keep square-bracket cues inline, except Markdown link labels and numeric citations.
 const elevenLabsAudioTags = /\[([^\]\n]{1,120})\]/gu;
 
 export function speechEmotionTag(value: string): string {
@@ -29,15 +26,12 @@ function normalizeStammers(value: string): string {
   return value.replace(/(^|[^\p{L}\p{M}\p{N}])((?:[\p{L}\p{M}]{1,12}\s*[-‐‑‒–—]\s*)+)([\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?)/gu,
     (match: string, boundary: string, attempts: string, word: string): string => {
       const fragments = attempts.match(/[\p{L}\p{M}]+/gu) ?? [];
-      // Thai leading vowels precede the consonant being interrupted.
       const onset = word.replace(/^[เแโใไ]/u, "").toLocaleLowerCase();
       if (!fragments.every(fragment => onset.startsWith(fragment.toLocaleLowerCase()))) return match;
-      // Keep ordinary compounds such as "re-read" and laughter "ha-ha".
       if (fragments.length === 1 && (fragments[0].length >= word.length || (fragments[0].length > 1 && !/\s/u.test(attempts)))) return match;
       const opening = word.match(/^[^aeiouy]*[aeiouy]+/i)?.[0];
       const syllables = fragments.map(fragment => {
-        // Bare Latin consonants need the next word's opening vowel so the
-        // provider hears a partial syllable rather than an alphabet name.
+        // append opening vowel so tts pronounces a broken syllable instead of a letter name
         return /^[bcdfghjklmnpqrstvwxz]+$/i.test(fragment) && /^[a-z]+$/i.test(word) && opening
           ? fragment + opening.slice(fragment.length)
           : fragment;
@@ -74,8 +68,6 @@ function readNumber(value: string): string {
   return readInteger(integer) + (fraction === undefined ? "" : "จุด" + readDigits(fraction));
 }
 
-// Ordered by context: phone identifiers, clock time and money are not counts.
-// Do not convert years between Gregorian and Buddhist calendars.
 export function thaiSpeechNumbers(value: string): string {
   const months = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
   const identifiers: string[] = [];
@@ -115,8 +107,7 @@ export function thaiSpeechNumbers(value: string): string {
 function prepareSpeechText(value: string, language: string, preserveAudioTags: boolean): string {
   const tags: string[] = [];
   const laughterTokens: string[] = [];
-  // Thai "555..." and written "ฮ่าๆ" are laughter in chat, not numbers to read aloud.
-  // Keep this transformation TTS-only so visible chat text remains unchanged.
+  // tts-only laughter conversion so visible chat text stays unchanged
   const laughterInput = preserveAudioTags
     ? value.replace(/(?<![\p{L}\p{N}])(?:5{3,}|ฮ่า(?:ๆ|ะ)+)(?![\p{L}\p{N}])/gu, (match, offset: number, input: string) => {
         const before = input.slice(Math.max(0, offset - 24), offset);
@@ -169,14 +160,10 @@ export function speechTextWithAudioTags(value: string, language = "global"): str
 
 const standaloneAudioEventTag = /^\s*(?:\[(?:laughs?|laughing|chuckles?|giggles?|sighs?|clears throat|inhales?|exhales?|gasps?|coughs?|sniffles?|crying|weeping|whimpers?)\]\s*)+$/iu;
 
-/** True when the payload contains only intentional non-verbal audio events. */
 export function hasStandaloneAudioEventTag(value: string): boolean {
   return standaloneAudioEventTag.test(value);
 }
 
-// Spoken replies stay one readable, speakable message. Audio tags are delivery
-// metadata, so they never consume the visible character budget. A trimmed
-// reply prefers a whitespace boundary and never leaves a half-open tag behind.
 export const replyCharacterLimit = 1000;
 const replyAudioTag = /\[[^\]\n]{1,120}\]/gu;
 
@@ -186,7 +173,6 @@ export function visibleReplyLength(value: string): number {
 
 export function limitReplyCharacters(value: string, max = replyCharacterLimit): string {
   if (visibleReplyLength(value) <= max) return value;
-  // Reserve one character for the ellipsis so the trimmed reply still fits.
   const budget = Math.max(0, max - 1);
   let kept = "";
   let visible = 0;
@@ -206,15 +192,12 @@ export function limitReplyCharacters(value: string, max = replyCharacterLimit): 
     index += 1;
     if (/\s/u.test(value[index - 1])) boundary = kept.length;
   }
-  // Thai often has no spaces to break on, so only prefer the boundary when it
-  // keeps most of the reply.
   if (boundary > 0 && boundary >= kept.length * 0.6) kept = kept.slice(0, boundary);
   kept = kept.replace(/\s+$/u, "");
   return `${kept}…`;
 }
 
 export function speechStyle(value: string): SpeechStyle {
-  // Vulnerable moments take precedence over intense character styling.
   if (/เศร้า|เสียใจ|ร้องไห้|เหนื่อย|ไม่เป็นไร|ฉันฟังอยู่|อยู่ตรงนี้|พักก่อน|sad|sorry|it's okay|i(?:'m| am) here|take your time|大丈夫|괜찮|没关系/iu.test(value)) {
     return { delivery: "gentle", cue: hasStammer(value) ? "[quietly concerned, familiar, restrained, trying not to sound overly worried, stammering naturally, pronounce broken syllables rather than letter names]" : "[quietly concerned, familiar, restrained, trying not to sound overly worried]", speedAdjustment: -.02, temperature: .60, topP: .70, repetitionPenalty: hasStammer(value) ? 1 : 1.2 };
   }
@@ -234,12 +217,8 @@ export function speechStyle(value: string): SpeechStyle {
 }
 
 export function fishSpeechText(cleanText: string, style: SpeechStyle, model: string, language = "global"): string {
-  // S2 supports free-form inline delivery cues. Other configured models keep
-  // plain text so they cannot speak the direction as part of the reply.
   if (!["s2-pro", "s2.1-pro", "s2.1-pro-free"].includes(model)) return cleanText;
   const thai = language === "th" || (language === "global" && /[ก-๙]/u.test(cleanText));
-  // Bracket cues are ordinary text with learned acoustic associations, not
-  // guaranteed controls. Keep Thai cues short and positive to reduce interference.
   const cue = thai ? {
     reserved: "[พูดไทยกลาง น้ำเสียงเป็นกันเอง สุขุม แอบเชิดนิด ๆ]",
     teasing: "[พูดไทยกลาง หยอกอย่างเป็นกันเอง]",

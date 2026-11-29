@@ -10,15 +10,11 @@ export async function resetCompanionData(supabase: SupabaseClient, userKey: stri
     const messages = await supabase.from("messages").delete().in("conversation_id", ids);
     if (messages.error) throw messages.error;
   }
-  // Each step is scoped to ownerKey and idempotent, so a partial provider failure
-  // can be retried without affecting any other user's data.
+  // intentionally keeps custom instructions; clearing those is a separate action
   for (const table of ["conversations", "memories", "companion_state", "memory_consolidation_runs"]) {
-    const result = await supabase.from(table).delete().eq("user_key", ownerKey);
-    if (result.error) throw result.error;
+    const res = await supabase.from(table).delete().eq("user_key", ownerKey);
+    if (res.error) throw res.error;
   }
-  // D7 (owner confirmed 2026-11-09): Reset Vivian KEEPS custom instructions.
-  // The persona profile persists across Reset; clearing custom instructions
-  // is a separate explicit action in Settings.
   const checks = await Promise.all(["conversations", "memories", "companion_state", "memory_consolidation_runs"].map(table =>
     supabase.from(table).select("*", { count: "exact", head: true }).eq("user_key", ownerKey)));
   if (ids.length) checks.push(await supabase.from("messages").select("*", { count: "exact", head: true }).in("conversation_id", ids));

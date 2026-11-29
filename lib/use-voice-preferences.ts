@@ -5,7 +5,6 @@ import { authFetch } from "@/lib/auth/fetch";
 import {
   DEFAULT_VOICE_ID,
   DEFAULT_SPEECH_LANGUAGE,
-  validVoiceId,
   validSpeechLanguage,
   type SpeechLanguage,
 } from "@/lib/voice-preferences";
@@ -24,7 +23,7 @@ function cachedLanguage(): SpeechLanguage {
 }
 function cacheLanguage(value: SpeechLanguage): void {
   if (typeof window === "undefined") return;
-  try { window.localStorage.setItem(LANGUAGE_CACHE_KEY, value); } catch { /* storage may be unavailable */ }
+  try { window.localStorage.setItem(LANGUAGE_CACHE_KEY, value); } catch {}
 }
 
 function cachedVoiceId(): string {
@@ -38,7 +37,7 @@ function cachedVoiceId(): string {
 }
 function cacheVoiceId(value: string): void {
   if (typeof window === "undefined") return;
-  try { window.localStorage.setItem(VOICE_ID_CACHE_KEY, value); } catch { /* storage may be unavailable */ }
+  try { window.localStorage.setItem(VOICE_ID_CACHE_KEY, value); } catch {}
 }
 
 export function useVoicePreferences() {

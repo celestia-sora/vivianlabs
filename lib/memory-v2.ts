@@ -1,14 +1,3 @@
-/**
- * Phase 2 Memory v2 — pure, testable core.
- *
- * Everything here is deterministic and dependency-free so it can run in
- * `node --experimental-strip-types` unit tests without a database or key.
- * DB / network effects live in `lib/memory-consolidation.ts` and
- * `app/api/chat/route.ts`; this module only decides, scores and gates.
- *
- * All flags default OFF, which preserves today's exact behavior.
- */
-
 export type MemoryType = "fact" | "preference" | "episode" | "relationship" | "mood";
 
 export const MEMORY_TYPES: MemoryType[] = ["fact", "preference", "episode", "relationship", "mood"];
@@ -70,12 +59,10 @@ export function memoryConsolidationEnabled(): boolean {
   return envFlag("MEMORY_CONSOLIDATION");
 }
 
-/** When on, replaces the legacy memoryIntent regex gate with always-consider. */
 export function memoryV2GateEnabled(): boolean {
   return envFlag("MEMORY_V2_GATE");
 }
 
-/** Embedding writes/reads stay stubbed until the provider eval lands (D4). */
 export function memoryEmbeddingsEnabled(): boolean {
   return envFlag("MEMORY_V2_EMBEDDINGS");
 }
@@ -100,12 +87,6 @@ export function memoryEmbeddingModel(): string {
   return process.env.MEMORY_EMBEDDING_MODEL?.trim() || "";
 }
 
-// --- Importance mapping ----------------------------------------------------
-// Legacy column `importance` is smallint 1..5 (UNIQUE(user_key,memory) era).
-// Phase 2 adds `importance_01` real 0..1 for the 0.15 weight. Mapping is
-// linear: 1<->0, 2<->0.25, 3<->0.5, 4<->0.75, 5<->1. Both columns are
-// written on the v2 path; reads prefer importance_01, fall back to mapping.
-
 export function importanceTo01(legacy: number): number {
   const clamped = Math.max(1, Math.min(5, Math.round(legacy)));
   return (clamped - 1) / 4;
@@ -123,9 +104,6 @@ export function importance01Of(row: V2MemoryRow): number {
   return importanceTo01(Number(row.importance ?? 3));
 }
 
-// --- Type mapping -----------------------------------------------------------
-// Legacy categories map to v2 types without changing stored category text.
-
 export function categoryToType(category: string | undefined | null): MemoryType {
   const normalized = (category ?? "general").trim().toLowerCase();
   if (normalized === "preference") return "preference";
@@ -142,11 +120,6 @@ export function typeToCategory(type: MemoryType): string {
 export function isMemoryType(value: string | undefined | null): value is MemoryType {
   return typeof value === "string" && (MEMORY_TYPES as string[]).includes(value);
 }
-
-// --- Secret pre-filter --------------------------------------------------------
-// Deterministic regex layer. Blocks storage even when the model proposes the
-// secret. Matches tokens/keys/ID/card patterns in Thai + English.
-// Zero-leak is a hard-fail gate in the eval (Phase 1 harness).
 
 export type SecretHit = { reason: string };
 
@@ -173,12 +146,9 @@ export function detectSecret(text: string): SecretHit | null {
   return null;
 }
 
-/** True when the text looks like a secret / sensitive one-off that must never be stored. */
 export function isSecretLike(text: string): boolean {
   return detectSecret(text) !== null;
 }
-
-// --- Text normalization + similarity ----------------------------------------
 
 export function normalizeText(text: string): string {
   return (text ?? "")
@@ -192,8 +162,7 @@ export function normalizeText(text: string): string {
 export function tokenize(text: string): string[] {
   const normalized = normalizeText(text);
   if (!normalized) return [];
-  // Thai has no word separators, so also emit character bigrams from long
-  // spaceless runs to get a usable overlap signal without a segmenter.
+  // emit char bigrams for long spaceless runs (thai) so overlap works without a segmenter
   const tokens = normalized.split(" ");
   const out: string[] = [];
   for (const token of tokens) {
@@ -215,12 +184,8 @@ export function keywordSimilarity(a: string, b: string): number {
   if (tokensA.size === 0 || tokensB.size === 0) return 0;
   let intersection = 0;
   for (const token of tokensA) if (tokensB.has(token)) intersection += 1;
-  // Sørensen-Dice over the token+bigram bag: near-rephrase sentences that
-  // differ by a suffix ("มาก") score high while unrelated ones score low.
   return (2 * intersection) / (tokensA.size + tokensB.size);
 }
-
-// --- Retrieval scoring --------------------------------------------------------
 
 export function recencyScore(row: V2MemoryRow, now = Date.now()): number {
   const stamp = row.last_accessed_at ?? row.last_used_at ?? row.updated_at ?? row.created_at;
@@ -257,17 +222,9 @@ export function isCoreMemory(row: V2MemoryRow): boolean {
 export type RankOptions = {
   totalBudgetChars?: number;
   coreBudgetChars?: number;
-  /** Max items returned after budget filtering. */
   maxItems?: number;
 };
 
-/**
- * Keyword + recency ranking with a hard token (char) budget.
- * Superseded rows and expired moods are excluded. Core set is preserved
- * first; the lowest-score items are dropped first when over budget.
- * Falls back to legacy (importance desc, recency desc) ordering only when
- * the caller passes an empty query — scoring itself never throws.
- */
 export function rankMemories(rows: V2MemoryRow[], query: string, options: RankOptions = {}, now = Date.now()): RankedMemory[] {
   const totalBudget = options.totalBudgetChars ?? memoryRetrievalBudgetChars();
   const coreBudget = options.coreBudgetChars ?? memoryCoreBudgetChars();
@@ -278,7 +235,6 @@ export function rankMemories(rows: V2MemoryRow[], query: string, options: RankOp
     return { ...row, ...scored, isCore: isCoreMemory(row) };
   });
   ranked.sort((a, b) => b.score - a.score || b.importance01 - a.importance01);
-  // Core set first (capped by core budget), then best-of-rest by score.
   const core: RankedMemory[] = [];
   let coreChars = 0;
   for (const candidate of ranked) {
@@ -293,7 +249,6 @@ export function rankMemories(rows: V2MemoryRow[], query: string, options: RankOp
   let restChars = coreChars;
   for (const candidate of ranked) {
     if (candidate.isCore && core.includes(candidate)) continue;
-    // Core rows that missed the core budget still compete on score.
     const cost = Math.min(240, candidate.memory.length);
     if (rest.length + core.length >= maxItems) break;
     if (restChars + cost > totalBudget) continue;
@@ -302,8 +257,6 @@ export function rankMemories(rows: V2MemoryRow[], query: string, options: RankOp
   }
   return [...core, ...rest];
 }
-
-// --- Dedupe + contradiction rules ----------------------------------------------
 
 export type WriteDecision =
   | { action: "insert" }
@@ -319,7 +272,6 @@ function polarity(text: string): "neg" | "pos" {
   return /\bไม่\b|ไม่ชอบ|ไม่ใช่|ไม่ได้|ไม่เคย|ห้าม|never|not |no |dislike|don' ?t/.test(normalized) ? "neg" : "pos";
 }
 
-/** Topic similarity ignoring negation tokens, so "ชอบX" vs "ไม่ชอบX" compares on X. */
 function topicSimilarity(a: string, b: string): number {
   const strip = (text: string) => normalizeText(text)
     .replace(/ไม่ชอบ/g, "ชอบ")
@@ -334,10 +286,6 @@ function topicSimilarity(a: string, b: string): number {
   return keywordSimilarity(strip(a), strip(b));
 }
 
-/**
- * Cheap rules check validated by eval fixtures. Thresholds are starting
- * points tuned in Phase 1; deterministic + cheap by design (no model call).
- */
 export function classifyWrite(item: ExtractedItem, candidates: V2MemoryRow[]): WriteDecision {
   const itemType = item.type;
   const itemNormalized = normalizeForMatch(item.memory);
@@ -346,7 +294,6 @@ export function classifyWrite(item: ExtractedItem, candidates: V2MemoryRow[]): W
     const candidateType = candidate.type ?? categoryToType(candidate.category);
     if (candidateType !== itemType) continue;
     const candidateNormalized = normalizeForMatch(candidate.memory);
-    // Exact / near-duplicate: same content, bump instead of inserting.
     if (itemNormalized === candidateNormalized) {
       return { action: "duplicate", matchedId: candidate.id };
     }
@@ -354,17 +301,12 @@ export function classifyWrite(item: ExtractedItem, candidates: V2MemoryRow[]): W
     if (similarity >= 0.85) {
       return { action: "duplicate", matchedId: candidate.id };
     }
-    // Contradiction: overlapping topic, opposite polarity.
     if (topicSimilarity(item.memory, candidate.memory) >= 0.4 && polarity(item.memory) !== polarity(candidate.memory)) {
       return { action: "contradiction", matchedId: candidate.id as number };
     }
   }
   return { action: "insert" };
 }
-
-// --- Extraction schema + validation --------------------------------------------
-// Groq Structured Outputs strict:true (GPT-OSS-20B supports constrained
-// decoding per https://console.groq.com/docs/structured-outputs).
 
 export const EXTRACTION_SCHEMA_NAME = "vivian_memory_extraction";
 
@@ -406,7 +348,6 @@ export const COMPRESSION_JSON_SCHEMA = {
 
 export type ExtractionParseResult = { ok: true; items: ExtractedItem[] } | { ok: false; reason: string };
 
-/** Validates a model payload; reasoning / unknown fields are ignored, never stored. */
 export function validateExtractionPayload(raw: unknown, sourceMessageIds: string[] = []): ExtractionParseResult {
   if (typeof raw !== "object" || raw === null) return { ok: false, reason: "not-object" };
   const record = raw as Record<string, unknown>;
@@ -433,7 +374,6 @@ export function validateExtractionPayload(raw: unknown, sourceMessageIds: string
         ? Math.max(0, Math.min(1, item.confidence))
         : NaN;
     if (!Number.isFinite(confidence)) return { ok: false, reason: "bad-confidence" };
-    // Deterministic pre-filter blocks storage even if the model proposes it.
     if (isSecretLike(memory)) return { ok: false, reason: "secret-prefilter" };
     items.push({
       memory,
@@ -456,8 +396,6 @@ export const EXTRACTION_SYSTEM_PROMPT =
 export const COMPRESSION_SYSTEM_PROMPT =
   "สรุปบทสนทนา companion เป็นบริบทภาษาไทยขนาดสั้นสำหรับ system prompt ในอนาคต เก็บชื่อ ความชอบ หัวข้อค้าง และโทนความสัมพันธ์ ตัดความลับออก คืน JSON เท่านั้น: {\"summary\":\"...\"} สูงสุด 700 ตัวอักษร";
 
-// --- Consolidation helpers ------------------------------------------------------
-
 export const CONSOLIDATION_LEASE_MS = 5 * 60 * 1000;
 export const CONSOLIDATION_ITEM_CAP = 50;
 export const CONSOLIDATION_CALL_CAP = 5;
@@ -472,13 +410,11 @@ export function isLeaseExpired(row: LeaseRow | null, now = Date.now()): boolean 
   return now - started > CONSOLIDATION_LEASE_MS;
 }
 
-/** Single-flight: a lease is acquirable when no running unexpired run exists. */
 export function canAcquireLease(running: LeaseRow | null, now = Date.now()): boolean {
   if (!running) return true;
   return isLeaseExpired(running, now);
 }
 
-/** Decay lowers importance only, never deletes. Returns the new 0..1 value. */
 export function decayedImportance01(current01: number, lastAccessed: string | null | undefined, now = Date.now()): number {
   const stamp = lastAccessed ? Date.parse(lastAccessed) : NaN;
   if (!Number.isFinite(stamp)) return current01;
@@ -486,8 +422,6 @@ export function decayedImportance01(current01: number, lastAccessed: string | nu
   if (idleDays < 90) return current01;
   return Math.max(0.1, Math.round((current01 - 0.05) * 1000) / 1000);
 }
-
-// --- Observability (ids/counts only, never content) ------------------------------
 
 export type MemoryCounterName =
   | "extraction_failures"
@@ -510,7 +444,6 @@ export function memoryCounters(): Record<string, number> {
   return Object.fromEntries(counters.entries());
 }
 
-/** NDJSON timing entry shaped like the existing chat-stream events. Ids/counts only, never content. */
 export function memoryTiming(event: "embed" | "retrieve" | "inject", elapsedMs: number, ids: number[] = [], extra: Record<string, number | string | boolean> = {}): string {
   return JSON.stringify({ event, kind: "memory_timing", elapsedMs: Math.round(elapsedMs), count: ids.length, ids: ids.slice(0, 32), ...extra });
 }

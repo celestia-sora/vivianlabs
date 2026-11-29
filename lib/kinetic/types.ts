@@ -9,10 +9,6 @@ export interface KineticWord {
 
 export const KINETIC_WINDOW = 10;
 
-/**
- * Tiny external store so a controller can push frames to `KineticText`
- * without re-rendering the parent companion component.
- */
 export class KineticStore {
   private words: readonly KineticWord[] = [];
   private listeners = new Set<() => void>();

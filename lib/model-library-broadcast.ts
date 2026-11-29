@@ -1,6 +1,5 @@
 import "server-only";
 
-/** Notify subscribed clients with an opaque event; clients refetch via Auth APIs. */
 export async function publishModelLibraryChange(): Promise<void> {
   if (process.env.MODEL_LIBRARY_SHARED === "false") return;
   const url = process.env.SUPABASE_URL?.trim();

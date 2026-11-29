@@ -1,4 +1,4 @@
-/** Local User Timing only. Never include text, audio, credentials or private URLs. */
+// local user timing only; never include text, audio, credentials or private urls
 export interface LocalTiming { name: string; start: number; mark: string; done: boolean }
 let sequence = 0;
 const measures: string[] = [];
@@ -13,15 +13,14 @@ export function finishTiming(timing: LocalTiming | undefined, detail: Record<str
   if (!timing || timing.done) return;
   timing.done = true;
   const name = timing.mark.replace(/:start$/, "");
-  try { performance.measure(name, { start: timing.start, end: performance.now(), detail }); }
-  catch { /* User Timing is optional on older or restricted browsers. */ }
-  try { performance.clearMarks(timing.mark); } catch { /* Optional instrumentation. */ }
+  try { performance.measure(name, { start: timing.start, end: performance.now(), detail }); } catch {}
+  try { performance.clearMarks(timing.mark); } catch {}
   measures.push(name);
-  if (measures.length > 200) { try { performance.clearMeasures(measures.shift()!); } catch { /* Optional instrumentation. */ } }
+  if (measures.length > 200) { try { performance.clearMeasures(measures.shift()!); } catch {} }
   if (process.env.NODE_ENV === "development") console.debug(`[performance] ${timing.name}`, { ms: Math.round(performance.now() - timing.start), ...detail });
 }
 export function cancelTiming(timing: LocalTiming | undefined): void {
   if (!timing || timing.done) return;
   timing.done = true;
-  try { performance.clearMarks(timing.mark); } catch { /* Optional instrumentation. */ }
+  try { performance.clearMarks(timing.mark); } catch {}
 }

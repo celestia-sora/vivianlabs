@@ -6,7 +6,6 @@ export interface RawAlignment {
   character_end_times_seconds?: unknown;
 }
 
-/** Validates an ElevenLabs alignment object; returns null when unusable. */
 export function parseAlignment(raw: unknown): { chars: string[]; starts: number[]; ends: number[] } | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as RawAlignment;
@@ -26,16 +25,7 @@ export function parseAlignment(raw: unknown): { chars: string[]; starts: number[
   return { chars, starts, ends };
 }
 
-/**
- * Converts per-chunk alignment into times on one continuous audio timeline.
- *
- * ElevenLabs may report times relative to the start of each streamed chunk
- * (observed on Text-to-Dialogue) or cumulative from the start of the request.
- * We detect which by checking whether a chunk's first character starts before
- * the previous chunk's last end, and add the audio duration already emitted
- * when it is chunk-relative. `timelineOffsetSec` places the whole sentence on
- * the turn timeline (audio seconds emitted by earlier sentences).
- */
+// normalizes elevenlabs alignment (chunk-relative or cumulative) onto one timeline
 export class AlignmentAccumulator {
   private lastEnd = 0;
   private lastStart = 0;
@@ -47,15 +37,9 @@ export class AlignmentAccumulator {
     this.timelineOffsetSec = timelineOffsetSec;
   }
 
-  /** Total decoded audio duration (seconds) seen so far for this sentence. */
   get audioDurationSec(): number { return this.audioSec; }
   get charCount(): number { return this.emitted; }
 
-  /**
-   * Adds one stream message. `chunkDurationSec` is the decoded duration of the
-   * audio carried by the same message (0 when none). Returns turn-timeline
-   * characters produced by this message.
-   */
   push(raw: unknown, chunkDurationSec: number): TimedChar[] {
     const parsed = parseAlignment(raw);
     const out: TimedChar[] = [];
@@ -77,7 +61,6 @@ export class AlignmentAccumulator {
   }
 }
 
-/** Duration of raw PCM16 mono audio in seconds. */
 export function pcm16DurationSec(byteLength: number, sampleRate: number): number {
   return byteLength / 2 / sampleRate;
 }

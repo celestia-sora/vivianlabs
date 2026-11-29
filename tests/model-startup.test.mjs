@@ -98,6 +98,10 @@ test('legacy interrupted loads automatically retry once, while repeated crashes 
   s.setItem('vivian-model-loading', 'local:model');
   assert.equal(shouldPauseModelStartup(s, 'local:model'), true);
   assert.equal(shouldPauseModelStartup(s, 'different:model'), false);
+  // iOS/iPadOS Safari kills the tab after 2 crashes, so pauseOnFirstCrash must
+  // stop immediately after the first interrupted load.
+  const ios = storage({ 'vivian-model-loading': 'local:model' });
+  assert.equal(shouldPauseModelStartup(ios, 'local:model', { pauseOnFirstCrash: true }), true);
 });
 
 test('normal page exit or successful rendering clears interruption and retry state', () => {

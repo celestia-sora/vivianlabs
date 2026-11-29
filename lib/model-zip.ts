@@ -2,8 +2,7 @@ import { Inflate } from "fflate";
 import { bufferedBlobReader, bufferedBlobWriter } from "./blob-reader.ts";
 import { readZipDirectory, updateZipCrc } from "./zip-paths.ts";
 
-/** Stream each exact compressed range from the central directory. Never scan
- * compressed bytes for ZIP signatures: those bytes can occur in valid assets. */
+// stream exact ranges from central directory; don't scan compressed bytes for zip signatures
 export async function extractModelZip(blob: Blob, maxBytes: number, maxFiles: number, onProgress?: (ratio: number) => void) {
   const directory = await readZipDirectory(blob);
   const entries = directory.entries.filter((entry) => !entry.name.endsWith("/") && !entry.name.startsWith("__MACOSX/"));

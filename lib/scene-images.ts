@@ -9,7 +9,7 @@ import { SCENE_MAX_BYTES, SCENE_MIME_TYPES, SceneError, validateSceneLabel } fro
 export function isPublicSceneAddress(address: string): boolean {
   try {
     const parsed = ipaddr.process(address);
-    // Azure's platform virtual IP is internal despite its public address range.
+    // azure platform virtual ip is internal despite looking public
     if (parsed.kind() === "ipv4" && parsed.toString() === "168.63.129.16") return false;
     return parsed.range() === "unicast" && (parsed.kind() === "ipv4" || parsed.match(ipaddr.parse("2000::"), 3));
   } catch { return false; }
@@ -25,9 +25,7 @@ export function validateSceneUrl(value: unknown): URL {
   return url;
 }
 
-/** Resolve all DNS answers, reject any private answer, and pin the connection to
- * a validated address. Each redirect is independently checked. No proxy, ambient
- * credentials, cookies or authorization headers are forwarded to the source. */
+// pin dns to a validated public ip per hop so redirects can't rebind to internal hosts
 export async function fetchSceneImage(value: unknown, signal = AbortSignal.timeout(10_000)): Promise<{ bytes: Buffer; mime: string }> {
   let url = validateSceneUrl(value);
   for (let redirect = 0; redirect <= 3; redirect++) {
@@ -82,9 +80,7 @@ export async function normalizeSceneImage(bytes: Buffer, mime: string): Promise<
     const metadata = await input.metadata();
     const formats: Record<string, string> = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heif: "image/avif" };
     if (!metadata.format || formats[metadata.format] !== mime || !metadata.width || !metadata.height || (metadata.pages ?? 1) > 1 || metadata.width > 12000 || metadata.height > 12000 || metadata.format === "heif" && metadata.compression !== "av1") throw new Error("Unsupported content");
-    // Decode the complete raster to reject corrupt/mislabelled payloads. Store
-    // the original bytes: no resizing, recompression, or colour/profile changes.
-    // Orientation and source metadata remain part of the private original.
+    // decode full raster to reject corrupt payloads, but store original bytes unchanged
     await input.clone().timeout({ seconds: 5 }).stats();
     const thumbnail = await input.rotate().resize({ width: 480, height: 300, fit: "inside", withoutEnlargement: true }).webp({ quality: 72 }).timeout({ seconds: 5 }).toBuffer();
     return { image: bytes, thumbnail, mime };
@@ -107,7 +103,6 @@ export async function readBoundedSceneBody(request: Request, maxBytes: number): 
   return Buffer.concat(chunks);
 }
 export async function readSceneInput(request: Request): Promise<{ label: string; sourceType?: "upload" | "url"; bytes?: Buffer; mime?: string }> {
-  // Limit the actual stream, including chunked bodies, before parsing.
   const bytes = await readBoundedSceneBody(request, request.headers.get("content-type")?.startsWith("multipart/form-data") ? SCENE_MAX_BYTES + 64 * 1024 : 64 * 1024);
   const bounded = new Response(new Uint8Array(bytes), { headers: { "Content-Type": request.headers.get("content-type") ?? "" } });
   if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {

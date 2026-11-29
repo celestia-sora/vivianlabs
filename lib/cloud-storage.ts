@@ -1,8 +1,8 @@
-/** Billing GB is decimal; individual model limits remain binary MiB. */
+// billing GB is decimal, model limits stay binary MiB
 export const STORAGE_CAPACITY_BYTES = 10_000_000_000;
 export const STORAGE_BUFFER_BYTES = 2_000_000_000;
 export const STORAGE_BUDGET_BYTES = STORAGE_CAPACITY_BYTES - STORAGE_BUFFER_BYTES;
-// Categories are a breakdown of the same shared budget, never additive quotas.
+// shared budget breakdown, not additive quotas
 export const STORAGE_LIMITS = { live2d: STORAGE_BUDGET_BYTES, other: STORAGE_BUDGET_BYTES } as const;
 export const MODEL_MAX_BYTES = 512 * 1024 * 1024;
 export const SELECTED_USER_STORAGE_LIMIT_BYTES = 512 * 1024 * 1024;

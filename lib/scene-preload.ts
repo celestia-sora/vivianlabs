@@ -12,8 +12,6 @@ function trimLoadedImages(current: string): void {
   let bytes = [...loadedImages.values()].reduce((total, entry) => total + entry.decodedBytes, 0);
   for (const [url, entry] of loadedImages) {
     if (bytes <= DECODED_BUDGET_BYTES && loadedImages.size <= 100) break;
-    // Keep the most recently prepared image and any in-flight requests. Eviction
-    // releases our decoded-image reference; the browser still owns its HTTP cache.
     if (url === current || !entry.decodedBytes) continue;
     loadedImages.delete(url);
     bytes -= entry.decodedBytes;
@@ -47,11 +45,10 @@ export function preloadSceneImage(url: string, priority: "auto" | "low" = "auto"
   loadedImages.set(url, entry);
   return ready;
 }
-/** Warm full images in library order (active first), without blocking chat.
- * One background decode at a time avoids loading many large rasters together. */
+// decode one at a time in the background so we don't spike memory
 export async function preloadSceneLibrary(urls: string[], signal: AbortSignal): Promise<void> {
   for (const url of new Set(urls)) {
     if (signal.aborted) return;
-    await preloadSceneImage(url, "low").catch(() => { /* Selection can retry a failed image. */ });
+    await preloadSceneImage(url, "low").catch(() => {});
   }
 }

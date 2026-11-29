@@ -1,11 +1,4 @@
 "use client";
-/**
- * Self-contained React hook for the 3D Avatar stage (VRM 0.x/1.0, VRMA, FBX).
- *
- * Strictly gated by `enabled` so zero Three.js / WebGL resources are allocated
- * while the user is in Live2D mode, and all GPU/Blob resources are disposed
- * immediately when switching back to Live2D.
- */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";

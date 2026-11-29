@@ -1,4 +1,3 @@
-/** Box-filter downsampler from an arbitrary input rate to 16-bit PCM mono. */
 export class Downsampler {
   private readonly ratio: number;
   readonly outputRate: number;
@@ -38,10 +37,6 @@ registerProcessor("vivian-pcm", VivianPcm);
 
 export interface PcmCapture { stop(): void }
 
-/**
- * Taps a microphone MediaStream and delivers ~100 ms chunks of 16 kHz PCM16.
- * Uses an AudioWorklet where available, otherwise a ScriptProcessor.
- */
 export async function startPcmCapture(stream: MediaStream, onChunk: (pcm: Int16Array) => void): Promise<PcmCapture> {
   const Ctor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) throw new Error("AudioContext unavailable");
@@ -88,8 +83,8 @@ export async function startPcmCapture(stream: MediaStream, onChunk: (pcm: Int16A
   }
   return {
     stop() {
-      try { source.disconnect(); } catch { /* ignore */ }
-      try { node?.disconnect(); } catch { /* ignore */ }
+      try { source.disconnect(); } catch {}
+      try { node?.disconnect(); } catch {}
       void ctx.close().catch(() => {});
     },
   };

@@ -16,10 +16,8 @@ function confidentYes(decision: BooleanDecision | undefined): boolean {
   return Boolean(decision?.required && decision.confidence >= jevConfidenceThreshold);
 }
 
-// JEV proposes; existing explicit requests and actual input capabilities win.
 export function resolveChatPlan(context: JevContext, decision: VivianDecision | null, passive: boolean): ChatPlan {
   const localTools = passive ? [] : detectTools(context.message);
-  // Search is available via Gemini grounding OR Tavily; images don't block search.
   const shouldSearch = !passive && (localTools.includes("web_search") || (context.capabilities.search && confidentYes(decision?.freshInformation)));
   if (shouldSearch && !localTools.includes("web_search")) localTools.push("web_search");
   if (!passive) {
@@ -39,10 +37,7 @@ export function resolveChatPlan(context: JevContext, decision: VivianDecision | 
   const scene = decision?.scene;
   let validatedScene: import("@/lib/scenes").SceneDecision = AUTO_SCENE_ENABLED && !passive && context.scenes?.autoScene && scene?.change === true && typeof scene.id === "string" && scene.id !== context.scenes.activeSceneId && context.scenes.available.some((item) => item.id === scene.id)
     ? { change: true as const, id: scene.id } : { change: false as const };
-  // Deterministic fallback: an exact label mention in the user's message or
-  // in Vivian's recent replies (e.g. "คฤหาสน์") switches the background even
-  // when JEV is disabled, timed out, or under-scored the scene. JEV's
-  // proposal still wins when present; this only fills the no-change case.
+  // fallback to exact scene label match when jev didn't pick a scene
   if (AUTO_SCENE_ENABLED && !validatedScene.change && !passive && context.scenes?.autoScene) {
     const texts = [context.message, ...context.recentTurns.map((turn) => turn.content)];
     const matched = findSceneLabelMatch(texts, context.scenes.available, context.scenes.activeSceneId);

@@ -1,12 +1,5 @@
 import type { Mood } from "@/lib/companion";
 
-// Pure Live2D emotion engine. The old path used a first-match regex over the
-// combined chat text and only knew Miss's authored names, so Vivian kept the
-// wrong face (or no face) whenever the reply used an ElevenLabs tag, a word
-// the regex missed, or a non-Miss model (e.g. Marymei with Chinese names
-// like 脸红). This module scores every cue, lets intentional audio tags
-// win, and resolves against any model's expression/motion names.
-
 export type Live2DEmotion =
   | "happy" | "laugh" | "sad" | "angry" | "surprised" | "confused"
   | "tired" | "blush" | "love" | "tease" | "eyes" | "phone" | "tea"
@@ -18,9 +11,6 @@ interface EmotionRule {
   weight: number;
 }
 
-// Keyword cues are ordered by strength, not first-match. Patterns avoid the
-// old bare-substring traps: "ตา" (matches ตาม/ตาก), bare "หา" (matches
-// หาเงิน), bare "ชา" (matches ชาย) and bare "ผม" (matches ผมชอบ) are gone.
 const TEXT_RULES: EmotionRule[] = [
   { emotion: "sad", pattern: /เศร้า|เสียใจ|ร้องไห้|เหงา|หดหู่|เศร้าสร้อย|กลัว|กังวล|วิตก|กังวลใจ|sad|cry|tear|lonely|depressed|afraid|anxious|worried|悲|哭|难过|伤心|心痛|伤感|悲し|泣|涙|寂し|不安/i, weight: 3 },
   { emotion: "angry", pattern: /โกรธ|โมโห|หงุดหงิด|รำคาญ|ไม่พอใจ|งอน|angry|mad|annoyed|upset|furious|pout|怒|生气|愤怒|恼火|怒り|ぷん|怒っ/i, weight: 3 },
@@ -53,9 +43,6 @@ const TAG_TO_EMOTION: Record<string, Live2DEmotion> = {
   despair: "sad", "let down": "sad", peaceful: "calm", trusting: "love",
 };
 
-// ElevenLabs Character cues are free-form ("slightly flustered, trying to
-// sound composed"). Match distinctive words rather than the full string so
-// paraphrases still map to a face.
 const CHARACTER_CUE_RULES: Array<[RegExp, Live2DEmotion]> = [
   [/fluster|embarrass|shy|blush|composed/i, "blush"],
   [/teas|playful|cheeky|mischiev/i, "tease"],
@@ -86,8 +73,7 @@ function moodBonus(mood: Mood, intensity: number): Partial<Record<Live2DEmotion,
   }
 }
 
-// Tie-break order: distress and strong reactions never lose to a context tag
-// like eyes/phone/tea by an accidental equal score.
+// tie-break order so strong reactions beat context cues on equal score
 const PRIORITY: Live2DEmotion[] = [
   "sad", "angry", "surprised", "tired", "blush", "love", "laugh", "happy",
   "tease", "confused", "thinking", "eyes", "phone", "tea", "hair", "calm",
@@ -100,8 +86,7 @@ export function detectLive2DEmotion(options: {
   intensity: number;
   idle?: boolean;
 }): Live2DEmotion {
-  // Leading voice tag always wins: voice and face must match. Only fall back
-  // to mood/text/character-cue scoring when no direct Emotion tag leads.
+  // leading audio tag always wins so voice and face stay in sync
   const tags = extractEmotionTags(options.reply);
   if (tags[0]) {
     const leadingKey = tags[0].toLowerCase().split(/[,]/)[0].trim();
@@ -112,8 +97,7 @@ export function detectLive2DEmotion(options: {
   const scores = new Map<Live2DEmotion, number>();
   const add = (emotion: Live2DEmotion, value: number) => scores.set(emotion, (scores.get(emotion) ?? 0) + value);
 
-  // 1. Intentional voice tags are the strongest signal.
-  for (const tag of extractEmotionTags(options.reply)) {
+  for (const tag of tags) {
     const key = tag.toLowerCase();
     const direct = TAG_TO_EMOTION[key.split(/[,]/)[0].trim()];
     if (direct) { add(direct, 3); continue; }
@@ -122,17 +106,14 @@ export function detectLive2DEmotion(options: {
     }
   }
 
-  // 2. Mood is background weight, never the whole answer.
   for (const [emotion, value] of Object.entries(moodBonus(options.mood, options.intensity)) as Array<[Live2DEmotion, number]>) {
     add(emotion, value);
   }
 
-  // 3. Spoken words.
   for (const rule of TEXT_RULES) {
     if (rule.pattern.test(combined)) add(rule.emotion, rule.weight);
   }
 
-  // 4. Idle+tired keeps the authored tea rest instead of a generic face.
   if (options.idle && options.mood === "tired") add("tea", 2);
 
   let best: Live2DEmotion = "calm";
@@ -144,8 +125,7 @@ export function detectLive2DEmotion(options: {
   return best;
 }
 
-// Miss's authored expressions (lib/models.ts). Names are matched exactly,
-// including the trailing space in "M wenhao " and the bare "#".
+// exact expression names from Miss model (including trailing space in "M wenhao ")
 export const MISS_EXPRESSION_BY_EMOTION: Record<Live2DEmotion, string[]> = {
   happy: ["M miyan"],
   laugh: ["M xingxing2"],
@@ -184,11 +164,7 @@ const GENERIC_EXPRESSION_PATTERNS: Record<Live2DEmotion, RegExp> = {
   calm: /neutral|normal|default|calm|idle|#|平常|通常|ปกติ|ปกติ|สงบ/i,
 };
 
-// Nariell exclusions for auto-picking only: never return these from
-// resolveLive2DExpression() even if a generic pattern would match. "color eyes"
-// must not hit the eyes pattern and "color hair" must not hit the hair pattern,
-// so the denylist runs before generic matching. Manual /expression (direct
-// name lookup in companion.tsx) is unaffected.
+// skip cosmetic toggles during auto-pick so "color eyes"/"color hair" don't match emotion patterns
 const AUTO_EXPRESSION_DENYLIST = new Set([
   "color change 1", "color change 2", "color change 3",
   "color eyes 1", "color eyes 2", "color eyes 3",
@@ -226,7 +202,6 @@ const GENERIC_MOTION_PATTERNS: Record<Live2DEmotion, RegExp> = {
   calm: /idle|Idle|stand|待機|待机|ปกติ/i,
 };
 
-// Miss's authored motion groups, kept as the first choice for Miss.
 export const MISS_MOTION_BY_EMOTION: Record<Live2DEmotion, string[]> = {
   happy: ["Happy", "Idle"], laugh: ["Laugh", "Idle"], sad: ["Sad", "Idle"],
   angry: ["Angry", "Idle"], surprised: ["Surprise", "Idle"], confused: ["Thinking", "Idle"],

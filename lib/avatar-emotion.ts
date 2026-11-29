@@ -1,22 +1,10 @@
 import type { Mood } from "@/lib/companion";
 
-/**
- * Pure 3D VRM & FBX emotion engine.
- * Keeps Vivian's exact ElevenLabs tag + mood + Thai/EN/JA/ZH text scoring
- * rules from vivianlabs, and resolves emotions onto:
- *  - VRM 1.0 presets (`happy`, `angry`, `sad`, `relaxed`, `surprised`, `neutral`)
- *  - VRM 0.x presets (`joy`, `angry`, `sorrow`, `fun`, `surprised`, `neutral`)
- *  - Custom VRM expressions & FBX ARKit/MMD/Blender morph targets
- *  - Embedded or companion 3D animation clips
- *  - Procedural upper-body/head reactions so every emotion feels alive
- */
-
 export type AvatarEmotion =
   | "happy" | "laugh" | "sad" | "angry" | "surprised" | "confused"
   | "tired" | "blush" | "love" | "tease" | "eyes" | "phone" | "tea"
   | "hair" | "thinking" | "calm";
 
-/** Compatibility alias for code/tests migrated from vivianlabs. */
 export type Live2DEmotion = AvatarEmotion;
 
 interface EmotionRule {
@@ -139,7 +127,6 @@ export function detectAvatarEmotion(options: {
 
 export const detectLive2DEmotion = detectAvatarEmotion;
 
-/** Ordered VRM 1.0 / VRM 0.x / custom expression candidates per emotion. */
 export const VRM_EXPRESSION_CANDIDATES: Record<AvatarEmotion, Array<{ name: string; weight: number }>> = {
   happy: [{ name: "happy", weight: 0.85 }, { name: "joy", weight: 0.85 }, { name: "smile", weight: 0.85 }, { name: "fun", weight: 0.7 }],
   laugh: [{ name: "happy", weight: 1.0 }, { name: "joy", weight: 1.0 }, { name: "fun", weight: 0.9 }, { name: "laugh", weight: 1.0 }],
@@ -183,7 +170,6 @@ export interface ResolvedExpressionTarget {
   weight: number;
 }
 
-/** Resolve an AvatarEmotion to the best matching VRM or FBX expression name & target weight. */
 export function resolve3DExpression(
   emotion: AvatarEmotion,
   supported: readonly string[],
@@ -202,15 +188,10 @@ export function resolve3DExpression(
   return null;
 }
 
-/** Compatibility wrapper returning only the expression name. */
 export function resolveLive2DExpression(emotion: AvatarEmotion, supported: readonly string[]): string | null {
   return resolve3DExpression(emotion, supported)?.name ?? null;
 }
 
-/**
- * Resolve multi-morph ARKit / Blender / MMD weights for FBX meshes that expose
- * granular morph targets (e.g., `mouthSmileLeft` + `mouthSmileRight`).
- */
 export function resolveFbxMorphWeights(
   emotion: AvatarEmotion,
   morphNames: readonly string[],
@@ -296,10 +277,6 @@ export function resolve3DMotion(emotion: AvatarEmotion, availableClips: readonly
 
 export const resolveLive2DMotion = resolve3DMotion;
 
-/**
- * Procedural upper-body & head micro-gesture offsets (radians) applied smoothly
- * during an AI turn so VRM & FBX avatars visibly react even without clip files.
- */
 export interface ProceduralEmotionPose {
   headPitch: number;
   headYaw: number;

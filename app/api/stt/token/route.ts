@@ -6,10 +6,7 @@ export const maxDuration = 15;
 
 const TOKEN_URL = "https://api.elevenlabs.io/v1/single-use-token/realtime_scribe";
 
-/**
- * Mints a short-lived, single-use ElevenLabs token so the browser can open the
- * Scribe v3 Live WebSocket without ever seeing the API key.
- */
+// single-use token so browser opens scribe ws without api key
 export async function POST(request: Request): Promise<Response> {
   const denied = await requireApiAccess(request);
   if (denied) return denied;

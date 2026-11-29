@@ -21,12 +21,11 @@ export async function POST(request: Request) {
   form.append("tag_audio_events", "false");
   form.append("diarize", "false");
   form.append("timestamps_granularity", "none");
-  // Bias Scribe toward Vivian-specific words it commonly mishears.
+  // bias scribe toward names it commonly mishears
   for (const term of ["Vivian", "วิเวียน", "โซระจัง", "sorachan"]) form.append("keyterms", term);
   const requestedLanguage = incoming.get("language");
   const language = requestedLanguage === "en" || requestedLanguage === "ja" || requestedLanguage === "ko" || requestedLanguage === "zh" || requestedLanguage === "th" ? requestedLanguage : null;
-  // Anchor transcription to the language selected in the companion UI; this
-  // prevents the recognizer from guessing a different script from room noise.
+  // anchor to ui language so room noise doesn't flip script
   if (language) form.append("language_code", language);
   let response: Response;
   let data: unknown;
@@ -40,7 +39,11 @@ export async function POST(request: Request) {
   }
   if (!response.ok) {
     console.warn("ElevenLabs STT rejected", { status: response.status, mimeType: file.type, size: file.size });
-    return NextResponse.json({ error: "ElevenLabs STT request failed", status: response.status }, { status: response.status });
+    const clientStatus = response.status === 401 || response.status === 403 ? 502 : response.status;
+    return NextResponse.json(
+      { error: "ElevenLabs STT request failed", code: "STT_UPSTREAM", status: clientStatus, upstreamStatus: response.status },
+      { status: clientStatus, headers: { "Cache-Control": "no-store" } },
+    );
   }
   const providerDurationMs = Date.now() - providerStarted;
   if (typeof data !== "object" || data === null || !("text" in data) || typeof data.text !== "string") {

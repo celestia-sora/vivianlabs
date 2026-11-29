@@ -1,5 +1,4 @@
-/** Release optional work after the model's first frame; a bounded fallback also
- * serves empty libraries, unavailable assets and background tabs. */
+// run optional work after first model frame, with a timer fallback for empty libraries / background tabs
 export function scheduleBackgroundWork(work: () => void, delayMs = 2500): () => void {
   let cancelled = false, started = false;
   let idle: number | undefined, frame: number | undefined;

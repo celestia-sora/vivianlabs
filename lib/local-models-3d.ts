@@ -1,4 +1,3 @@
-/** Validated 3D VRM & FBX packages; originals stay in IndexedDB and may sync to private R2. */
 import {
   inspectVrmBuffer,
   isCompanionMotionFbx,
@@ -31,7 +30,6 @@ export interface ModelPackage {
 }
 export interface ModelSelectionRecord { modelId: string; lastSelectedAt: number; revision: number }
 
-/** Resolve a saved selection against the packages available in this startup snapshot. */
 export function resolveStartupModel(packages: ModelPackage[], savedId: string | null, selection: ModelSelectionRecord | null): string | null {
   const available = new Set(packages.flatMap((pack) => pack.models.map((model) => model.id)));
   if (selection && available.has(selection.modelId)) return selection.modelId;
@@ -125,11 +123,6 @@ function extensionForImageMime(mimeType: string): string {
 
 const RUNTIME_3D_ASSET = /\.(?:vrm|vrma|fbx|png|jpe?g|webp|gif|tga|bmp|json|wav|mp3|ogg)$/i;
 
-/**
- * Inspect and validate a 3D model package containing `.vrm` and/or `.fbx` files,
- * optional textures, optional preview images, and optional companion `.vrma` / `.fbx`
- * animation clips.
- */
 export async function inspectPackage(rawAssets: ModelAsset[], id = crypto.randomUUID()): Promise<ModelPackage> {
   if (rawAssets.length > MAX_FILES || rawAssets.reduce((sum, asset) => sum + asset.blob.size, 0) > MAX_BYTES) {
     throw new Error("ขนาดแพ็กเกจโมเดลเกินกำหนด (สูงสุด 512 MB และ 3,000 ไฟล์)");
@@ -138,15 +131,13 @@ export async function inspectPackage(rawAssets: ModelAsset[], id = crypto.random
   for (const raw of rawAssets) {
     const normalized = normalizePath(raw.path);
     if (!normalized) continue;
-    // Ignore macOS metadata folders inside ZIPs.
     if (normalized.startsWith("__MACOSX/") || normalized.split("/").at(-1)?.startsWith("._")) continue;
     const existing = assetsByPath.get(normalized);
     if (existing) {
       if (MODEL_FILE.test(normalized)) {
         throw new Error(`พบไฟล์โมเดลชื่อซ้ำในแพ็กเกจ: ${normalized}`);
       }
-      // Sketchfab ZIPs occasionally truncate long texture filenames so two
-      // entries share the same path; keep the larger (typically base color) file.
+      // sketchfab zips sometimes truncate texture paths into collisions; keep the larger file
       if (raw.blob.size > existing.blob.size) {
         assetsByPath.set(normalized, { path: normalized, blob: raw.blob });
       }
@@ -173,19 +164,16 @@ export async function inspectPackage(rawAssets: ModelAsset[], id = crypto.random
       avatarAssets.push(asset);
     }
   }
-  // Also discover native VRM Animation (.vrma) companion mocap clips in the package.
   for (const asset of assets) {
     if (isVrmaPath(asset.path)) {
       motionAssets.push(asset);
     }
   }
-  // Safety net: if all FBX files looked like motions, treat them as selectable avatars.
   if (!avatarAssets.length) {
     avatarAssets.push(...motionAssets.filter((m) => !isVrmaPath(m.path)));
     motionAssets.splice(0, motionAssets.length, ...motionAssets.filter((m) => isVrmaPath(m.path)));
   }
 
-  // Validate companion motion headers quickly.
   for (const motionAsset of motionAssets) {
     const header = new Uint8Array(await motionAsset.blob.slice(0, 256).arrayBuffer());
     if (isVrmaPath(motionAsset.path)) {
@@ -209,7 +197,6 @@ export async function inspectPackage(rawAssets: ModelAsset[], id = crypto.random
     let embeddedThumb: { bytes: Uint8Array; mime: string } | undefined;
 
     if (format === "vrm") {
-      // Read the full VRM bytes only once during inspection to parse GLB JSON + embedded thumbnail.
       const bytes = new Uint8Array(await asset.blob.arrayBuffer());
       const meta = inspectVrmBuffer(bytes);
       if (meta.name) displayName = meta.name;
@@ -250,7 +237,6 @@ export async function inspectPackage(rawAssets: ModelAsset[], id = crypto.random
       previewPath = syntheticPath;
     }
 
-    // Attach companion FBX and (for VRM) VRMA motions located in the same package/folder.
     const compatibleMotions = format === "vrm"
       ? motionAssets
       : motionAssets.filter((m) => !isVrmaPath(m.path));
@@ -283,11 +269,6 @@ export async function inspectPackage(rawAssets: ModelAsset[], id = crypto.random
   return { id, assets: [...assets, ...syntheticAssets], models };
 }
 
-/**
- * Unwrap nested `.zip` archives (common in Sketchfab downloads where `source/*.zip`
- * wraps the `.fbx`/`.vrm` alongside outer `textures/`) while keeping only runtime 3D
- * assets and deduplicating overlapping paths.
- */
 async function unwrapNestedZipAssets(assets: ModelAsset[], onProgress?: (ratio: number) => void): Promise<ModelAsset[]> {
   if (assets.some((asset) => MODEL_FILE.test(asset.path))) return assets;
   const nestedZips = assets.filter((asset) => /\.zip$/i.test(asset.path));
@@ -297,7 +278,6 @@ async function unwrapNestedZipAssets(assets: ModelAsset[], onProgress?: (ratio: 
   const merged = new Map<string, ModelAsset>();
   let totalBytes = 0;
 
-  // Keep non-zip outer files first (e.g., `textures/*.png`)
   for (const asset of assets) {
     if (/\.zip$/i.test(asset.path)) continue;
     if (!RUNTIME_3D_ASSET.test(asset.path)) continue;
@@ -334,12 +314,11 @@ async function unwrapNestedZipAssets(assets: ModelAsset[], onProgress?: (ratio: 
 
 export async function importModelFiles(files: File[], onProgress?: (ratio: number) => void): Promise<ModelPackage> {
   if (!files.length) throw new Error("เลือกไฟล์ .vrm, .fbx, .zip หรือโฟลเดอร์โมเดล 3D ก่อนนะ");
-  let assets: ModelAsset[];
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
     if (files[0].size > MAX_BYTES) throw new Error("ไฟล์ ZIP ใหญ่เกิน 512 MB");
     const { extractModelZip } = await import("./model-zip.ts");
     const extracted = await extractModelZip(files[0], MAX_BYTES, MAX_FILES, onProgress ? (ratio) => onProgress(ratio * 0.7) : undefined);
-    assets = extracted.assets.map((asset) => ({ path: asset.path, blob: new Blob([asset.blob], { type: mime(asset.path) }) }));
+    const assets = extracted.assets.map((asset) => ({ path: asset.path, blob: new Blob([asset.blob], { type: mime(asset.path) }) }));
     let pathError: unknown;
     for (const paths of extracted.paths) {
       try {
@@ -349,10 +328,11 @@ export async function importModelFiles(files: File[], onProgress?: (ratio: numbe
       } catch (error) { pathError ??= error; }
     }
     throw pathError;
-  } else {
-    assets = files.map((file) => ({ path: file.webkitRelativePath || file.name, blob: file }));
-    assets = await unwrapNestedZipAssets(assets, onProgress);
   }
+  const assets = await unwrapNestedZipAssets(
+    files.map((file) => ({ path: file.webkitRelativePath || file.name, blob: file })),
+    onProgress,
+  );
   return inspectPackage(assets);
 }
 
@@ -374,10 +354,6 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * Create scoped revocable Blob URLs for a 3D VRM or FBX model and all of its
- * companion assets/textures inside `pack`. External URLs are never fetched.
- */
 export async function createModelResources(pack: ModelPackage, model: LocalModel): Promise<Model3DResources> {
   const entry = pack.assets.find((item) => item.path === model.manifestPath);
   if (!entry) throw new Error("ไม่พบไฟล์โมเดล 3D หลักในแพ็กเกจ");
@@ -397,7 +373,6 @@ export async function createModelResources(pack: ModelPackage, model: LocalModel
     return existing;
   };
 
-  // Pre-index assets by normalized lowercase path and basename for FBX external textures.
   const byLowerPath = new Map<string, ModelAsset>();
   const byBaseName = new Map<string, ModelAsset>();
   const textureCandidates: Array<{ asset: ModelAsset; stem: string }> = [];
@@ -427,46 +402,40 @@ export async function createModelResources(pack: ModelPackage, model: LocalModel
     if (requestedUrl === entryUrl || createdBlobUrls.has(requestedUrl) || requestedUrl.startsWith("data:")) {
       return requestedUrl;
     }
-    // Strip query/hash and decode URI components safely.
     let clean = requestedUrl.split(/[?#]/, 1)[0];
-    try { clean = decodeURIComponent(clean); } catch { /* Keep raw string. */ }
+    try { clean = decodeURIComponent(clean); } catch {}
     clean = clean.replaceAll("\\", "/");
 
-    // Three.js FBXLoader / GLTFLoader compute resourcePath from entryUrl (`blob:https://host/`),
-    // turning relative texture paths like `Hair_Tex.png` into `blob:https://host/Hair_Tex.png`.
+    // loaders prepend blob origin to relative texture paths
     if (/^blob:/i.test(clean)) {
       clean = clean.replace(/^blob:(?:https?:\/\/[^/]+)?\/?/i, "");
     }
 
-    // Never allow external HTTP/HTTPS texture requests from untrusted FBX files.
+    // block external urls from untrusted fbx files
     if (/^(?:https?:|file:|ftp:)/i.test(clean)) {
       const baseOnly = clean.split("/").at(-1)?.toLowerCase();
       const matched = baseOnly ? byBaseName.get(baseOnly) : undefined;
       return matched ? urlForAsset(matched) : null;
     }
 
-    // 1. Try relative to the model's directory.
     try {
       const rel = normalizePath(baseDir + clean.replace(/^\/+/, ""));
       const exact = byLowerPath.get(rel.toLowerCase());
       if (exact) return urlForAsset(exact);
-    } catch { /* Fall through to root/basename lookup. */ }
+    } catch {}
 
-    // 2. Try package-root normalized path.
     try {
       const root = normalizePath(clean.replace(/^\/+/, ""));
       const exact = byLowerPath.get(root.toLowerCase());
       if (exact) return urlForAsset(exact);
-    } catch { /* Fall through to basename lookup. */ }
+    } catch {}
 
-    // 3. FBX files frequently embed Windows paths like `C:\Users\...\textures\skin.png`.
     const base = clean.split("/").at(-1)?.toLowerCase();
     if (base) {
       const matched = byBaseName.get(base);
       if (matched) return urlForAsset(matched);
 
-      // 4. Sketchfab ZIPs truncate long texture filenames at ~45-47 chars (e.g. `..._Body_BaseCo.png`
-      //    for `..._Body_BaseColor.png`). Match the longest shared stem prefix when >= 16 chars.
+      // sketchfab zips truncate long texture names around ~45 chars
       const reqStem = base.replace(/\.[^.]+$/, "");
       if (reqStem.length >= 16) {
         let bestAsset: ModelAsset | undefined;
@@ -487,11 +456,6 @@ export async function createModelResources(pack: ModelPackage, model: LocalModel
     return null;
   };
 
-  /**
-   * Match an unmapped FBX material name (e.g., Blender toon node materials like
-   * `Body`, `Hair`, `Overcoat_F`, `WhiteDress_B`) to its base-color texture in
-   * the package using token-boundary matching.
-   */
   const findTextureForMaterial = (materialName: string): string | null => {
     if (disposed || !textureCandidates.length) return null;
     const cleaned = materialName

@@ -1,4 +1,4 @@
-/** Batch disk-backed Safari Blob reads while keeping inflation bursts small. */
+// batch disk-backed safari blob reads to keep inflation bursts small
 export function bufferedBlobReader(blob: Blob, signal?: AbortSignal) {
   let start = -1;
   let buffer = new Uint8Array(0);
@@ -12,8 +12,7 @@ export function bufferedBlobReader(blob: Blob, signal?: AbortSignal) {
     return buffer.subarray(offset - start, offset - start + length);
   };
 }
-/** Coalesce small inflation bursts so large archives do not retain hundreds of
- * thousands of Safari Blob backing objects. Copy before callers reuse data. */
+// coalesce small writes so large archives don't retain huge numbers of safari blob objects
 export function bufferedBlobWriter(type: string) {
   const blockBytes = 1024 * 1024;
   const chunks: Blob[] = [];

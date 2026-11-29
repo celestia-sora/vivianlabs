@@ -20,9 +20,7 @@ export interface ZipEntry {
   size: number; originalSize: number; offset: number;
 }
 
-/** Central-directory Unicode Path fields are authoritative only with a valid
- * filename CRC. Untagged archives may use UTF-8, Windows Chinese, or DOS names.
- * Return coherent alternatives; the manifest's exact references validate them. */
+// unicode path extra fields only win if filename crc matches; returns fallback maps for utf-8/gb18030/dos
 export async function readZipDirectory(blob: Blob): Promise<{ paths: Array<Map<string, string>>; entries: ZipEntry[]; start: number }> {
   const tailStart = Math.max(0, blob.size - 65_557);
   const tail = new Uint8Array(await blob.slice(tailStart).arrayBuffer());
@@ -88,8 +86,7 @@ export async function readZipDirectory(blob: Blob): Promise<{ paths: Array<Map<s
     try { chinese = new TextDecoder("gb18030", { fatal: true }).decode(name); }
     catch { chinese = dosName(name); }
     const decoded = [unicode ?? utfName ?? chinese, unicode ?? (flags & 2048 ? utfName! : dosName(name))];
-    // fflate decodes streaming names from local headers. Match either flag
-    // spelling, including archives with inconsistent local/central UTF-8 flags.
+    // match both flag spellings since fflate reads local headers which can disagree with central dir
     const keys = [strFromU8(name, true), ...(utfName === undefined ? [] : [utfName])];
     for (let variant = 0; variant < maps.length; variant++) for (const key of keys) {
       if (maps[variant].has(key) && maps[variant].get(key) !== decoded[variant]) throw new Error("Ambiguous model ZIP filenames.");

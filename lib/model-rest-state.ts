@@ -1,5 +1,4 @@
-// Cubism motions persist parameter values between frames. Stopping their queue
-// alone cannot undo accessory toggles or poses that the idle motion never writes.
+// cubism motions persist params between frames, so we snapshot/restore defaults + initial part opacities
 export interface CubismRestModel {
   getParameterCount(): number;
   getParameterDefaultValue(index: number): number;
@@ -16,21 +15,18 @@ export interface ModelRestState {
 
 export function captureModelRestState(model: CubismRestModel): ModelRestState {
   return {
-    parameters: Array.from({ length: model.getParameterCount() }, (_, index) => model.getParameterDefaultValue(index)),
-    // Parts have no public default-opacity API; capture their initial values
-    // before the model's first ticker update, separately for each imported model.
+    parameters: Array.from({ length: model.getParameterCount() }, (_, i) => model.getParameterDefaultValue(i)),
     partOpacities: Array.from(model.getModel().parts.opacities),
   };
 }
 
 export function restoreModelRestState(model: CubismRestModel, rest: ModelRestState): void {
-  for (let index = 0; index < Math.min(model.getParameterCount(), rest.parameters.length); index += 1) {
-    model.setParameterValueByIndex(index, rest.parameters[index]);
+  for (let i = 0; i < Math.min(model.getParameterCount(), rest.parameters.length); i += 1) {
+    model.setParameterValueByIndex(i, rest.parameters[i]);
   }
-  for (let index = 0; index < Math.min(model.getModel().parts.count, rest.partOpacities.length); index += 1) {
-    model.setPartOpacityByIndex(index, rest.partOpacities[index]);
+  for (let i = 0; i < Math.min(model.getModel().parts.count, rest.partOpacities.length); i += 1) {
+    model.setPartOpacityByIndex(i, rest.partOpacities[i]);
   }
-  // Updating live values alone is insufficient: Cubism reloads saved parameters
-  // after rendering, so also replace the persistent baseline for the next frame.
+  // cubism reloads saved params after render, so update the baseline too
   model.saveParameters();
 }

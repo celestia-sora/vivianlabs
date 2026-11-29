@@ -1,12 +1,5 @@
-/** Extract a small JPEG snapshot from already-rendered Live2D for card thumbnails. */
-
-/** Sentinel stored in the preview-url map so a supplied preview can replace a snapshot. */
 export const SNAPSHOT_PREVIEW_PATH = "__snapshot__";
-
-/** Coverflow card aspect (280 × 220). Thumbnails are cropped to match it exactly. */
 export const SNAPSHOT_CARD_ASPECT = 280 / 220;
-
-/** Backdrop baked into every thumbnail JPEG (JPEG has no transparency). */
 export const SNAPSHOT_BACKGROUND = "#c9c9ff";
 
 export interface SnapshotSize {
@@ -28,13 +21,7 @@ export interface SnapshotCrop {
   height: number;
 }
 
-/**
- * Pick a face-first region out of a full-stage render. The model's world bounds
- * give a tight head-to-toe box; the crop keeps the full model width, anchors to
- * the top of the model (where the face is), and takes just enough height to
- * match the card aspect. Returns null for invalid input so callers fall back
- * to the whole frame.
- */
+// top-anchored crop matching card aspect so the face stays framed
 export function faceCrop(
   bounds: SnapshotBounds | null | undefined,
   sourceWidth: number,
@@ -68,12 +55,6 @@ export function snapshotTargetSize(
   return { width: Math.floor(targetWidth), height: Math.max(1, Math.floor(sourceHeight * scale)) };
 }
 
-/**
- * Downscale a rendered canvas to a JPEG blob on the thumbnail backdrop,
- * optionally drawing only the given source crop first. Returns null outside
- * the browser, on failure, or when the canvas is empty — the card then keeps
- * its pink name fallback. The source canvas is never mutated.
- */
 export async function snapshotToBlob(
   source: HTMLCanvasElement,
   targetWidth = 360,

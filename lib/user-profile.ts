@@ -1,15 +1,3 @@
-// Per-account onboarding & basic user profile customization.
-//
-// Each account has its own personal companion profile (display name,
-// relationship preset, pronouns/particles, and style/interest notes)
-// stored in `public.vivian_user_profiles` keyed by verified `user_id`.
-//
-// Sorachan accounts keep their canonical "โซระจัง (Sora)" identity and
-// secret-crush story by default without requiring the onboarding modal,
-// while non-Sorachan accounts see the onboarding popup card on their
-// first sign-in and never inherit Sorachan-specific canon ("โซระจัง",
-// "ริวกะ") in their prompt.
-
 export const MAX_PROFILE_DISPLAY_NAME_LENGTH = 60;
 export const MAX_PROFILE_PRONOUNS_LENGTH = 80;
 export const MAX_PROFILE_STYLE_NOTES_LENGTH = 500;

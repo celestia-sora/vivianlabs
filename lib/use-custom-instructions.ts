@@ -18,7 +18,7 @@ function readCache(userId: string): string {
 }
 function writeCache(userId: string, value: string): void {
   if (typeof window === "undefined") return;
-  try { window.localStorage.setItem(cacheKey(userId), value); } catch { /* storage may be unavailable */ }
+  try { window.localStorage.setItem(cacheKey(userId), value); } catch {}
 }
 function hasSynced(userId: string): boolean {
   if (typeof window === "undefined") return false;
@@ -26,7 +26,7 @@ function hasSynced(userId: string): boolean {
 }
 function markSynced(userId: string): void {
   if (typeof window === "undefined") return;
-  try { window.localStorage.setItem(syncedKey(userId), "1"); } catch { /* storage may be unavailable */ }
+  try { window.localStorage.setItem(syncedKey(userId), "1"); } catch {}
 }
 
 function bounded(value: string): string {
@@ -86,7 +86,7 @@ export function useCustomInstructions() {
         savedRef.current = accountCache;
         setValue(accountCache);
         setSavedValue(accountCache);
-        try { window.localStorage.setItem(ACTIVE_USER_KEY, data.userId); } catch { /* storage may be unavailable */ }
+        try { window.localStorage.setItem(ACTIVE_USER_KEY, data.userId); } catch {}
       }
       if (alive.current && version === revision.current && Array.isArray(data.versions)) {
         setVersions(data.versions.filter((v): v is CustomInstructionVersion => !!v && typeof v === "object" && typeof (v as CustomInstructionVersion).instructions === "string").map(v => ({ id: (v as CustomInstructionVersion).id, created_at: (v as CustomInstructionVersion).created_at, instructions: bounded((v as CustomInstructionVersion).instructions) })));
@@ -96,8 +96,7 @@ export function useCustomInstructions() {
       const remote = bounded(data.customInstructions);
       const local = bounded(readCache(data.userId));
       const hasDraft = valueRef.current !== savedRef.current;
-      // A device that existed before cloud sync keeps its instructions: the
-      // first successful sync uploads them instead of silently erasing them.
+      // first sync uploads pre-existing local instructions instead of overwriting them
       if (!hasSynced(data.userId) && !hasDraft && local.trim() && local !== remote) {
         const saved = await writeRemote(local);
         if (saved === null) throw new Error();
@@ -111,8 +110,6 @@ export function useCustomInstructions() {
         return;
       }
 
-      // A draft has not been saved yet, so it must not mark the pre-sync local
-      // value as already uploaded.
       if (!hasDraft) markSynced(data.userId);
       setSavedValue(remote);
       setSynced(true);
@@ -161,7 +158,7 @@ export function useCustomInstructions() {
       if (saved === null) throw new Error();
       if (!alive.current || version !== revision.current) return;
       userIdRef.current = saved.userId;
-      try { window.localStorage.setItem(ACTIVE_USER_KEY, saved.userId); } catch { /* storage may be unavailable */ }
+      try { window.localStorage.setItem(ACTIVE_USER_KEY, saved.userId); } catch {}
       markSynced(saved.userId);
       writeCache(saved.userId, saved.instructions);
       setSavedValue(saved.instructions);
@@ -184,8 +181,6 @@ export function useCustomInstructions() {
     setNotice("");
   }, []);
 
-  // D7: clearing custom instructions is a separate explicit action,
-  // distinct from Reset Vivian (which now keeps them).
   const clearCustomInstructions = useCallback(async () => {
     if (savingRef.current) return;
     revision.current += 1;
@@ -195,7 +190,7 @@ export function useCustomInstructions() {
     const saved = await writeRemote("");
     if (saved === null) { setNotice("ล้างไม่สำเร็จอะ ลองใหม่อีกรอบนะ"); return; }
     userIdRef.current = saved.userId;
-    try { window.localStorage.setItem(ACTIVE_USER_KEY, saved.userId); } catch { /* storage may be unavailable */ }
+    try { window.localStorage.setItem(ACTIVE_USER_KEY, saved.userId); } catch {}
     markSynced(saved.userId);
     writeCache(saved.userId, saved.instructions);
     setSavedValue(saved.instructions);
@@ -204,8 +199,6 @@ export function useCustomInstructions() {
     setNotice("ล้างข้อความปรับนิสัยเรียบร้อย");
   }, []);
 
-  // Restore a previous version into the draft; user reviews then Saves,
-  // which appends it as a new version row (bad edit recoverable).
   const restoreCustomInstructions = useCallback((instructions: string) => {
     revision.current += 1;
     setValue(bounded(instructions));

@@ -20,13 +20,7 @@ export function parseAlignmentEvent(event: Record<string, unknown>): AudioAlignm
   return { turnId: event.turnId, sentence: event.sentence, chars: chars.slice(0, n) as string[], starts: starts.slice(0, n) as number[], ends: ends.slice(0, n) as number[] };
 }
 
-/**
- * Accumulates streamed characters per sentence and regroups them into timed
- * words. While a sentence is still receiving chunks, its trailing word is held
- * back so a word split across stream chunks (e.g. "โ" then "อเค") never
- * renders half-cut; it flushes as soon as the next word, next sentence, or
- * `markSentenceEnd` / `flushAll` arrives.
- */
+// holds back the trailing word per open sentence so words split across chunks don't render half-cut
 export class TtsAlignmentTracker {
   private sentences = new Map<number, TimedChar[]>();
   private completed = new Set<number>();
@@ -41,7 +35,6 @@ export class TtsAlignmentTracker {
     if (!list?.length) return [];
     const words = wordsFromTimedChars(list, this.language, `s${sentence}-`);
     if (this.completed.has(sentence)) {
-      // Ensure a space separates consecutive sentences when the stream omitted one.
       if (sentence > 0 && words.length > 0 && !words[0].spaceBefore) {
         words[0] = { ...words[0], spaceBefore: true };
       }

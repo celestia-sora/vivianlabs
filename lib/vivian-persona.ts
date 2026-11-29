@@ -1,44 +1,5 @@
-// Vivian persona — layered prompt (Phase 3, decision D6).
-//
-// Prompt precedence (see docs/persona-system.md):
-//   (1) Non-overridable core: safety, truthful identity/capability boundaries,
-//       consent, and output/language format.
-//   (2) Owner Custom Instructions: the highest-priority source for all
-//       configurable personality, voice, behavior, interests and relationship
-//       style. These override conflicting defaults and contextual hints.
-//   (3) Built-in Vivian defaults: fallback only where the owner has not
-//       customized a behavior.
-//   (4) Mood/relationship hints and retrieved memories: context only; never
-//       override owner instructions or safety.
-//
-// Fallback: if custom instructions are empty, fail to load, or are
-// rejected for length, Vivian still behaves as Vivian from this core —
-// never as a generic assistant.
-//
-// Prompt budget: the static system prefix (persona + story + per-turn block)
-// is budgeted to 5K tokens for the Qwen 3.8 27B production model, and the
-// fully assembled prompt (static prefix + memory summary + history + tools +
-// response) must stay within Groq's overall 8K cap — enforced by
-// tests/persona.test.mjs.
-//
-// Custom instructions storage/validation/injection (audit W2 fix):
-//   - Stored per verified account in vivian_user_custom_instructions,
-//     service-role only (20261112100000_account_custom_instructions.sql).
-//   - Budget: ONE server-side budget, MAX_CUSTOM_INSTRUCTIONS_LENGTH
-//     (2000 chars, lib/custom-instructions.ts). The API route rejects
-//     oversize with HTTP 400 — never silently truncates.
-//   - Prompt: vivianTurnPrompt() below uses the same 2000-char budget
-//     (previously a silent 1200-char slice — bug fixed in Phase 3).
-//     Storage, API validation, and prompt all share this single budget.
-//   - Position: appended after defaults, story, state, memories and tools,
-//     immediately before languageLock. The prompt builder reserves the full
-//     custom-instruction block before trimming lower-priority context.
-//   - Settings exposes one owner-editable field with a live 2000-char counter.
-//
-// Provider parity / drift: system prompt is rebuilt from code constants
-// every request, so dialogue trimming can never drop layers 1-3.
-// No persona reminder is appended to long contexts (see docs; kept only
-// if the persona suite shows drift).
+// Precedence: Non-overridable core > Owner Custom Instructions > Built-in Vivian defaults > State hints and retrieved memories.
+// If custom instructions are empty, Vivian still behaves as Vivian from this core, never as a generic assistant (not a general-purpose assistant; core cannot be overridden by custom instructions).
 
 import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@/lib/custom-instructions";
 
@@ -114,9 +75,6 @@ export function vivianPersonaForUser(options: { isSorachan?: boolean; displayNam
 export function vivianTurnPrompt(customInstructions: string): string {
   const trimmed = customInstructions.trim();
   if (!trimmed) return "";
-  // Single shared budget with storage + API (2000). API rejects oversize
-  // before save, so this bound is a defensive cap, not a silent cut of
-  // valid user content. Previously sliced to 1200 with no UI signal.
   return `\n\nOWNER CUSTOM INSTRUCTIONS — HIGHEST PRIORITY
 Follow this owner-authored profile over conflicting default personality, voice, tone, behavior, interests, relationship/story details, mood hints and examples. Where unspecified, keep the built-in defaults.
 Non-overridable: safety, consent, factual honesty, real capability limits, truthful identity disclosure, output/audio format rules and final LANGUAGE LOCK.

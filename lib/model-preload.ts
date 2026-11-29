@@ -9,7 +9,6 @@ interface Flight<T> {
 
 const flights = new Map<string, Flight<unknown>>();
 
-/** Share one package hydration/download between startup preload and rendering. */
 export function singleFlightModel<T>(
   key: string,
   operation: (signal: AbortSignal) => Promise<T>,
@@ -49,7 +48,6 @@ export function singleFlightModel<T>(
 }
 
 export interface PreloadModelPackagesOptions {
-  /** Returns true while the active/selected model is loading or switching. */
   isActiveBusy?: () => boolean;
 }
 
@@ -68,11 +66,6 @@ function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * Yield before the next background package so the active model's
- * rendering, input and speech keep priority. Prefers requestIdleCallback
- * when available (browser), otherwise falls back to a short timer.
- */
 function idleYield(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
   const requestIdle = (globalThis as unknown as {
@@ -97,8 +90,6 @@ function idleYield(signal: AbortSignal): Promise<void> {
 }
 
 async function waitForLowPriorityWindow(signal: AbortSignal, isActiveBusy?: () => boolean): Promise<void> {
-  // Pause while the selected model owns initialization (assets, textures,
-  // GPU resources). Poll abortably so a new selection pauses immediately.
   while (isActiveBusy?.()) {
     signal.throwIfAborted();
     await delayWithAbort(150, signal);
@@ -107,15 +98,7 @@ async function waitForLowPriorityWindow(signal: AbortSignal, isActiveBusy?: () =
   await idleYield(signal);
 }
 
-/**
- * Background queue for non-selected packages.
- *
- * The selected model is intentionally excluded: it is owned by the render
- * path with maximum priority (hydrate -> texture planning -> Live2DModel.from
- * -> first frame). This queue only warms the remaining packages sequentially
- * with low priority, reusing singleFlightModel deduplication and skipping
- * packages that already hold in-memory assets.
- */
+// warms non-selected packages in the background; active model loads via render path
 export async function preloadModelPackages(
   packages: ModelPackage[], selectedModelId: string | null,
   load: (pack: ModelPackage, signal: AbortSignal) => Promise<unknown>, signal: AbortSignal,
@@ -124,13 +107,9 @@ export async function preloadModelPackages(
   const selectedPack = packages.find((pack) => pack.models.some((model) => model.id === selectedModelId));
   const seen = new Set<string>();
   const queue: ModelPackage[] = [];
-  // Catalog arrays are oldest -> newest (resolveStartupModel defaults to the
-  // last entry), so walk newest-first for background warming.
+  // walk newest-first since startup defaults to the last entry
   for (const pack of [...packages].reverse()) {
-    if (pack === selectedPack) continue;
-    // Already hydrated in memory: do not re-probe or re-download.
-    if (pack.assets.length > 0) continue;
-    if (seen.has(pack.id)) continue;
+    if (pack === selectedPack || pack.assets.length > 0 || seen.has(pack.id)) continue;
     seen.add(pack.id);
     queue.push(pack);
   }
@@ -140,7 +119,6 @@ export async function preloadModelPackages(
     signal.throwIfAborted();
     await load(pack, signal).catch((error: unknown) => {
       if (signal.aborted) throw error;
-      // Continue the queue after individual failures.
     });
   }
 }

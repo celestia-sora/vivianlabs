@@ -23,8 +23,6 @@ export async function GET(request: Request) {
     const db = getSupabaseAdmin(AbortSignal.timeout(8000));
     const result = await db.from("vivian_user_custom_instructions").select(columns).eq("user_id", userId).maybeSingle();
     if (result.error) throw result.error;
-    // Version history is best-effort: if the migration is not applied yet,
-    // GET still succeeds with an empty version list (soft-fail, Phase 3).
     let versions: Array<{ id: number; created_at: string; instructions: string }> = [];
     try {
       const v = await db.from("vivian_user_custom_instruction_versions").select("id,created_at,instructions").eq("user_id", userId).order("created_at", { ascending: false }).limit(CUSTOM_INSTRUCTIONS_VERSION_LIMIT);
@@ -50,8 +48,7 @@ export async function PATCH(request: Request) {
     return Response.json({ error: "Invalid custom instructions" }, { status: 400, headers });
   }
   const record = body as Record<string, unknown>;
-  // Single server-side budget: reject oversize with a clear 400, never
-  // silently truncate the persona profile (audit W2 fix).
+  // reject oversize rather than silently truncating
   if (!validCustomInstructions(record.customInstructions)) {
     return Response.json({ error: `customInstructions must be a string of at most ${MAX_CUSTOM_INSTRUCTIONS_LENGTH} characters` }, { status: 400, headers });
   }
@@ -64,9 +61,7 @@ export async function PATCH(request: Request) {
       .select(columns)
       .single();
     if (result.error) throw result.error;
-    // Append a version row on each save (additive, last 10 kept), so a bad
-    // persona edit is recoverable. Soft-fail: a missing table must not
-    // break the save itself.
+    // keep last N versions for recovery; ignore if table isn't migrated yet
     try {
       await db.from("vivian_user_custom_instruction_versions").insert({ user_id: userId, instructions });
       const older = await db.from("vivian_user_custom_instruction_versions").select("id").eq("user_id", userId).order("created_at", { ascending: false }).range(CUSTOM_INSTRUCTIONS_VERSION_LIMIT, CUSTOM_INSTRUCTIONS_VERSION_LIMIT + 100);

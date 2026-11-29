@@ -221,7 +221,7 @@ export async function GET(request: Request) {
       };
     }
   } catch {
-    // Allow rendering the confirmation form even if preview read fails transiently.
+    // still render confirm form if preview read fails
   }
 
   if (asJson) {

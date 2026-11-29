@@ -1,14 +1,3 @@
-/**
- * Full-Body Procedural Mocap & Semantic Pose Controller for VRM 0.x & 1.0 Avatars.
- *
- * Drives all 24 semantic poses from `lib/avatar-3d-poses.ts` with:
- *  - Zero-twist 1-DOF anatomical elbow kinematics & strict per-bone joint-limit clamping
- *  - Gaze-first -> head-second -> arm-third overlapping entry timing
- *  - Per-bone exponential smoothing so switching between any two poses or emotions never snaps
- *  - Subtle, non-mechanical breathing (tiny chest/spine, zero shoulder pumping)
- *  - Grounded contrapposto weight distribution & expressive finger shapes (relaxed, open, fist, point, peace)
- */
-
 import type { VRM as VrmInstance, VRMHumanBoneName } from "@pixiv/three-vrm";
 import type { AvatarEmotion } from "./avatar-emotion.ts";
 import {
@@ -32,7 +21,6 @@ export interface BuiltInVrmGesture {
 
 export const BUILT_IN_VRM_MOCAP_GROUP = "ท่าทางประจำวัน";
 
-/** All manually previewable semantic poses (prop-dependent poses are excluded from manual UI buttons). */
 export const BUILT_IN_VRM_GESTURES: readonly BuiltInVrmGesture[] = SEMANTIC_POSE_LIBRARY
   .filter((def) => def.showInManualUi)
   .map((def) => ({
@@ -65,20 +53,14 @@ export interface VrmMocapState {
   pointerSmoothY: number;
   mouthCurrent: number;
   speechActivity: number;
-  /** Currently active semantic pose (null or "relaxed_idle" = organic living idle stance). */
   gestureId: SemanticPoseId | null;
-  /** Smoothly blended gesture weight [0, 1]. */
   gestureWeight: number;
-  /** Time since current gesture began (seconds). */
   gestureAgeSec: number;
-  /** Optional pose intensity multiplier [0.15, 1.25]. */
   gestureIntensity?: number;
-  /** Additional procedural head/spine reaction offsets from emotion scorer. */
   reactHeadPitch: number;
   reactHeadYaw: number;
   reactHeadRoll: number;
   reactSpinePitch: number;
-  /** When true, bypass smoothing and snap directly to target pose (used on initial load). */
   snapImmediate?: boolean;
 }
 
@@ -105,7 +87,6 @@ interface JointLimits {
   maxZ: number;
 }
 
-/** Strict anatomical joint ranges (radians, VRM 1.0 normalized convention) to prevent broken joints. */
 const JOINT_LIMITS: Partial<Record<VRMHumanBoneName, JointLimits>> = {
   hips: { minX: -0.28, maxX: 0.28, minY: -0.35, maxY: 0.35, minZ: -0.18, maxZ: 0.18 },
   spine: { minX: -0.22, maxX: 0.28, minY: -0.30, maxY: 0.30, minZ: -0.18, maxZ: 0.18 },
@@ -116,7 +97,7 @@ const JOINT_LIMITS: Partial<Record<VRMHumanBoneName, JointLimits>> = {
   rightShoulder: { minX: -0.20, maxX: 0.20, minY: -0.22, maxY: 0.22, minZ: -0.22, maxZ: 0.16 },
   leftUpperArm: { minX: -1.45, maxX: 1.55, minY: -1.35, maxY: 0.85, minZ: -1.48, maxZ: 0.85 },
   rightUpperArm: { minX: -1.45, maxX: 1.55, minY: -0.85, maxY: 1.35, minZ: -0.85, maxZ: 1.48 },
-  // 1-DOF anatomical elbow hinge: left bends negative Y, right bends positive Y (zero hyperextension!)
+  // elbow hinge: left bends -Y, right bends +Y
   leftLowerArm: { minX: -0.15, maxX: 0.15, minY: -2.40, maxY: -0.04, minZ: -0.18, maxZ: 0.18 },
   rightLowerArm: { minX: -0.15, maxX: 0.15, minY: 0.04, maxY: 2.40, minZ: -0.18, maxZ: 0.18 },
   leftHand: { minX: -0.45, maxX: 0.45, minY: -0.45, maxY: 0.45, minZ: -0.55, maxZ: 0.55 },
@@ -146,9 +127,6 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
-/**
- * Compute smooth eye/gaze offset (in normalized [-1, 1] look-at space) for the active pose's gaze mode.
- */
 export function getPoseGazeOffset(
   gazeMode: GazeTargetMode,
   elapsedSec: number,
@@ -160,14 +138,12 @@ export function getPoseGazeOffset(
     case "away_up":
       return { x: -0.36 * weight, y: 0.32 * weight };
     case "away_side": {
-      // Briefly look away, then softly glance back toward user
       const glanceBack = 0.55 + 0.45 * Math.cos(Math.min(Math.PI, gestureAgeSec * 0.9));
       return { x: 0.42 * glanceBack * weight, y: -0.18 * weight };
     }
     case "down_soft":
       return { x: 0.06 * Math.sin(elapsedSec * 0.6) * weight, y: -0.34 * weight };
     case "scan": {
-      // Smooth gaze-first dwell left -> center -> right -> center
       const phase = Math.sin(gestureAgeSec * 0.85);
       const shaped = Math.sign(phase) * Math.pow(Math.abs(phase), 0.72);
       return { x: shaped * 0.62 * weight, y: Math.sin(gestureAgeSec * 0.42) * 0.16 * weight };
@@ -179,7 +155,6 @@ export function getPoseGazeOffset(
   }
 }
 
-/** Per-VRM smoothed bone pose buffer so switching between ANY poses or emotions never snaps. */
 interface VrmSmoothCache {
   bones: Map<string, EulerTarget>;
   hipsPos: EulerTarget | null;
@@ -285,7 +260,7 @@ function fingerCurlForShape(spec: FingerSpec, shape: HandShape, scale: number): 
   }
 }
 
-// Reusable scratch targets to keep the 60fps loop 100% zero-GC
+// scratch targets to avoid per-frame allocations
 const _lUpperArm: EulerTarget = { x: 0, y: 0, z: 0 };
 const _rUpperArm: EulerTarget = { x: 0, y: 0, z: 0 };
 const _lLowerArm: EulerTarget = { x: 0, y: 0, z: 0 };
@@ -295,10 +270,6 @@ const _rHand: EulerTarget = { x: 0, y: 0, z: 0 };
 const _lShoulder: EulerTarget = { x: 0, y: 0, z: 0 };
 const _rShoulder: EulerTarget = { x: 0, y: 0, z: 0 };
 
-/**
- * Evaluate and apply full-body procedural mocap onto a VRM avatar.
- * Call once per frame before `physics.updateVrm(...)` when no external clip is active.
- */
 export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): void {
   const humanoid = vrm.humanoid;
   if (!humanoid) return;
@@ -314,24 +285,19 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
   const snap = Boolean(state.snapImmediate);
   const cache = getSmoothCache(vrm);
 
-  // Resolve pose ID safely (handles legacy aliases & prop-dependent fallbacks)
   const activePoseId: SemanticPoseId = state.gestureId
     ? resolveSemanticPose({ pose_id: state.gestureId }).resolvedId
     : "relaxed_idle";
   const def = getSemanticPoseDefinition(activePoseId);
 
-  // Gaze-first -> head-second -> arm-third natural onset envelope
   const headLead = gw * smoothstep01((gt + 0.08) / Math.max(0.18, def.blendInSec * 0.85));
   const armLead = gw * smoothstep01(gt / Math.max(0.22, def.blendInSec));
 
-  // Subtle non-mechanical breathing (tiny chest/spine, ZERO shoulder pumping)
   const breath = Math.sin(t * 1.25) * 0.72 + Math.sin(t * 0.58 + 0.9) * 0.28;
-  // Non-pendulum idle posture drift (slow plateau-like shift rather than constant sine swing)
   const slowWave = Math.sin(t * 0.27) * 0.65 + Math.sin(t * 0.13 + 1.4) * 0.35;
   const weightShift = Math.tanh(slowWave * 1.35) * 0.72;
   const microSway = Math.sin(t * 0.43 + 0.4) * 0.5;
 
-  // Pose-specific accents
   let gHipX = 0;
   let gHipRoll = 0;
   let gHipYaw = 0;
@@ -348,7 +314,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
   let leftHandShape: HandShape = "relaxed";
   let rightHandShape: HandShape = "relaxed";
 
-  // Base relaxed standing arms (VRM 1.0 authored angles; zero forced shoulder pumping)
   const talkWaveA = Math.sin(t * 3.8) * talk;
   const talkWaveB = Math.cos(t * 2.7 + 0.7) * talk;
 
@@ -384,7 +349,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
   _rShoulder.y = talk * 0.02;
   _rShoulder.z = 0;
 
-  // Apply semantic pose targets (all 24 IDs supported via canonical switch + safe fallbacks)
   if (gw > 0.001 && activePoseId !== "relaxed_idle" && activePoseId !== "natural_breathing") {
     const aw = armLead * Math.min(1, intensity);
     const hw = headLead * Math.min(1.1, intensity);
@@ -564,7 +528,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
       }
 
       case "sad_concerned": {
-        // Calm, restrained empathetic stance — less movement, softened shoulders, hands together low
         _lUpperArm.x = lerp(_lUpperArm.x, 0.285, aw);
         _lUpperArm.y = lerp(_lUpperArm.y, -0.799, aw);
         _lUpperArm.z = lerp(_lUpperArm.z, -1.106, aw);
@@ -817,7 +780,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
     }
   }
 
-  // --- 1. HIPS & FULL-BODY WEIGHT SHIFT (Grounded contrapposto) ---
   const hipShift = weightShift * 0.018 + gHipX;
   const hipRoll = -weightShift * 0.026 + gHipRoll;
   const hipYaw = weightShift * 0.032 + gHipYaw;
@@ -840,7 +802,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
     applySmoothedNormalizedBone(vrm, cache, "hips", gKneeBounce * 0.05, hipYaw, hipRoll, dir, 7.2, dt, snap);
   }
 
-  // --- 2. GROUNDED LEGS, KNEES & FEET (Natural contrapposto support) ---
   const relaxLeft = Math.max(0, -weightShift) * 0.45 + Math.max(0, gLegBias);
   const relaxRight = Math.max(0, weightShift) * 0.45 + Math.max(0, -gLegBias);
 
@@ -918,7 +879,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
     snap,
   );
 
-  // --- 3. SPINE, CHEST, NECK & HEAD (Subtle breathing + gaze/head lead) ---
   applySmoothedNormalizedBone(
     vrm,
     cache,
@@ -968,7 +928,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
     snap,
   );
 
-  // --- 4. SHOULDERS, ARMS & WRISTS (Overlapping action: shoulders lead, forearms & wrists trail) ---
   applySmoothedNormalizedBone(vrm, cache, "leftShoulder", _lShoulder.x, _lShoulder.y, _lShoulder.z, dir, 7.2, dt, snap);
   applySmoothedNormalizedBone(vrm, cache, "rightShoulder", _rShoulder.x, _rShoulder.y, _rShoulder.z, dir, 7.2, dt, snap);
   applySmoothedNormalizedBone(vrm, cache, "leftUpperArm", _lUpperArm.x, _lUpperArm.y, _lUpperArm.z, dir, 6.4, dt, snap);
@@ -978,7 +937,6 @@ export function applyVrmFullBodyMocap(vrm: VrmInstance, state: VrmMocapState): v
   applySmoothedNormalizedBone(vrm, cache, "leftHand", _lHand.x, _lHand.y, _lHand.z, dir, 5.4, dt, snap);
   applySmoothedNormalizedBone(vrm, cache, "rightHand", _rHand.x, _rHand.y, _rHand.z, dir, 5.4, dt, snap);
 
-  // --- 5. EXPRESSIVE ARTICULATED FINGERS ---
   const lCurlScale = leftFingerScale * (1 - talk * 0.22);
   const rCurlScale = rightFingerScale * (1 - talk * 0.22);
   for (let i = 0; i < LEFT_FINGERS.length; i++) {

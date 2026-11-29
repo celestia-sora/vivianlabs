@@ -4,14 +4,7 @@ import { NextResponse } from "next/server";
 import { cache } from "react";
 import { isAllowedUser, isSameOriginMutation } from "./policy";
 
-// Vivian's server-side identity check (verify-based).
-//
-// Sign-in happens on the Cloudflare Workers app (vivianAuth, D1-backed),
-// which issues an opaque session token the browser sends here as
-// `Authorization: Bearer <token>`. This module verifies the token by
-// calling vivianAuth's POST /api/verify with a shared internal token
-// (VIVIAN_INTERNAL_TOKEN, must match the one configured on vivianAuth).
-// It never trusts cookies (different registrable domains) or claims.
+// verifies bearer tokens against vivianAuth /api/verify (no cross-domain cookies)
 
 export interface AuthUser {
   id: string;
@@ -48,8 +41,6 @@ function getVerifyConfig(): { url: string; internalToken: string } | null {
   }
 }
 
-// Local preview only: NODE_ENV === "development" AND DEV_BYPASS_LOGIN=true.
-// Production builds never honor the flag. API policy is otherwise unchanged.
 function getDevBypassUser(): AuthUser | null {
   if (process.env.NODE_ENV !== "development") return null;
   if (process.env.DEV_BYPASS_LOGIN !== "true") return null;

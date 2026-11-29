@@ -1,8 +1,7 @@
 import { Unzlib } from "fflate";
 import { bufferedBlobReader } from "./blob-reader.ts";
 
-/** Downsample scanlines without allocating a decoded source-sized bitmap.
- * Large interlaced/16-bit images are rejected before native image decoding. */
+// downsample scanlines without decoding a full source-sized bitmap
 export async function downsamplePng(blob: Blob, width: number, height: number, signal?: AbortSignal): Promise<Uint8ClampedArray<ArrayBuffer>> {
   signal?.throwIfAborted();
   const read = bufferedBlobReader(blob, signal);
@@ -34,8 +33,7 @@ export async function downsamplePng(blob: Blob, width: number, height: number, s
       const up = previous[column], corner = column >= channels ? previous[column - channels] : 0;
       row[column] = byte + (filter === 1 ? left : filter === 2 ? up : filter === 3 ? Math.floor((left + up) / 2) : filter === 4 ? paeth(left, up, corner) : 0);
       if (++column !== stride) continue;
-      // Area filtering integrates every covered source pixel. Accumulate colors
-      // with premultiplied alpha so transparent atlas margins do not make halos.
+      // premultiplied alpha avoids dark halos on transparent atlas margins
       horizontal.fill(0);
       for (let x = 0; x < width; x++) {
         const begin = x * scaleX, end = (x + 1) * scaleX, to = x * 4;
@@ -90,7 +88,6 @@ export async function downsamplePng(blob: Blob, width: number, height: number, s
       if (type === "PLTE") palette = bytes; else transparency = bytes;
     } else if (type === "IDAT") {
       sawData = true;
-      // Bound each inflation burst, including highly compressed transparent atlases.
       for (let start = 0; start < length; start += 2048) {
         signal?.throwIfAborted();
         inflater.push(await read(offset + 8 + start, Math.min(2048, length - start)), false);

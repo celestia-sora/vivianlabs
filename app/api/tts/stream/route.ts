@@ -88,7 +88,7 @@ export async function POST(request: Request): Promise<Response> {
         session.pushDelta(text);
         await session.finish();
       } catch {
-        // Error events are emitted by StreamingTtsSession callbacks; abort is silent.
+        // session callbacks already emit error events
       } finally {
         if (!cancelled) controller.close();
       }

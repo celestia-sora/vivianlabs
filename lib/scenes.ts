@@ -1,9 +1,6 @@
-/** Shared presentation contract. No image data belongs in a model context. */
 export const SCENE_MAX_BYTES = 8 * 1024 * 1024;
 export const SCENE_MAX_COUNT = 50;
 export const SCENE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
-// Auto scene switching is disabled. Manual scene selection, save, preset and
-// delete keep working; mentioning a label no longer changes the background.
 export const AUTO_SCENE_ENABLED = false;
 export interface VivianScene {
   id: string;
@@ -45,14 +42,6 @@ export function sceneImageExtension(mime: string): string {
   return extension;
 }
 
-// Deterministic scene match: the user's own label IS the scene meaning.
-// Exact mentions win (longest + latest destination wins, e.g. "จากAไปB"
-// switches to B). Partial matches use anchor words and substring coverage
-// so a scene with many scenes in the library can still be picked when the
-// user says only the core name ("ห้องนอน" for "ห้องนอนตอนกลางคืน"),
-// while a tie across overlapping scenes returns nothing instead of
-// guessing. Negated mentions ("ไม่อยากไป…", "อย่าไป…") are ignored.
-// The first text is treated as the current user turn and weighted highest.
 const SCENE_ANCHORS = [
   "คฤหาสน์", "ห้องนอน", "ห้องน้ำ", "ห้องครัว", "ห้องทำงาน", "ห้องรับแขก", "ห้องอ่านหนังสือ",
   "ชายหาด", "สวนดอกไม้", "ร้านกาแฟ", "ร้านอาหาร", "ห้องนอนตอนกลางคืน",
@@ -117,7 +106,6 @@ export function findSceneLabelMatch(
       const textCompact = compactSceneText(raw);
       if (!textCompact) continue;
       const weight = textIndex === 0 ? 1 : 0.92;
-      // Exact full-label mention (skipping negated occurrences).
       let idx = textCompact.indexOf(labelCompact);
       while (idx !== -1) {
         if (!isNegated(textCompact, idx)) {
@@ -127,9 +115,8 @@ export function findSceneLabelMatch(
         idx = textCompact.indexOf(labelCompact, idx + 1);
       }
       if (exact) continue;
-      // A negated full-label mention must not resurrect through partial scoring.
+      // negated full-label mention shouldn't fall through to partial matching
       if (textCompact.includes(labelCompact)) continue;
-      // Partial: anchor-word match.
       for (const anchor of labelAnchors) {
         const anchorCompact = compactSceneText(anchor);
         const aIdx = textCompact.indexOf(anchorCompact);
@@ -140,10 +127,7 @@ export function findSceneLabelMatch(
         score *= weight;
         if (score > bestScore) bestScore = score;
       }
-      // Partial: absolute shared-substring length (not ratio). Using the
-      // ratio alone would favour the shorter of two overlapping labels
-      // ("ห้องนอนตอนเช้า" over "ห้องนอนตอนกลางคืน") on the same shared
-      // core "ห้องนอน", which would be a guess among many scenes.
+      // score by absolute shared substring length so shorter overlapping labels don't unfairly win
       const textChars = [...textCompact];
       const lcs = longestCommonSubstringLength(labelChars, textChars);
       if (lcs >= 4) {

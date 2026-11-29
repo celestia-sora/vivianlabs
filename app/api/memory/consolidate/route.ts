@@ -14,13 +14,6 @@ import {
   type MemorySummarySourceItem,
 } from "@/lib/memory-summary";
 
-/**
- * On-demand consolidation (Phase 2, decision D3). Client idle-triggered:
- * the browser calls this when the app goes idle/hidden for a few minutes.
- * Server side also triggers from /api/chat after N new messages.
- * Idempotent + single-flight leased; failed runs change nothing visible.
- */
-
 const groqMemoryModelName = () =>
   process.env.GROQ_MEMORY_MODEL ?? "openai/gpt-oss-20b";
 const groqFallbackModelName = () =>
@@ -83,7 +76,6 @@ async function callGeminiSummary(apiKey: string, userContent: string): Promise<s
   return sanitizeSummaryText(text);
 }
 
-/** GET — ดึง memory_summary จาก companion_state */
 export async function GET(request: Request) {
   const { user, denied } = await requireAuthorizedUser(request);
   if (denied) return denied;
@@ -96,25 +88,18 @@ export async function GET(request: Request) {
   }
 }
 
-/**
- * POST — two modes based on request body:
- *   - `{ "consolidate": true }` → run memory consolidation (original behavior)
- *   - no body / other body → generate a fresh memory_summary via Groq (with fallback) and store it
- */
 export async function POST(request: Request) {
   const { user, denied } = await requireAuthorizedUser(request);
   if (denied) return denied;
 
-  // Parse body to determine mode (body may be empty)
   let body: Record<string, unknown> = {};
   try {
     const text = await request.text();
     if (text.trim()) body = JSON.parse(text);
   } catch {
-    // ignore parse errors — treat as empty body
+    // empty or non-json body defaults to summary generation
   }
 
-  // --- Consolidation mode ---
   if (body?.consolidate === true) {
     if (!memoryConsolidationEnabled()) {
       return NextResponse.json({ ok: false, enabled: false }, { status: 503 });
@@ -132,7 +117,6 @@ export async function POST(request: Request) {
     }
   }
 
-  // --- Generate summary mode ---
   const groqApiKey = process.env.GROQ_API_KEY?.trim() ?? "";
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
   if (!groqApiKey && !geminiApiKey) {
@@ -142,8 +126,8 @@ export async function POST(request: Request) {
   try {
     const supabase = getSupabaseAdmin();
 
-    // Load active memories (bounded for token safety; fall back if superseded_by column is absent)
-    let memories: MemorySummarySourceItem[] | null = null;
+    // fallback if superseded_by migration isn't applied yet
+    let memories: MemorySummarySourceItem[] = [];
     const primaryQuery = await supabase
       .from("memories")
       .select("memory, category, importance")
@@ -154,9 +138,7 @@ export async function POST(request: Request) {
       .limit(100);
 
     if (primaryQuery.error) {
-      if (!isMissingSupersededColumnError(primaryQuery.error)) {
-        throw primaryQuery.error;
-      }
+      if (!isMissingSupersededColumnError(primaryQuery.error)) throw primaryQuery.error;
       const fallbackQuery = await supabase
         .from("memories")
         .select("memory, category, importance")
@@ -170,8 +152,7 @@ export async function POST(request: Request) {
       memories = (primaryQuery.data ?? []) as MemorySummarySourceItem[];
     }
 
-    // Also load recent user chat messages so existing conversations are included
-    // even when automatic memory extraction has not populated rows yet.
+    // include recent user messages in case memory extraction hasn't populated rows yet
     let recentUserMessages: Array<{ content?: string | null }> = [];
     try {
       const { data: convs } = await supabase
@@ -233,7 +214,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Summary generation failed" }, { status: 503 });
     }
 
-    // Persist to companion_state
     await saveMemorySummary(user.id, summary, supabase);
 
     return NextResponse.json({ summary });
@@ -243,7 +223,6 @@ export async function POST(request: Request) {
   }
 }
 
-/** PATCH — บันทึก summary ที่ user แก้ไขแล้ว */
 export async function PATCH(request: Request) {
   const { user, denied } = await requireAuthorizedUser(request);
   if (denied) return denied;

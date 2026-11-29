@@ -1,11 +1,6 @@
 import type { WordTiming } from "./segment.ts";
 import { windowWords, type KineticWord } from "./types.ts";
 
-/**
- * TTS synchronization controller. Its only clock is the audio playback
- * position (seconds on the turn's audio timeline) supplied by the caller; it
- * never uses timers, and it is independent of the STT controller.
- */
 export class TtsSyncController {
   private words: WordTiming[] = [];
   private turnId: string | null = null;
@@ -21,11 +16,6 @@ export class TtsSyncController {
     this.ended = false;
   }
 
-  /**
-   * Adds or updates timed words for a turn (matched by id, so a trailing word
-   * that grows as more characters arrive is updated in place). Stale turns are
-   * ignored and start times never run backwards.
-   */
   addWords(turnId: string, words: readonly WordTiming[]): void {
     if (turnId !== this.turnId) return;
     for (const w of words) {
@@ -36,7 +26,6 @@ export class TtsSyncController {
     }
   }
 
-  /** Reset after an audio_reset (retry) so words are re-sent from the top. */
   resetAttempt(turnId: string): void {
     if (turnId === this.turnId) { this.words = []; this.ended = false; }
   }
@@ -49,7 +38,6 @@ export class TtsSyncController {
     this.ended = false;
   }
 
-  /** Words revealed at `positionSec`, windowed, with emphasis states. */
   frame(positionSec: number | null, windowSize?: number): KineticWord[] {
     if (positionSec === null || this.words.length === 0) return [];
     let revealed = 0;
@@ -64,7 +52,6 @@ export class TtsSyncController {
     return windowWords(out, windowSize);
   }
 
-  /** True once every word has been revealed and played out. */
   isFinished(positionSec: number | null): boolean {
     if (!this.ended || positionSec === null) return false;
     const last = this.words[this.words.length - 1];

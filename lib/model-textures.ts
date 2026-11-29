@@ -1,4 +1,3 @@
-/** Render-only adaptation. Imported textures remain unchanged in IndexedDB. */
 export interface TextureSize { width: number; height: number }
 export interface TextureBudget { maxDimension: number; budgetBytes: number; original?: boolean; signal?: AbortSignal }
 export interface TexturePlan { source: TextureSize; render: TextureSize }
@@ -43,8 +42,6 @@ export async function resizeTexture(blob: Blob, size: TextureSize, signal?: Abor
     } finally { canvas.width = canvas.height = 1; }
   }
   if (typeof createImageBitmap !== "function") throw new Error("Auto quality needs image resizing support. Try a current browser.");
-  // Decode straight to the target size, one atlas at a time, and release
-  // ImageBitmap/canvas memory immediately after encoding the render copy.
   const bitmap = await createImageBitmap(blob, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: "high" });
   const canvas = document.createElement("canvas");
   try {

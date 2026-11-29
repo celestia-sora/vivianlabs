@@ -14,7 +14,7 @@ export function r2Client() {
 }
 const bucket = () => r2Configuration().bucket;
 const timeout = () => ({ abortSignal: AbortSignal.timeout(20_000) });
-/** Fresh provider inventory, including incomplete multipart bytes. Never cached. */
+// fresh inventory including incomplete multipart uploads; never cached
 export async function r2Inventory(): Promise<Map<string, number>> {
   const client = r2Client(), Bucket = bucket();
   const options = { abortSignal: AbortSignal.timeout(10_000) };
@@ -38,7 +38,7 @@ export async function r2Inventory(): Promise<Map<string, number>> {
       if (!upload.Key || !upload.UploadId) throw new StorageError("R2 inventory is incomplete.", 503);
       let partMarker: string | undefined;
       do {
-        // A concurrent completion/abort makes this snapshot uncertain: fail closed.
+        // fail closed if a concurrent completion/abort invalidates the snapshot
         const parts = await client.send(new ListPartsCommand({ Bucket, Key: upload.Key, UploadId: upload.UploadId, MaxParts: 1000, PartNumberMarker: partMarker }), options);
         for (const part of parts.Parts ?? []) add(upload.Key, part.Size);
         const next = parts.IsTruncated ? parts.NextPartNumberMarker : undefined;
@@ -72,7 +72,7 @@ export async function modelObjectSize(key: string): Promise<number | null> {
   catch (error) { if (missing(error)) return null; throw error; }
 }
 export async function completeModelUpload(key: string, uploadId: string, bytes: number): Promise<void> {
-  // Recovery after a successful completion whose HTTP/database response was lost.
+  // recover if completion succeeded but the response was lost
   if (await modelObjectSize(key) === bytes) return;
   const client = r2Client();
   const result = await client.send(new ListPartsCommand({ Bucket: bucket(), Key: key, UploadId: uploadId }), timeout());
@@ -87,7 +87,7 @@ export async function deleteR2Object(key: string, uploadId?: string | null): Pro
     try { await client.send(new AbortMultipartUploadCommand({ Bucket: bucket(), Key: key, UploadId: uploadId }), timeout()); }
     catch (error) { if (!missing(error)) throw error; }
   }
-  // Also recover multipart sessions created before their ID reached the DB.
+  // also clean up multipart sessions created before their id reached the db
   let marker: string | undefined, uploadMarker: string | undefined;
   do {
     const page = await client.send(new ListMultipartUploadsCommand({ Bucket: bucket(), Prefix: key, KeyMarker: marker, UploadIdMarker: uploadMarker }), timeout());
