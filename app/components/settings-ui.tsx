@@ -1,7 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
+  Check,
+  ChevronsUpDown,
   HardDrive,
   Image as ImageIcon,
   MessageSquare,
@@ -140,3 +142,115 @@ export function TahoeSettingRow({
     </div>
   );
 }
+
+export interface TahoeSelectOption<T extends string = string> {
+  value: T;
+  label: string;
+}
+
+export function TahoeSelect<T extends string = string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  disabled,
+  className = "",
+}: {
+  value: T;
+  options: ReadonlyArray<TahoeSelectOption<T>>;
+  onChange: (next: T) => void;
+  ariaLabel?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listboxId = useId();
+  const activeOption = options.find((opt) => opt.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && rootRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
+  function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (disabled) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      const currentIdx = Math.max(0, options.findIndex((opt) => opt.value === value));
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const nextIdx = (currentIdx + delta + options.length) % options.length;
+      const next = options[nextIdx];
+      if (next) onChange(next.value);
+    }
+  }
+
+  return (
+    <div ref={rootRef} className={`tahoe-select ${open ? "is-open" : ""} ${className}`.trim()}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="tahoe-select-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <span className="tahoe-select-label">{activeOption?.label ?? ""}</span>
+        <ChevronsUpDown size={15} strokeWidth={1.85} className="tahoe-select-chevron" aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={listboxId} role="listbox" aria-label={ariaLabel} className="tahoe-select-popover">
+          {options.map((option) => {
+            const selected = option.value === value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`tahoe-select-option${selected ? " is-selected" : ""}`}
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+              >
+                <span className="tahoe-select-check" aria-hidden="true">
+                  {selected ? <Check size={14} strokeWidth={2.4} /> : null}
+                </span>
+                <span>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+

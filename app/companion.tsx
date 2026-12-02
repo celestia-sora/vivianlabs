@@ -75,6 +75,7 @@ import {
 import {
   TahoeNavIcon,
   TahoeSection,
+  TahoeSelect,
   TahoeSettingRow,
   TahoeToggle,
 } from "@/app/components/settings-ui";
@@ -3462,7 +3463,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     spacing={155}
                   /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดลเลย</strong><small>อัปโหลดโมเดล Live2D มาใส่ก่อนนะ</small></div>}
                   {activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${live2dBusy ? "is-loading" : modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{live2dBusy ? "กำลังโหลด Live2D…" : modelStatus === "ready" ? `Live2D พร้อมแล้ว — ${activeModel.expressions.length} สีหน้า · ${activeModel.motions.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
-                  {activeModel && <label className="model-select-label">ความชัดของภาพโมเดล<select value={textureQuality} onChange={(event) => { setModelNotice(null); setTextureQuality(event.target.value as "auto" | "original"); }}><option value="auto">อัตโนมัติ · พอดีกับเครื่องนี้</option><option value="original">คมชัดสุด (ไฟล์ต้นฉบับ)</option></select></label>}
+                  {activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล" value={textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ไฟล์ต้นฉบับ)" }]} onChange={(next) => { setModelNotice(null); setTextureQuality(next); }} /></div>}
                   {activeModel && <button type="button" className="floating-option" disabled={modelStatus === "loading" || graphicsLost || modelImporting} onClick={() => { void (async () => { setModelNotice(null); if (modelPaused) { setTextureQuality("auto"); await chooseModel(activeModel.id); } setModelPaused(false); setModelReload((value) => value + 1); })(); }}>โหลดโมเดลอีกรอบ</button>}
                   {activeModel && <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
                   {activeModel && <p className="floating-note">ลากย้ายตำแหน่ง · ถ่างนิ้ว/เลื่อนลูกกลิ้งเพื่อซูม · แตะสองครั้งเพื่อรีเซ็ต</p>}
@@ -3568,8 +3569,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     spacing={155}
                   /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดล 3D เลย</strong><small>อัปโหลดไฟล์ .vrm, .fbx หรือ .zip มาใส่ก่อนนะ</small></div>}
                   {avatar3d.activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${avatar3d.isBusy ? "is-loading" : avatar3d.modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{avatar3d.isBusy ? "กำลังโหลดโมเดล 3D…" : avatar3d.modelStatus === "ready" ? `3D ${(avatar3d.activeModel.format ?? "vrm").toUpperCase()} พร้อมแล้ว — ${avatar3d.activeExpressionsList.length} สีหน้า · ${avatar3d.activeMotionsList.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
-                  <label className="model-select-label">โหมดแสง 3D<select value={avatar3d.lightingMode} onChange={(event) => { avatar3d.setLightingMode(event.target.value as LightingMode); }}><option value="anime">สไตล์อนิเมะ · แสงนุ่มสีสด (VRM / MToon)</option><option value="realistic">สมจริง (PBR) · แสงเงา + สะท้อน</option></select></label>
-                  {avatar3d.activeModel && <label className="model-select-label">ความชัดของภาพโมเดล<select value={avatar3d.textureQuality} onChange={(event) => { avatar3d.setModelNotice(null); avatar3d.setTextureQuality(event.target.value as "auto" | "original"); }}><option value="auto">อัตโนมัติ · พอดีกับเครื่องนี้</option><option value="original">คมชัดสุด (ความละเอียดเต็ม)</option></select></label>}
+                  <div className="model-select-label"><span>โหมดแสง 3D</span><TahoeSelect ariaLabel="โหมดแสง 3D" value={avatar3d.lightingMode} options={[{ value: "anime", label: "สไตล์อนิเมะ · แสงนุ่มสีสด (VRM / MToon)" }, { value: "realistic", label: "สมจริง (PBR) · แสงเงา + สะท้อน" }]} onChange={(next) => { avatar3d.setLightingMode(next as LightingMode); }} /></div>
+                  {avatar3d.activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล 3D" value={avatar3d.textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ความละเอียดเต็ม)" }]} onChange={(next) => { avatar3d.setModelNotice(null); avatar3d.setTextureQuality(next); }} /></div>}
                   {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus === "loading" || avatar3d.graphicsLost || avatar3d.modelImporting} onClick={() => { void avatar3d.reloadActiveModel(); }}>โหลดโมเดลอีกรอบ</button>}
                   {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={avatar3d.resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
                   {avatar3d.activeModel && <p className="floating-note">ลากย้ายตำแหน่ง · ถ่างนิ้ว/เลื่อนลูกกลิ้งเพื่อซูม · แตะสองครั้งเพื่อรีเซ็ต (การขยับตัวละครระบบจัดการให้เองอัตโนมัติ)</p>}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { TahoeSelect } from "@/app/components/settings-ui";
 import { authFetch } from "@/lib/auth/fetch";
 
 export type TierKey = "free" | "selected" | "sorachan";
@@ -806,15 +807,17 @@ export function SorachanAdminPanel({
             disabled={busyId !== null}
             onChange={(event) => setEmailInput(event.target.value)}
           />
-          <select
-            aria-label="แพ็กเกจที่ต้องการตั้ง"
+          <TahoeSelect
+            ariaLabel="แพ็กเกจที่ต้องการตั้ง"
             value={targetTier}
             disabled={busyId !== null}
-            onChange={(event) => setTargetTier(event.target.value as "free" | "selected")}
-          >
-            <option value="selected">Selected</option>
-            <option value="free">Free</option>
-          </select>
+            options={[
+              { value: "selected", label: "Selected" },
+              { value: "free", label: "Free" },
+            ]}
+            onChange={(next) => setTargetTier(next)}
+            className="admin-tier-select"
+          />
           <button
             type="submit"
             className="floating-option model-import-primary"
