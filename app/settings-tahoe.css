@@ -60,14 +60,14 @@
    Overlay & Window Shell
    -------------------------------------------------------------------------- */
 .floating-overlay .floating-scrim {
-  background: rgba(6, 6, 10, 0.52);
-  transition: opacity 200ms ease-out, backdrop-filter 200ms ease-out;
+  background: rgba(6, 6, 10, 0.6);
+  transition: opacity 200ms ease-out;
 }
 
 .floating-overlay.is-visible .floating-scrim {
   opacity: 1;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .floating-workspace.menu-window {
@@ -115,7 +115,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Desktop Persistent Sidebar (Glass Material)
+   Desktop Persistent Sidebar (Solid Dark Surface, No Liquid Glass)
    -------------------------------------------------------------------------- */
 .tahoe-sidebar {
   display: flex;
@@ -123,9 +123,9 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--vivian-glass);
-  backdrop-filter: var(--vivian-blur) saturate(135%);
-  -webkit-backdrop-filter: var(--vivian-blur) saturate(135%);
+  background: #14141a;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border-right: 1px solid var(--vivian-border);
   transition: opacity 180ms ease-out;
 }
@@ -1118,6 +1118,10 @@
   color: var(--vivian-text-secondary);
 }
 
+.menu-window .memory-summary-text {
+  color: var(--vivian-text);
+}
+
 .menu-window .bond-panel i {
   background: var(--vivian-hover);
 }
@@ -1267,9 +1271,9 @@
 
 .floating-overlay.is-live-preview .menu-window .floating-panel {
   grid-template-columns: 1fr;
-  background: rgba(16, 16, 20, 0.84);
-  backdrop-filter: var(--vivian-blur) saturate(135%);
-  -webkit-backdrop-filter: var(--vivian-blur) saturate(135%);
+  background: #14141a;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .floating-overlay.is-live-preview .tahoe-sidebar {
@@ -1579,19 +1583,19 @@
    Dialogs & Modals (Dark Tahoe Glass)
    -------------------------------------------------------------------------- */
 .chat-backdrop {
-  background: rgba(6, 6, 10, 0.64);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(6, 6, 10, 0.68);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .info-sheet {
   border: 1px solid var(--vivian-border);
   border-radius: var(--vivian-radius-modal);
-  background: rgba(23, 23, 29, 0.92);
+  background: var(--vivian-surface);
   color: var(--vivian-text);
   box-shadow: var(--vivian-shadow-window);
-  backdrop-filter: var(--vivian-blur);
-  -webkit-backdrop-filter: var(--vivian-blur);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .info-sheet .memory-sheet-head small {
