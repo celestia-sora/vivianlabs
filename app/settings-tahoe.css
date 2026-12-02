@@ -425,25 +425,26 @@
   line-height: 1.4;
 }
 
-.tahoe-sidebar-expand {
+.menu-window .floating-panel-head .tahoe-sidebar-expand {
   display: none;
   place-items: center;
   width: 34px;
   height: 34px;
+  margin-left: 0;
   padding: 0;
   border: 1px solid var(--vivian-border);
   border-radius: var(--vivian-radius-sm);
-  background: var(--vivian-surface);
-  color: var(--vivian-text-secondary);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
   flex-shrink: 0;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 
-.menu-window.is-sidebar-collapsed .tahoe-sidebar-expand {
+.menu-window.is-sidebar-collapsed .floating-panel-head .tahoe-sidebar-expand {
   display: grid;
 }
 
-.tahoe-sidebar-expand:hover {
+.menu-window .floating-panel-head .tahoe-sidebar-expand:hover {
   background: var(--vivian-hover);
   color: var(--vivian-text);
 }
