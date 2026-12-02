@@ -1,5 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Itim&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Itim&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
+@import "./settings-tahoe.css";
 
 /* Tailwind color tokens for the SmoothUI primitives (upload + buttons). They
  * mirror the companion's light lavender palette so imported components sit

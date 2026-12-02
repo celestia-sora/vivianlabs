@@ -1,0 +1,1852 @@
+/* ==========================================================================
+   Vivian Settings 2.0 — Apple macOS Tahoe Dark Design System (Visual-only)
+   ========================================================================== */
+
+:root {
+  --vivian-bg: #101014;
+  --vivian-surface: #17171d;
+  --vivian-elevated: #202027;
+  --vivian-hover: #292932;
+  --vivian-accent: #b9a5ff;
+  --vivian-accent-hover: #c8b9ff;
+  --vivian-purple: #9b87e8;
+  --vivian-periwinkle: #a8b8ff;
+  --vivian-text: #f5f3fa;
+  --vivian-text-secondary: #a6a3b0;
+  --vivian-border: rgba(255, 255, 255, 0.08);
+  --vivian-border-subtle: rgba(255, 255, 255, 0.06);
+  --vivian-glass: rgba(28, 27, 36, 0.76);
+  --vivian-blur: blur(24px);
+  --vivian-radius-sm: 8px;
+  --vivian-radius-input: 10px;
+  --vivian-radius-md: 14px;
+  --vivian-radius-lg: 18px;
+  --vivian-radius-modal: 20px;
+  --vivian-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
+  --vivian-shadow-window: 0 28px 80px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --vivian-success: #65c995;
+  --vivian-error: #f07878;
+  --vivian-warning: #e8b96c;
+  --vivian-info: #83aeff;
+  --vivian-font: "Inter", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
+/* Scope Tailwind + SmoothUI tokens inside Settings & Modals to dark theme */
+.menu-window,
+.info-sheet,
+.memory-sheet,
+.chat-sheet {
+  --color-background: #17171d;
+  --color-foreground: #f5f3fa;
+  --color-muted: #202027;
+  --color-muted-foreground: #a6a3b0;
+  --color-primary: #202027;
+  --color-primary-foreground: #f5f3fa;
+  --color-secondary: #292932;
+  --color-secondary-foreground: #f5f3fa;
+  --color-destructive: #f07878;
+  --color-destructive-fg: #101014;
+  --color-ring: #b9a5ff;
+  --color-brand: #b9a5ff;
+  --color-brand-secondary: #9b87e8;
+  --color-on-brand: #101014;
+  --color-border: rgba(255, 255, 255, 0.08);
+  color-scheme: dark;
+  font-family: var(--vivian-font);
+  color: var(--vivian-text);
+}
+
+/* --------------------------------------------------------------------------
+   Overlay & Window Shell
+   -------------------------------------------------------------------------- */
+.floating-overlay .floating-scrim {
+  background: rgba(6, 6, 10, 0.52);
+  transition: opacity 200ms ease-out, backdrop-filter 200ms ease-out;
+}
+
+.floating-overlay.is-visible .floating-scrim {
+  opacity: 1;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.floating-workspace.menu-window {
+  top: 50%;
+  left: 50%;
+  width: min(1120px, calc(100vw - 48px));
+  height: min(760px, calc(100dvh - 48px));
+  max-width: 1200px;
+  max-height: none;
+  border-radius: var(--vivian-radius-lg);
+  box-shadow: var(--vivian-shadow-window);
+  overflow: hidden;
+  transform: translate(-50%, calc(-50% + 10px)) scale(0.985);
+  transition:
+    left 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 200ms ease-out,
+    opacity 180ms ease-out;
+}
+
+.floating-overlay.is-visible .floating-workspace.menu-window {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.menu-window .floating-panel {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--vivian-radius-lg);
+  background: var(--vivian-bg);
+  color: var(--vivian-text);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: hidden;
+  transition: grid-template-columns 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.menu-window.is-sidebar-collapsed .floating-panel {
+  grid-template-columns: 0px minmax(0, 1fr);
+}
+
+/* --------------------------------------------------------------------------
+   Desktop Persistent Sidebar (Glass Material)
+   -------------------------------------------------------------------------- */
+.tahoe-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vivian-glass);
+  backdrop-filter: var(--vivian-blur) saturate(135%);
+  -webkit-backdrop-filter: var(--vivian-blur) saturate(135%);
+  border-right: 1px solid var(--vivian-border);
+  transition: opacity 180ms ease-out;
+}
+
+.menu-window.is-sidebar-collapsed .tahoe-sidebar {
+  opacity: 0;
+  pointer-events: none;
+  border-right-color: transparent;
+}
+
+.tahoe-sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 20px 16px 12px;
+  flex-shrink: 0;
+}
+
+.tahoe-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tahoe-brand-mark {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--vivian-accent);
+  border-right-color: transparent;
+  border-radius: 87% 12% 87% 12%;
+  transform: rotate(-37deg) skew(-10deg);
+  flex-shrink: 0;
+}
+
+.tahoe-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tahoe-brand-text strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--vivian-text);
+  line-height: 1.1;
+}
+
+.tahoe-brand-text small {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--vivian-text-secondary);
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.tahoe-sidebar-collapse {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vivian-radius-sm);
+  background: transparent;
+  color: var(--vivian-text-secondary);
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.tahoe-sidebar-collapse:hover {
+  background: var(--vivian-hover);
+  color: var(--vivian-text);
+}
+
+.tahoe-sidebar-action {
+  padding: 0 12px 12px;
+  flex-shrink: 0;
+}
+
+.tahoe-new-chat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid rgba(185, 165, 255, 0.28);
+  border-radius: var(--vivian-radius-input);
+  background: rgba(185, 165, 255, 0.12);
+  color: var(--vivian-text);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 100ms ease-out;
+}
+
+.tahoe-new-chat-btn:hover {
+  background: rgba(185, 165, 255, 0.2);
+  border-color: rgba(185, 165, 255, 0.45);
+}
+
+.tahoe-new-chat-btn:active {
+  transform: scale(0.985);
+}
+
+.tahoe-sidebar-nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 12px;
+  scrollbar-width: thin;
+}
+
+.tahoe-nav-group + .tahoe-nav-group {
+  margin-top: 16px;
+}
+
+.tahoe-nav-group-label {
+  display: block;
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vivian-text-secondary);
+}
+
+.tahoe-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  margin-bottom: 2px;
+  border: 0;
+  border-radius: var(--vivian-radius-sm);
+  background: transparent;
+  color: var(--vivian-text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 120ms ease-out, color 120ms ease-out, transform 100ms ease-out;
+}
+
+.tahoe-nav-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--vivian-text);
+}
+
+.tahoe-nav-item:active {
+  transform: scale(0.99);
+}
+
+.tahoe-nav-item.is-selected {
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.tahoe-nav-item.is-selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--vivian-accent);
+}
+
+.tahoe-nav-item svg {
+  flex-shrink: 0;
+  color: inherit;
+  transition: color 120ms ease-out;
+}
+
+.tahoe-nav-item.is-selected svg {
+  color: var(--vivian-accent);
+}
+
+.tahoe-sidebar-footer {
+  flex-shrink: 0;
+  padding: 12px;
+  border-top: 1px solid var(--vivian-border-subtle);
+  background: rgba(16, 16, 20, 0.35);
+}
+
+.tahoe-account-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--vivian-radius-input);
+  background: transparent;
+  color: var(--vivian-text);
+  text-align: left;
+  transition: background-color 120ms ease-out;
+}
+
+.tahoe-account-chip:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tahoe-account-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(185, 165, 255, 0.16);
+  border: 1px solid rgba(185, 165, 255, 0.3);
+  color: var(--vivian-accent);
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.tahoe-account-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.tahoe-account-meta strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vivian-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tahoe-account-meta small {
+  font-size: 11px;
+  color: var(--vivian-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   Main Content Pane (Solid Near-Black for Maximum Legibility)
+   -------------------------------------------------------------------------- */
+.tahoe-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--vivian-bg);
+}
+
+.menu-window .floating-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 28px 16px;
+  border-bottom: 1px solid var(--vivian-border-subtle);
+  background: rgba(16, 16, 20, 0.85);
+  flex-shrink: 0;
+}
+
+.tahoe-head-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.menu-window .floating-panel-head small {
+  display: block;
+  color: var(--vivian-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.menu-window .floating-panel-head h2 {
+  margin: 2px 0 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: var(--vivian-text);
+  line-height: 1.2;
+}
+
+.tahoe-head-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--vivian-text-secondary);
+  line-height: 1.4;
+}
+
+.tahoe-sidebar-expand {
+  display: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-sm);
+  background: var(--vivian-surface);
+  color: var(--vivian-text-secondary);
+  flex-shrink: 0;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.menu-window.is-sidebar-collapsed .tahoe-sidebar-expand {
+  display: grid;
+}
+
+.tahoe-sidebar-expand:hover {
+  background: var(--vivian-hover);
+  color: var(--vivian-text);
+}
+
+.menu-window .floating-panel-head > button:last-child {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--vivian-border);
+  border-radius: 50%;
+  background: var(--vivian-surface);
+  color: var(--vivian-text-secondary);
+  flex-shrink: 0;
+  transition: background-color 120ms ease-out, color 120ms ease-out, transform 100ms ease-out;
+}
+
+.menu-window .floating-panel-head > button:last-child:hover {
+  background: var(--vivian-hover);
+  color: var(--vivian-text);
+}
+
+.menu-window .floating-panel-head > button:last-child:active {
+  transform: scale(0.94);
+}
+
+.menu-window .settings-back {
+  display: none;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--vivian-border);
+  border-radius: 50%;
+  color: var(--vivian-text);
+  background: var(--vivian-surface);
+  transition: background-color 120ms ease-out;
+}
+
+.menu-window .settings-back:hover {
+  background: var(--vivian-hover);
+}
+
+.menu-window .floating-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 28px 32px 40px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.tahoe-content-inner {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.menu-window .floating-panel-loadbar {
+  margin: 0 28px;
+  background: var(--vivian-elevated);
+}
+
+.menu-window .floating-panel-loadbar span {
+  background: linear-gradient(90deg, var(--vivian-purple), var(--vivian-accent));
+}
+
+/* --------------------------------------------------------------------------
+   Desktop Overview Hub (when panel === null on desktop)
+   -------------------------------------------------------------------------- */
+.tahoe-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tahoe-overview-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+  text-align: left;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 100ms ease-out;
+}
+
+.tahoe-overview-card:hover {
+  background: var(--vivian-elevated);
+  border-color: rgba(185, 165, 255, 0.25);
+}
+
+.tahoe-overview-card:active {
+  transform: scale(0.99);
+}
+
+.tahoe-overview-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(185, 165, 255, 0.12);
+  color: var(--vivian-accent);
+  flex-shrink: 0;
+}
+
+.tahoe-overview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tahoe-overview-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vivian-text);
+}
+
+.tahoe-overview-copy small {
+  font-size: 12.5px;
+  color: var(--vivian-text-secondary);
+  line-height: 1.4;
+}
+
+/* Mobile hub list hidden on desktop where persistent sidebar exists */
+.tahoe-mobile-hub {
+  display: none;
+}
+
+.tahoe-desktop-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* --------------------------------------------------------------------------
+   Reusable Tahoe Primitives (Section, Row, Toggle, Inputs, Buttons)
+   -------------------------------------------------------------------------- */
+.tahoe-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tahoe-section-header h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--vivian-text);
+}
+
+.tahoe-section-header p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--vivian-text-secondary);
+}
+
+.tahoe-group {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  overflow: hidden;
+}
+
+.tahoe-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--vivian-text);
+  text-align: left;
+  transition: background-color 120ms ease-out;
+}
+
+.tahoe-row + .tahoe-row {
+  border-top: 1px solid var(--vivian-border-subtle);
+}
+
+.tahoe-row.is-interactive:hover:not(:disabled) {
+  background: var(--vivian-elevated);
+}
+
+.tahoe-row.is-interactive:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tahoe-row-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--vivian-radius-sm);
+  background: var(--vivian-elevated);
+  color: var(--vivian-accent);
+  flex-shrink: 0;
+}
+
+.tahoe-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tahoe-row-copy strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--vivian-text);
+}
+
+.tahoe-row-copy small {
+  font-size: 12.5px;
+  color: var(--vivian-text-secondary);
+  line-height: 1.35;
+}
+
+.tahoe-row-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: var(--vivian-text-secondary);
+  font-size: 13px;
+}
+
+.tahoe-value-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--vivian-elevated);
+  border: 1px solid var(--vivian-border);
+  color: var(--vivian-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Toggle Switch */
+.tahoe-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--vivian-border);
+  border-radius: 999px;
+  background: var(--vivian-hover);
+  transition: background-color 180ms ease-out, border-color 180ms ease-out;
+  flex-shrink: 0;
+}
+
+.tahoe-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
+}
+
+.tahoe-toggle.is-checked {
+  background: var(--vivian-accent);
+  border-color: var(--vivian-accent);
+}
+
+.tahoe-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tahoe-toggle-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transform: translateX(0);
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tahoe-toggle.is-checked .tahoe-toggle-thumb {
+  transform: translateX(18px);
+  background: #101014;
+}
+
+/* Focus rings */
+.menu-window :is(button, input, select, textarea, a, summary):focus-visible,
+.info-sheet :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--vivian-accent);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Shared Dark Controls Inside Panels
+   -------------------------------------------------------------------------- */
+.menu-window .floating-note,
+.menu-window .floating-empty {
+  color: var(--vivian-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.menu-window .floating-empty {
+  padding: 28px 16px;
+  border: 1px dashed var(--vivian-border);
+  border-radius: var(--vivian-radius-md);
+  background: rgba(23, 23, 29, 0.5);
+}
+
+.menu-window .floating-option,
+.info-sheet .floating-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  margin-top: 0;
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-input);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 100ms ease-out;
+}
+
+.menu-window .floating-option:hover:not(:disabled),
+.info-sheet .floating-option:hover:not(:disabled) {
+  background: var(--vivian-hover);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.menu-window .floating-option:active:not(:disabled),
+.info-sheet .floating-option:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.menu-window .floating-option strong,
+.info-sheet .floating-option strong {
+  margin-left: auto;
+  color: var(--vivian-accent);
+  font-weight: 600;
+}
+
+.menu-window .floating-option.model-import-primary,
+.info-sheet .floating-option.model-import-primary {
+  background: var(--vivian-accent);
+  border-color: var(--vivian-accent);
+  color: #101014;
+  font-weight: 600;
+  justify-content: center;
+}
+
+.menu-window .floating-option.model-import-primary:hover:not(:disabled),
+.info-sheet .floating-option.model-import-primary:hover:not(:disabled) {
+  background: var(--vivian-accent-hover);
+  border-color: var(--vivian-accent-hover);
+}
+
+.menu-window .floating-option.model-remove {
+  color: var(--vivian-error);
+  border-color: rgba(240, 120, 120, 0.25);
+  background: rgba(240, 120, 120, 0.08);
+  justify-content: center;
+}
+
+.menu-window .floating-option.model-remove:hover:not(:disabled) {
+  background: rgba(240, 120, 120, 0.16);
+}
+
+/* Segmented Controls */
+.menu-window .avatar-mode-switch,
+.menu-window .floating-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin: 0;
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: 12px;
+  background: var(--vivian-surface);
+}
+
+.menu-window .avatar-mode-switch button,
+.menu-window .floating-tabs button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vivian-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+}
+
+.menu-window .avatar-mode-switch button:hover:not(.is-selected),
+.menu-window .floating-tabs button:hover:not(.is-selected) {
+  color: var(--vivian-text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.menu-window .avatar-mode-switch button.is-selected,
+.menu-window .floating-tabs button.is-selected {
+  color: var(--vivian-text);
+  background: var(--vivian-elevated);
+  border-color: rgba(185, 165, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Select & Text Inputs */
+.menu-window .model-select-label {
+  display: grid;
+  gap: 6px;
+  margin-top: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .model-select-label select,
+.menu-window .floating-search,
+.menu-window .scene-editor input,
+.menu-window .custom-instructions textarea,
+.menu-window .memory-edit textarea,
+.menu-window .voice-id-input {
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-input);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+  font-family: var(--vivian-font);
+  font-size: 14px;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.menu-window .model-select-label select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+}
+
+.menu-window .floating-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 14px;
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .floating-search input {
+  color: var(--vivian-text);
+  font-size: 14px;
+}
+
+.menu-window .floating-search input::placeholder {
+  color: var(--vivian-text-secondary);
+  opacity: 0.7;
+}
+
+/* Voice ID row */
+.voice-id-code {
+  color: var(--vivian-accent);
+  background: var(--vivian-elevated);
+  border: 1px solid var(--vivian-border);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.voice-id-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.voice-id-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+
+.voice-id-save {
+  width: auto !important;
+  flex: 0 0 auto;
+  min-height: 40px !important;
+  padding: 8px 16px !important;
+}
+
+/* --------------------------------------------------------------------------
+   Conversations Panel
+   -------------------------------------------------------------------------- */
+.menu-window .conversation-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 0;
+}
+
+.menu-window .conversation-row {
+  padding: 4px 6px;
+  border-radius: var(--vivian-radius-md);
+  border: 1px solid transparent;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.menu-window .conversation-row:hover {
+  background: var(--vivian-surface);
+}
+
+.menu-window .conversation-row.is-selected {
+  background: var(--vivian-elevated);
+  border-color: rgba(185, 165, 255, 0.25);
+  box-shadow: none;
+}
+
+.menu-window .conversation-open {
+  color: var(--vivian-text);
+}
+
+.menu-window .conversation-meta strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--vivian-text);
+}
+
+.menu-window .conversation-meta small {
+  font-size: 12px;
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .conversation-row time {
+  color: var(--vivian-text-secondary);
+  font-size: 11px;
+}
+
+.menu-window .conversation-live {
+  background: var(--vivian-accent);
+  color: #101014;
+}
+
+.menu-window .conversation-delete {
+  width: 34px;
+  height: 34px;
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .conversation-delete:hover {
+  color: var(--vivian-error);
+  background: rgba(240, 120, 120, 0.12);
+}
+
+.menu-window .preview-back {
+  color: var(--vivian-accent);
+  font-size: 13px;
+  padding: 6px 10px;
+}
+
+.menu-window .preview-back:hover {
+  background: var(--vivian-surface);
+}
+
+.menu-window .preview-head {
+  border-bottom-color: var(--vivian-border-subtle);
+}
+
+.menu-window .preview-title strong {
+  color: var(--vivian-text);
+}
+
+.menu-window .preview-title small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .chat-message {
+  background: var(--vivian-surface);
+  border: 1px solid var(--vivian-border-subtle);
+  color: var(--vivian-text);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.menu-window .chat-message.me {
+  background: rgba(185, 165, 255, 0.14);
+  border-color: rgba(185, 165, 255, 0.25);
+  color: var(--vivian-text);
+}
+
+.menu-window .chat-message small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .chat-message.me small {
+  color: var(--vivian-accent);
+}
+
+.menu-window .preview-actions {
+  border-top-color: var(--vivian-border-subtle);
+}
+
+.menu-window .ghost-btn.primary {
+  background: var(--vivian-accent);
+  color: #101014;
+}
+
+.menu-window .ghost-btn.primary:hover {
+  background: var(--vivian-accent-hover);
+}
+
+.menu-window .ghost-btn.danger {
+  color: var(--vivian-error);
+  border-color: rgba(240, 120, 120, 0.35);
+}
+
+.menu-window .ghost-btn.danger:hover {
+  background: rgba(240, 120, 120, 0.12);
+}
+
+.menu-window .history-status {
+  color: var(--vivian-text-secondary);
+  font-size: 11px;
+}
+
+/* --------------------------------------------------------------------------
+   Memories Panel
+   -------------------------------------------------------------------------- */
+.menu-window .bond-panel,
+.menu-window .memory-summary-card,
+.menu-window .memory-list article,
+.menu-window .custom-instructions {
+  max-width: none;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+  box-shadow: none;
+}
+
+.menu-window .bond-panel strong,
+.menu-window .memory-summary-card strong,
+.menu-window .memory-list strong {
+  color: var(--vivian-accent);
+}
+
+.menu-window .bond-panel p,
+.menu-window .bond-panel > div,
+.menu-window .custom-instructions p {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .bond-panel i {
+  background: var(--vivian-hover);
+}
+
+.menu-window .bond-panel b {
+  background: linear-gradient(90deg, var(--vivian-purple), var(--vivian-accent));
+}
+
+.menu-window .memory-summary-btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--vivian-radius-sm);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+  border: 1px solid var(--vivian-border);
+}
+
+.menu-window .memory-summary-btn.is-primary {
+  background: var(--vivian-accent);
+  border-color: var(--vivian-accent);
+  color: #101014;
+  font-weight: 600;
+}
+
+.menu-window .memory-summary-empty,
+.menu-window .memory-summary-notice {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .memory-list {
+  gap: 8px;
+  max-width: none;
+  margin: 0;
+}
+
+.menu-window .memory-list article > svg {
+  color: var(--vivian-accent);
+}
+
+.menu-window .memory-list article p {
+  font-size: 14px;
+  color: var(--vivian-text);
+}
+
+.menu-window .memory-edit-button,
+.menu-window .memory-edit button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: var(--vivian-radius-sm);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+  border: 1px solid var(--vivian-border);
+}
+
+.menu-window .memory-edit button:first-child {
+  background: var(--vivian-accent);
+  border-color: var(--vivian-accent);
+  color: #101014;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Character & Live Preview
+   -------------------------------------------------------------------------- */
+.menu-window .character-preview {
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+}
+
+.menu-window .character-preview small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .expression-grid button {
+  min-height: 42px;
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-input);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+  font-size: 13px;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.menu-window .expression-grid button:hover:not(:disabled) {
+  background: var(--vivian-hover);
+}
+
+.menu-window .expression-grid button[aria-pressed="true"] {
+  background: rgba(185, 165, 255, 0.16);
+  border-color: var(--vivian-accent);
+  color: var(--vivian-text);
+}
+
+.menu-window .model-notice {
+  border: 1px solid rgba(240, 120, 120, 0.35);
+  border-radius: var(--vivian-radius-input);
+  background: rgba(240, 120, 120, 0.1);
+  color: var(--vivian-error);
+}
+
+.menu-window .model-import-progress {
+  border: 1px solid var(--vivian-border);
+  background: var(--vivian-surface);
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .model-import-progress-head strong {
+  color: var(--vivian-text);
+}
+
+.menu-window .model-import-progress-head span {
+  color: var(--vivian-accent);
+}
+
+.menu-window .model-import-track {
+  background: var(--vivian-elevated);
+}
+
+.menu-window .model-import-fill,
+.menu-window .vivian-upload-progress-fill {
+  background: linear-gradient(90deg, var(--vivian-purple), var(--vivian-accent));
+}
+
+.menu-window .vivian-upload {
+  color: var(--vivian-text);
+  margin: 0;
+}
+
+.menu-window .vivian-upload ul li {
+  border-color: var(--vivian-border);
+  background: var(--vivian-surface);
+}
+
+.menu-window .vivian-upload ul li button {
+  color: var(--vivian-text);
+}
+
+.floating-overlay.is-live-preview .floating-workspace.menu-window {
+  left: 20px;
+  top: 50%;
+  width: min(370px, 38vw);
+  height: min(680px, calc(100dvh - 48px));
+  transform: translate(0, -50%) scale(1);
+}
+
+.floating-overlay.is-live-preview .menu-window .floating-panel {
+  grid-template-columns: 1fr;
+  background: rgba(16, 16, 20, 0.84);
+  backdrop-filter: var(--vivian-blur) saturate(135%);
+  -webkit-backdrop-filter: var(--vivian-blur) saturate(135%);
+}
+
+.floating-overlay.is-live-preview .tahoe-sidebar {
+  display: none;
+}
+
+.floating-overlay.is-live-preview .menu-window .settings-back {
+  display: inline-flex;
+}
+
+.floating-overlay.is-live-preview .menu-window .floating-panel-head {
+  padding: 14px 16px;
+}
+
+.floating-overlay.is-live-preview .menu-window .floating-panel-body {
+  padding: 16px;
+}
+
+.floating-overlay.is-live-preview .live-preview-badge {
+  background: rgba(185, 165, 255, 0.18);
+  border: 1px solid rgba(185, 165, 255, 0.35);
+  color: var(--vivian-accent);
+}
+
+/* --------------------------------------------------------------------------
+   Scenes Panel
+   -------------------------------------------------------------------------- */
+.menu-window .scene-grid button,
+.menu-window .custom-scene-grid article {
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+}
+
+.menu-window .scene-grid button.is-selected,
+.menu-window .custom-scene-grid article.is-selected {
+  border-color: var(--vivian-accent);
+  box-shadow: 0 0 0 2px rgba(185, 165, 255, 0.25);
+}
+
+.menu-window .custom-scene-select {
+  color: var(--vivian-text);
+}
+
+.menu-window .custom-scene-select small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .scene-editor {
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+}
+
+.menu-window .scene-editor small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .scene-card-menu summary,
+.menu-window .scene-card-menu button {
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+}
+
+/* --------------------------------------------------------------------------
+   Storage & Status Panel
+   -------------------------------------------------------------------------- */
+.menu-window .storage-status-card {
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+}
+
+.menu-window .storage-status-heading span {
+  color: var(--vivian-accent);
+}
+
+.menu-window .storage-status-card progress,
+.menu-window .storage-status-card progress::-webkit-progress-bar {
+  background: var(--vivian-elevated);
+}
+
+.menu-window .storage-status-card progress::-webkit-progress-value,
+.menu-window .storage-status-card progress::-moz-progress-bar {
+  background: var(--vivian-accent);
+}
+
+.menu-window .storage-status-card progress.is-near-limit::-webkit-progress-value,
+.menu-window .storage-status-card progress.is-near-limit::-moz-progress-bar {
+  background: var(--vivian-warning);
+}
+
+.menu-window .storage-status-card p {
+  color: var(--vivian-text);
+}
+
+.menu-window .storage-status-card p span,
+.menu-window .storage-status-card small,
+.menu-window .storage-status-footer small {
+  color: var(--vivian-text-secondary);
+}
+
+/* --------------------------------------------------------------------------
+   Tier Cards, Admin Panel, Custom Instructions & Account Footer
+   -------------------------------------------------------------------------- */
+.menu-window .tier-badge,
+.info-sheet .tier-badge {
+  border-color: var(--vivian-border);
+}
+
+.menu-window .tier-badge.is-free,
+.info-sheet .tier-badge.is-free {
+  background: var(--vivian-elevated);
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .tier-badge.is-selected,
+.info-sheet .tier-badge.is-selected {
+  background: rgba(185, 165, 255, 0.18);
+  color: var(--vivian-accent);
+  border-color: rgba(185, 165, 255, 0.35);
+}
+
+.menu-window .tier-badge.is-sorachan,
+.info-sheet .tier-badge.is-sorachan {
+  background: linear-gradient(135deg, #6c52b8, #9b87e8);
+  color: #ffffff;
+  border-color: rgba(185, 165, 255, 0.45);
+}
+
+.menu-window .tier-menu-card {
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+  margin-bottom: 0;
+  padding: 14px 16px;
+}
+
+.menu-window .tier-menu-quota {
+  color: var(--vivian-text);
+}
+
+.menu-window .tier-menu-meta {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .tier-menu-email {
+  color: var(--vivian-accent);
+}
+
+.menu-window .tier-menu-upgrade {
+  border: 1px solid rgba(185, 165, 255, 0.3);
+  background: rgba(185, 165, 255, 0.14);
+  color: var(--vivian-text);
+  min-height: 36px;
+  padding: 6px 14px;
+}
+
+.menu-window .tier-menu-upgrade:hover {
+  background: rgba(185, 165, 255, 0.24);
+}
+
+.menu-window .tier-settings-head strong {
+  color: var(--vivian-text);
+  font-size: 14px;
+}
+
+.menu-window .tier-settings-head p {
+  color: var(--vivian-text-secondary);
+  font-size: 13px;
+}
+
+.menu-window .tier-mailto-link,
+.info-sheet .tier-mailto-link {
+  color: var(--vivian-accent);
+}
+
+.menu-window .tier-request-status,
+.info-sheet .tier-request-status {
+  border: 1px solid var(--vivian-border);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+}
+
+.menu-window .tier-request-status.is-pending,
+.info-sheet .tier-request-status.is-pending {
+  border-color: rgba(185, 165, 255, 0.35);
+  background: rgba(185, 165, 255, 0.1);
+}
+
+.menu-window .tier-request-status.is-approved,
+.info-sheet .tier-request-status.is-approved {
+  border-color: rgba(101, 201, 149, 0.4);
+  background: rgba(101, 201, 149, 0.1);
+}
+
+.menu-window .tier-request-status.is-rejected,
+.info-sheet .tier-request-status.is-rejected {
+  border-color: rgba(240, 120, 120, 0.4);
+  background: rgba(240, 120, 120, 0.1);
+}
+
+.menu-window .tier-request-status span,
+.menu-window .tier-request-status small,
+.info-sheet .tier-request-status span,
+.info-sheet .tier-request-status small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .tier-gate-notice {
+  border: 1px solid rgba(185, 165, 255, 0.28);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+}
+
+.menu-window .tier-gate-notice p,
+.menu-window .tier-gate-card .tier-gate-copy {
+  color: var(--vivian-text);
+}
+
+.menu-window .tier-gate-notice small {
+  color: var(--vivian-text-secondary);
+}
+
+/* Sorachan Admin Panel */
+.menu-window .admin-section-label,
+.menu-window .admin-recent-details summary {
+  color: var(--vivian-accent);
+}
+
+.menu-window .admin-request-card,
+.menu-window .admin-account-row {
+  border: 1px solid var(--vivian-border-subtle);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+}
+
+.menu-window .admin-request-card p,
+.menu-window .admin-request-head strong,
+.menu-window .admin-account-meta strong {
+  color: var(--vivian-text);
+}
+
+.menu-window .admin-account-meta small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .admin-request-card input,
+.menu-window .admin-set-tier-form input,
+.menu-window .admin-set-tier-form select {
+  border: 1px solid var(--vivian-border);
+  background: var(--vivian-surface);
+  color: var(--vivian-text);
+}
+
+/* Custom instructions */
+.menu-window .custom-instructions-actions span,
+.menu-window .custom-instruction-versions span {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .custom-instruction-versions {
+  border-top-color: var(--vivian-border-subtle);
+}
+
+/* Account logout footer */
+.menu-window .account-settings {
+  margin-top: 6px;
+  padding: 16px;
+  border: 1px solid var(--vivian-border-subtle);
+  border-radius: var(--vivian-radius-md);
+  background: var(--vivian-surface);
+}
+
+.menu-window .account-settings small {
+  color: var(--vivian-text-secondary);
+}
+
+.menu-window .account-settings p {
+  color: var(--vivian-text);
+  font-family: var(--vivian-font);
+  font-size: 13.5px;
+}
+
+.menu-window .account-settings button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-input);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.menu-window .account-settings button:hover {
+  background: var(--vivian-hover);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* --------------------------------------------------------------------------
+   Dialogs & Modals (Dark Tahoe Glass)
+   -------------------------------------------------------------------------- */
+.chat-backdrop {
+  background: rgba(6, 6, 10, 0.64);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.info-sheet {
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-modal);
+  background: rgba(23, 23, 29, 0.92);
+  color: var(--vivian-text);
+  box-shadow: var(--vivian-shadow-window);
+  backdrop-filter: var(--vivian-blur);
+  -webkit-backdrop-filter: var(--vivian-blur);
+}
+
+.info-sheet .memory-sheet-head small {
+  color: var(--vivian-accent);
+}
+
+.info-sheet .memory-sheet-head h1 {
+  color: var(--vivian-text);
+  font-size: 24px;
+  font-weight: 650;
+}
+
+.info-sheet .memory-sheet-head p {
+  color: var(--vivian-text-secondary);
+  font-size: 13.5px;
+}
+
+.info-sheet .memory-sheet-head > button {
+  background: var(--vivian-elevated);
+  color: var(--vivian-text-secondary);
+  border: 1px solid var(--vivian-border);
+}
+
+.info-sheet .memory-sheet-head > button:hover {
+  background: var(--vivian-hover);
+  color: var(--vivian-text);
+}
+
+.info-sheet .info-list p {
+  background: var(--vivian-elevated);
+  border: 1px solid var(--vivian-border-subtle);
+  color: var(--vivian-text);
+}
+
+.info-sheet .info-list strong {
+  color: var(--vivian-accent);
+}
+
+.info-sheet .language-options button {
+  border: 1px solid var(--vivian-border);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+}
+
+.info-sheet .language-options button span {
+  color: var(--vivian-text-secondary);
+}
+
+.info-sheet .language-options button:hover {
+  background: var(--vivian-hover);
+}
+
+.info-sheet .language-options button.is-selected {
+  border-color: var(--vivian-accent);
+  background: rgba(185, 165, 255, 0.14);
+  box-shadow: inset 0 0 0 1px var(--vivian-accent);
+}
+
+.info-sheet .tier-request-form label,
+.info-sheet .onboarding-field-label {
+  color: var(--vivian-text-secondary);
+}
+
+.info-sheet .tier-request-form input,
+.info-sheet .tier-request-form textarea {
+  border: 1px solid var(--vivian-border);
+  border-radius: var(--vivian-radius-input);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+}
+
+.info-sheet .tier-submit-feedback {
+  border-color: rgba(185, 165, 255, 0.35);
+  background: rgba(185, 165, 255, 0.12);
+  color: var(--vivian-text);
+}
+
+.info-sheet .tier-mailto-box {
+  border-top-color: var(--vivian-border-subtle);
+}
+
+.info-sheet .onboarding-preset-btn {
+  border: 1px solid var(--vivian-border);
+  background: var(--vivian-elevated);
+  color: var(--vivian-text);
+}
+
+.info-sheet .onboarding-preset-btn strong {
+  color: var(--vivian-text);
+}
+
+.info-sheet .onboarding-preset-btn small {
+  color: var(--vivian-text-secondary);
+}
+
+.info-sheet .onboarding-preset-btn:hover:not(:disabled) {
+  background: var(--vivian-hover);
+  border-color: rgba(185, 165, 255, 0.35);
+}
+
+.info-sheet .onboarding-preset-btn.is-selected {
+  background: rgba(185, 165, 255, 0.16);
+  border-color: var(--vivian-accent);
+  box-shadow: inset 0 0 0 1px var(--vivian-accent);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive: Tablet & Mobile (<= 840px)
+   -------------------------------------------------------------------------- */
+@media (max-width: 840px) {
+  .floating-workspace.menu-window {
+    width: min(720px, calc(100vw - 24px));
+    height: min(760px, calc(100dvh - 32px));
+  }
+
+  .menu-window .floating-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .tahoe-sidebar {
+    display: none;
+  }
+
+  .tahoe-sidebar-expand {
+    display: none !important;
+  }
+
+  .menu-window .settings-back {
+    display: inline-flex;
+  }
+
+  .menu-window .floating-panel-head {
+    padding: 16px 18px 14px;
+  }
+
+  .menu-window .floating-panel-head h2 {
+    font-size: 20px;
+  }
+
+  .menu-window .floating-panel-body {
+    padding: 18px 18px 28px;
+  }
+
+  .tahoe-desktop-overview {
+    display: none;
+  }
+
+  .tahoe-mobile-hub {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .menu-window .floating-new-chat {
+    margin: 0;
+    min-height: 46px;
+    border: 1px solid rgba(185, 165, 255, 0.28);
+    border-radius: var(--vivian-radius-md);
+    background: rgba(185, 165, 255, 0.12);
+    color: var(--vivian-text);
+    box-shadow: none;
+    font-size: 14px;
+    font-weight: 500;
+    justify-content: center;
+  }
+
+  .menu-window .floating-menu-list {
+    display: grid;
+    gap: 6px;
+    margin-top: 0;
+  }
+
+  .menu-window .floating-menu-list .floating-nav-item {
+    min-height: 48px;
+    padding: 12px 14px;
+    border: 1px solid var(--vivian-border-subtle);
+    border-radius: var(--vivian-radius-md);
+    background: var(--vivian-surface);
+    color: var(--vivian-text);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .menu-window .floating-menu-list .floating-nav-item:hover {
+    background: var(--vivian-elevated);
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .floating-workspace.menu-window,
+  .floating-overlay.is-visible .floating-workspace.menu-window {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    transform: none;
+  }
+
+  .menu-window .floating-panel {
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .menu-window .floating-panel-head {
+    min-height: 60px;
+    padding: 12px 16px 12px max(12px, env(safe-area-inset-left));
+  }
+
+  .menu-window .floating-panel-head > .settings-back {
+    position: static;
+    transform: none;
+    margin-right: 4px;
+  }
+
+  .menu-window .floating-panel-head > div {
+    margin-left: 0;
+  }
+
+  .menu-window .floating-panel-body {
+    padding: 16px max(16px, env(safe-area-inset-left)) max(28px, env(safe-area-inset-bottom));
+  }
+
+  .floating-overlay.is-live-preview .floating-workspace.menu-window,
+  .floating-overlay.is-visible.is-live-preview .floating-workspace.menu-window {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: min(46dvh, 400px);
+    border-radius: 20px 20px 0 0;
+    transform: none;
+  }
+
+  .floating-overlay.is-live-preview .menu-window .floating-panel {
+    border-radius: 20px 20px 0 0;
+    border-top: 1px solid var(--vivian-border);
+    padding-top: 0;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .floating-workspace.menu-window,
+  .menu-window .floating-panel,
+  .tahoe-sidebar,
+  .tahoe-toggle,
+  .tahoe-toggle-thumb,
+  .tahoe-nav-item,
+  .tahoe-overview-card,
+  .tahoe-row {
+    transition-duration: 0.01ms !important;
+  }
+}
