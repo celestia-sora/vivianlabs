@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { clearAuthToken, getAuthToken, setAuthToken } from "@/lib/auth/fetch";
+import { clearAuthToken, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
 
 const VIVIANAUTH_LOGIN_URL = "https://vivianauth.celestiasora.workers.dev/login";
 
@@ -103,6 +103,12 @@ export default function LoginPage(): React.JSX.Element {
     const params = new URLSearchParams(window.location.search);
     const error = params.get("error");
     const loggedOut = params.get("logged_out") === "1";
+
+    // Dev preview: NEXT_PUBLIC_DEV_BYPASS_LOGIN=true skips vivianAuth entirely.
+    if (isDevBypassLogin() && !error && !loggedOut) {
+      window.location.replace("/");
+      return () => { cancelled = true; };
+    }
 
     if (error === "access_denied") {
       clearAuthToken();

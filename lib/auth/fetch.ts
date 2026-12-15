@@ -2,6 +2,15 @@
 
 export const TOKEN_KEY = "vivian_auth_token";
 
+// Dev-only preview switch: NEXT_PUBLIC_DEV_BYPASS_LOGIN=true opens the app without
+// vivianAuth. The server mirror is DEV_BYPASS_LOGIN=true (lib/auth/server.ts).
+export const DEV_BYPASS_TOKEN = "dev-bypass";
+export const DEV_BYPASS_LOGIN = process.env.NEXT_PUBLIC_DEV_BYPASS_LOGIN === "true";
+
+export function isDevBypassLogin(): boolean {
+  return DEV_BYPASS_LOGIN;
+}
+
 const FEATURE_OR_QUOTA_403_CODES = new Set([
   "TIER_REQUIRED",
   "QUOTA_EXCEEDED",
@@ -10,11 +19,11 @@ const FEATURE_OR_QUOTA_403_CODES = new Set([
 ]);
 
 export function getAuthToken(): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") return DEV_BYPASS_LOGIN ? DEV_BYPASS_TOKEN : null;
   try {
-    return window.localStorage.getItem(TOKEN_KEY);
+    return window.localStorage.getItem(TOKEN_KEY) ?? (DEV_BYPASS_LOGIN ? DEV_BYPASS_TOKEN : null);
   } catch {
-    return null;
+    return DEV_BYPASS_LOGIN ? DEV_BYPASS_TOKEN : null;
   }
 }
 
@@ -63,6 +72,7 @@ export async function authFetch(path: string, options?: RequestInit): Promise<Re
     if (code && code !== "AUTH_REQUIRED") {
       return response;
     }
+    if (DEV_BYPASS_LOGIN) return response;
     clearAuthToken();
     redirectWithinApp("/login?error=session_expired");
     return response;
@@ -80,6 +90,7 @@ export async function authFetch(path: string, options?: RequestInit): Promise<Re
     if (code && FEATURE_OR_QUOTA_403_CODES.has(code)) {
       return response;
     }
+    if (DEV_BYPASS_LOGIN) return response;
     clearAuthToken();
     redirectWithinApp("/access-denied");
   }

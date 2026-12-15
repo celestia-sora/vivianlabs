@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import "./globals.css";
 import "./settings-tahoe.css";
+import "./shell/shell.css";
 
 export const metadata: Metadata = {
   title: "Vivian",

@@ -21,7 +21,7 @@ import { subscribeModelLibrary } from "@/lib/model-library-realtime";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { historyMessage, HISTORY_CACHE_KEY, type HistoryMessage, type HistoryConversation } from "@/lib/chat-history";
 import { deleteCloudHistory } from "@/lib/chat-history-client";
-import { authFetch, getAuthToken, setAuthToken } from "@/lib/auth/fetch";
+import { authFetch, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
 import { speechText } from "@/lib/speech";
 import { KineticText } from "@/components/KineticText";
 import { KineticStore } from "@/lib/kinetic/types";
@@ -30,7 +30,6 @@ import { TtsAlignmentTracker, parseAlignmentEvent } from "@/lib/kinetic/tts-alig
 import { SttSyncController } from "@/lib/kinetic/stt-sync";
 import { ScribeRealtimeClient } from "@/lib/scribe-realtime";
 import { startPcmCapture, type PcmCapture } from "@/lib/pcm-capture";
-import { hapticFeedback, hapticPatterns } from "@/lib/haptics";
 import { decayCompanionState, type CompanionState, defaultCompanionState, normalizeMood, moodLabel } from "@/lib/companion";
 import { detectLive2DEmotion, resolveLive2DExpression, resolveLive2DMotion } from "@/lib/live2d-emotion";
 import { createExpressionStack, loadExpressionParameterSets, SAVED_EXPRESSION_STACK_FILE, SAVED_EXPRESSION_STACK_NAME } from "@/lib/live2d-expression-stack";
@@ -62,13 +61,16 @@ import {
   type TierKey,
 } from "@/app/components/tier-panel";
 import {
+  ArrowUp,
   ChevronRight,
   Globe,
   Info,
   Mic,
   PanelLeftClose,
   PanelLeftOpen,
+  Phone,
   Plus,
+  Video,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -82,10 +84,10 @@ import {
 import { createVoiceActivity, updateVoiceActivity, type VoiceActivityState } from "@/lib/voice-activity";
 import type { SceneDecision } from "@/lib/scenes";
 import { useMotionValue } from "motion/react";
-import SiriOrb from "@/components/ui/smoothui/siri-orb";
+import CallScreen from "./shell/call-screen";
+import { BottomTabs } from "./shell/shell";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import CoverflowCarousel, { type CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
-import type { AIState } from "@/components/ui/smoothui/ai-core";
 import PagePreloader from "@/components/ui/smoothui/page-preloader";
 
 async function availableModelPackage(pack: ModelPackage, cloud: CloudLibrary | Promise<CloudLibrary | null> | null, signal?: AbortSignal): Promise<ModelPackage | undefined> {
@@ -111,7 +113,6 @@ function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
 }
 
 type Message = HistoryMessage;
-type OrbDirection = "mic" | "camera" | "type" | "settings";
 type Memory = { id: number; memory: string; category: string; importance: number };
 type Panel = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "settings";
 type AvatarMode = "live2d" | "3d";
@@ -131,12 +132,6 @@ const LANGUAGE_OPTIONS: Array<{ code: SpeechLanguage; label: string; nativeName:
   { code: "ja", label: "ภาษาญี่ปุ่น", nativeName: "JP" },
   { code: "ko", label: "ภาษาเกาหลี", nativeName: "KR" },
   { code: "zh", label: "ภาษาจีน", nativeName: "CN" },
-];
-const ORB_DIRECTIONS: Array<{ key: OrbDirection; icon: IconName; label: string }> = [
-  { key: "mic", icon: "mic", label: "ไมค์" },
-  { key: "camera", icon: "video", label: "กล้อง" },
-  { key: "type", icon: "message", label: "พิมพ์" },
-  { key: "settings", icon: "config", label: "ตั้งค่า" },
 ];
 const BACKGROUNDS = { day: "/backgrounds/christmas-day-4x3.jpg", night: "/backgrounds/christmas-night-4x3.jpg" } as const;
 const PRESET_SCENE_IMAGES = Object.values(BACKGROUNDS);
@@ -208,6 +203,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       hasToken = false;
     }
     if (!hasToken) return;
+    if (isDevBypassLogin()) {
+      setAccountEmail("dev preview (ไม่ต้องล็อกอิน)");
+      return;
+    }
     setAccountLoading(true);
     try {
       const response = await authFetch("/api/account", {
@@ -343,6 +342,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<"user" | "environment">("user");
   const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const [attachedFile, setAttachedFile] = useState<{ name: string; size: number; text: string } | null>(null);
   cameraActiveRef.current = cameraActive;
   const messagesRef = useRef<Message[]>([]);
   const companionRef = useRef<CompanionState>(defaultCompanionState());
@@ -352,13 +352,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [muted, setMuted] = useState(false);
   const [sending, setSending] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [textOpen, setTextOpen] = useState(false);
-  const [radialOpen, setRadialOpen] = useState(false);
-  const radialOpenRef = useRef(false);
-  const orbPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const orbHoldTimerRef = useRef<number | null>(null);
-  const orbPttActiveRef = useRef(false);
-  const orbLastTapRef = useRef(0);
   // MotionValue avoids 60fps react re-renders
   const micAmplitude = useMotionValue(0);
   const [sttPreview, setSttPreview] = useState<string | null>(null);
@@ -2077,6 +2070,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   async function sendMessage(overrideText?: string, options: { image?: string } = {}) {
     const text = (overrideText ?? message).trim();
     let imageToSend = options.image ?? attachedImage;
+    const fileToSend = attachedFile;
     if (cameraActiveRef.current) {
       const liveFrame = captureCurrentFrame();
       if (liveFrame) {
@@ -2084,10 +2078,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       }
     }
     if (sendingRef.current || resettingRef.current || !history.ready) return;
-    if (!text && !imageToSend) return;
+    if (!text && !imageToSend && !fileToSend) return;
     if (text && await handleExpressionCommand(text)) {
       setMessage("");
       setAttachedImage(null);
+      setAttachedFile(null);
       markActivity();
       return;
     }
@@ -2100,12 +2095,13 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     userInterruptedRef.current = false;
     markActivity();
     interactedRef.current = true;
-    const displayText = text || (imageToSend ? "[ส่งรูป]" : "");
+    const displayText = text || (imageToSend ? "[ส่งรูป]" : fileToSend ? `[แนบไฟล์ ${fileToSend.name}]` : "");
     const userMessage = historyMessage("me", displayText);
     const nextMessages = [...messagesRef.current, userMessage];
     setMessages(nextMessages);
     setMessage("");
     setAttachedImage(null);
+    setAttachedFile(null);
     setSending(true);
     sendingRef.current = true;
     const sceneGeneration = sceneLibrary.getGeneration();
@@ -2168,7 +2164,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           conversationTitle: conversations.find((item) => item.id === requestConversationId)?.title ?? (text.slice(0, 42) || "Daily Talk"),
           userMessageId: userMessage.id,
           assistantMessageId: replyMessageId,
-          messages: nextMessages.map((item) => ({ role: item.from === "me" ? "user" : "assistant", content: item.text })),
+          messages: nextMessages.map((item, index) => ({
+            role: item.from === "me" ? "user" : "assistant",
+            content: index === nextMessages.length - 1 && fileToSend
+              ? `${item.text}\n\n[ไฟล์แนบ: ${fileToSend.name}]\n${fileToSend.text}`.trim()
+              : item.text,
+          })),
           image: imageToSend ?? undefined,
           character: selectedModel,
           language: speechLanguageRef.current,
@@ -2661,49 +2662,66 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     await startCamera(nextFacing);
   }
 
-  function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  // Attachments stay in memory only: nothing is uploaded to Supabase or R2.
+  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setErrorNotice("อันนี้ไม่ใช่ไฟล์รูปอะ ขอเป็นไฟล์รูปแทนน้า");
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawData = reader.result as string;
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const maxDim = 800;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            setAttachedImage(canvas.toDataURL("image/jpeg", 0.75));
+          } else {
+            setAttachedImage(rawData);
+          }
+        };
+        img.onerror = () => setAttachedImage(rawData);
+        img.src = rawData;
+      };
+      reader.readAsDataURL(file);
+      setAttachedFile(null);
+      return;
+    }
+    const TEXT_EXT = /\.(txt|md|markdown|csv|json|jsonl|log|ya?ml|ts|tsx|js|jsx|py|html|css|scss|sql|env|ini|toml|xml|sh)$/i;
+    const looksText = file.type.startsWith("text/") || TEXT_EXT.test(file.name) || file.type === "application/json";
+    if (!looksText) {
+      setErrorNotice("ไฟล์แบบนี้ยังอ่านไม่ได้น้า ตอนนี้รับรูปกับไฟล์ข้อความก่อน");
+      return;
+    }
+    if (file.size > 512 * 1024) {
+      setErrorNotice("ไฟล์ใหญ่ไปนิดนึง ขอไม่เกิน 512 KB นะ");
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      const rawData = reader.result as string;
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const maxDim = 800;
-        let width = img.width;
-        let height = img.height;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL("image/jpeg", 0.75);
-          setAttachedImage(compressed);
-        } else {
-          setAttachedImage(rawData);
-        }
-      };
-      img.onerror = () => {
-        setAttachedImage(rawData);
-      };
-      img.src = rawData;
+      const raw = String(reader.result ?? "");
+      const text = raw.length > 20000 ? `${raw.slice(0, 20000)}\n…(ตัดไฟล์ที่เกิน 20,000 ตัวอักษร)` : raw;
+      setAttachedFile({ name: file.name, size: file.size, text });
+      setAttachedImage(null);
     };
-    reader.readAsDataURL(file);
-    e.target.value = "";
+    reader.onerror = () => setErrorNotice("อ่านไฟล์นี้ไม่สำเร็จ ลองไฟล์อื่นนะ");
+    reader.readAsText(file);
   }
 
   async function saveMemory(memory: Memory) {
@@ -2803,6 +2821,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       setStreak(0);
       setMessage("");
       setAttachedImage(null);
+      setAttachedFile(null);
       setSttPreview(null);
       scribeRef.current?.stop();
       scribeRef.current = null;
@@ -2949,95 +2968,36 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen, languageOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen]);
-  const orbState: AIState =
-    errorNotice
-      ? "error"
-      : speaking
-        ? "streaming"
-        : sending
-          ? "thinking"
-          : recording
-            ? "listening"
-            : "idle";
-  function toggleTextInput() {
-    setTextOpen((open) => {
-      if (!open && recordingRef.current) toggleRecording();
-      return !open;
-    });
+  const [callOpen, setCallOpen] = useState(false);
+  const [callArmed, setCallArmed] = useState(false);
+  function connectCall() {
+    setCallArmed(false);
+    void unlockAudio();
+    if (!micEnabledRef.current) { micEnabledRef.current = true; void startRecording(); }
   }
-  function setRadialVisible(open: boolean) {
-    radialOpenRef.current = open;
-    setRadialOpen(open);
+  function startCall(fromGesture: boolean) {
+    closeMenu();
+    closeComposer();
+    setCallOpen(true);
+    if (fromGesture) connectCall(); else setCallArmed(true);
   }
-  function closeOrbRadial() {
-    setRadialVisible(false);
+  function endCall() {
+    setCallOpen(false);
+    setCallArmed(false);
+    stopSpeech();
+    if (micEnabledRef.current) { micEnabledRef.current = false; stopRecording(); }
   }
   useEffect(() => {
-    if (!radialOpen) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest(".orb-toolbar, .orb-button")) return;
-      closeOrbRadial();
-    };
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, [radialOpen]);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("call") !== "1") return;
+    window.history.replaceState(null, "", window.location.pathname);
+    queueMicrotask(() => startCall(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   function closeComposer() {
     setAttachedImage(null);
+    setAttachedFile(null);
     setMessage("");
-    setTextOpen(false);
-  }
-  function runOrbDirection(action: OrbDirection) {
-    setRadialVisible(false);
-    hapticFeedback(hapticPatterns.pick);
-    if (action === "mic") { closeComposer(); toggleRecording(); }
-    else if (action === "camera") { closeComposer(); void toggleCamera(); }
-    else if (action === "type") { if (textOpen) closeComposer(); else setTextOpen(true); }
-    else { closeComposer(); openMenuHub(); }
-  }
-  function onOrbPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
-    void event.currentTarget.setPointerCapture(event.pointerId);
-    orbPointerRef.current = { x: event.clientX, y: event.clientY };
-    if (radialOpenRef.current) return;
-    if (orbHoldTimerRef.current !== null) window.clearTimeout(orbHoldTimerRef.current);
-    orbHoldTimerRef.current = window.setTimeout(() => {
-      orbHoldTimerRef.current = null;
-      orbPttActiveRef.current = true;
-      hapticFeedback(hapticPatterns.arm);
-      if (!micEnabledRef.current) {
-        micEnabledRef.current = true;
-        void startRecording();
-      }
-    }, 220);
-  }
-  function onOrbPointerEnd(event: ReactPointerEvent<HTMLButtonElement>) {
-    void event.currentTarget.releasePointerCapture?.(event.pointerId);
-    orbPointerRef.current = null;
-    if (orbHoldTimerRef.current !== null) { window.clearTimeout(orbHoldTimerRef.current); orbHoldTimerRef.current = null; }
-    if (orbPttActiveRef.current) {
-      orbPttActiveRef.current = false;
-      hapticFeedback(hapticPatterns.confirm);
-      if (micEnabledRef.current) {
-        micEnabledRef.current = false;
-        stopRecording();
-      }
-      orbLastTapRef.current = 0;
-      return;
-    }
-    if (radialOpenRef.current) {
-      closeOrbRadial();
-      orbLastTapRef.current = 0;
-      return;
-    }
-    const now = Date.now();
-    if (orbLastTapRef.current && now - orbLastTapRef.current <= 320) {
-      orbLastTapRef.current = 0;
-      hapticFeedback(hapticPatterns.tick);
-      setRadialVisible(true);
-    } else {
-      orbLastTapRef.current = now;
-    }
   }
 
   const avatarLoading = avatarMode === "3d"
@@ -3062,6 +3022,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           <span className="brand-mark" aria-hidden="true"/><span>Vivian</span>
         </button>
       </header>
+      <div className="companion-top-actions">
+        <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? "ปิดกล้อง" : "เปิดกล้องให้ Vivian มองเห็น"}><Video size={22} aria-hidden="true" /></button>
+        <button className="companion-call" type="button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={22} aria-hidden="true" /></button>
+      </div>
       <div className="camera-pip" style={{ display: cameraActive ? "flex" : "none" }} aria-label="Live Camera Vision">
         <div className="camera-pip-header">
           <div className="live-badge">
@@ -3110,59 +3074,50 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           <button type="button" onClick={() => setAttachedImage(null)} aria-label="ลบรูป">×</button>
         </div>
       )}
-      {textOpen && <button className="composer-scrim" type="button" tabIndex={-1} aria-label="ปิดช่องพิมพ์" onClick={closeComposer} />}
-      <div className="orb-dock">
-        <form className={`composer-pill ${textOpen ? "is-open" : ""}`} onSubmit={(event) => { event.preventDefault(); void sendMessage(); }} inert={!textOpen}>
-          <button className="circle-control" type="button" onClick={() => fileInputRef.current?.click()} aria-label="แนบรูป"><Icon name="clip" size={18}/></button>
-          <input value={message} onChange={(event) => setMessage(event.target.value)} autoFocus={textOpen} placeholder={recording ? "กำลังฟังอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "พิมพ์คุยกับ Vivian..."} aria-label="ข้อความถึง Vivian" />
-          <button className="send-text" type="submit" disabled={sending || !history.ready || (!message.trim() && !attachedImage)} aria-label="ส่งข้อความ"><Icon name="send" size={18}/></button>
-        </form>
-        <div className="orb-row">
-          {radialOpen && <div className="orb-toolbar" role="toolbar" aria-label="ทางลัดของ Vivian">
-            {ORB_DIRECTIONS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className="orb-direction"
-                aria-label={item.label}
-                onPointerDown={(event) => event.stopPropagation()}
-                onPointerUp={(event) => event.stopPropagation()}
-                onClick={() => runOrbDirection(item.key)}
-              >
-                <span
-                  className={`circle-control ${
-                    item.key === "mic" && recording
-                      ? "is-recording"
-                      : item.key === "camera" && cameraActive
-                      ? "is-active is-camera-active"
-                      : item.key === "type" && textOpen
-                      ? "is-active"
-                      : ""
-                  }`}
-                  aria-hidden="true"
-                >
-                  <Icon name={item.key === "mic" && recording ? "micOff" : item.icon} size={18}/>
-                </span>
-                <small>{item.label}</small>
-              </button>
-            ))}
-          </div>}
-          <button
-            className="orb-button"
-            type="button"
-            onPointerDown={onOrbPointerDown}
-            onPointerUp={onOrbPointerEnd}
-            onPointerCancel={onOrbPointerEnd}
-            onContextMenu={(event) => event.preventDefault()}
-            aria-label="กดค้างเพื่อคุยกับ Vivian แตะสองครั้งเพื่อเปิดทางลัด (ไมค์ กล้อง พิมพ์ ตั้งค่า)"
-            aria-expanded={radialOpen}
-          >
-            <SiriOrb size="62px" state={orbState} amplitude={recording ? micAmplitude : 0} />
-          </button>
+      {attachedFile && (
+        <div className="attachment-preview is-file" aria-label="ไฟล์ที่แนบมา">
+          <span className="attachment-file-badge" aria-hidden="true">ไฟล์</span>
+          <span>{attachedFile.name} · {Math.max(1, Math.round(attachedFile.size / 1024))} KB</span>
+          <button type="button" onClick={() => setAttachedFile(null)} aria-label="ลบไฟล์">×</button>
         </div>
-        <input ref={fileInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleImageUpload} tabIndex={-1} />
+      )}
+      <div className="orb-dock">
+        <form className="composer-pill is-open" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
+          <button className="circle-control" type="button" onClick={() => fileInputRef.current?.click()} aria-label="แนบรูปหรือไฟล์"><Plus size={22} aria-hidden="true"/></button>
+          <input
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                void sendMessage();
+              }
+            }}
+            placeholder={recording ? "กำลังฟังอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "ส่งข้อความถึง Vivian"}
+            aria-label="ข้อความถึง Vivian"
+            title="Ctrl + Enter เพื่อส่ง"
+          />
+          <button className={`circle-control${recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-label={recording ? "หยุดบันทึกเสียง" : "พูดกับ Vivian"}><Icon name={recording ? "micOff" : "mic"} size={20}/></button>
+          <button className="send-text" type="submit" disabled={sending || !history.ready || (!message.trim() && !attachedImage)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
+        </form>
+        <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
       </div>
     </section>
+    <BottomTabs className="vs-tabs-overlay" />
+    {callOpen && (
+      <CallScreen
+        name="Vivian"
+        armed={callArmed}
+        listening={recording}
+        speaking={speaking}
+        thinking={sending}
+        speakerOn={!muted}
+        onConnect={connectCall}
+        onToggleMic={toggleRecording}
+        onToggleSpeaker={() => setMuted((value) => { const next = !value; if (next) stopSpeech(); return next; })}
+        onEnd={endCall}
+      />
+    )}
     <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={closeMenu} aria-label="ปิดเมนู" />
       <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
