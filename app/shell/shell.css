@@ -47,7 +47,9 @@
 .vs-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .vs-code { margin: 0; padding: 12px; overflow-x: auto; font-size: 13px; }
 .vs-error { align-self: center; padding: 8px 14px; border-radius: 14px; background: var(--vs-surface); color: #b3365c; font-size: 14px; }
+.vs-mic-error { margin: 0 auto 8px; width: fit-content; max-width: 100%; padding: 6px 12px; border-radius: 12px; background: var(--vs-surface); color: #b3365c; font-size: 13px; text-align: center; box-shadow: var(--vs-shadow); }
 .vs-composer { position: relative; padding: 8px 16px 4px; max-width: 760px; width: 100%; margin: 0 auto; }
+.composer-pill .circle-control.is-transcribing { opacity: .68; cursor: wait; }
 
 /* More */
 .vs-more { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 12px; }
@@ -108,3 +110,14 @@
 .call-btn span { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: rgba(255, 255, 255, .2); }
 .call-btn.is-on span { background: #fff; color: #1f1346; }
 .call-btn.is-end span { background: #e0302d; color: #fff; }
+
+/* While a call is open, hide and freeze the background canvas & page chrome */
+.companion-shell.is-calling .live2d-canvas { visibility: hidden; animation: none !important; }
+.companion-shell.is-calling .companion-top-actions,
+.companion-shell.is-calling .orb-dock,
+.companion-shell.is-calling .speech-stack,
+.companion-shell.is-calling .companion-brand,
+.companion-shell.is-calling .attachment-preview,
+.companion-shell.is-calling .error-notice,
+.companion-shell.is-calling .vs-tabs-overlay { opacity: 0; pointer-events: none; }
+.companion-top-actions, .orb-dock, .speech-stack, .companion-brand { transition: opacity .25s ease; }

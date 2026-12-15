@@ -57,6 +57,7 @@ import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-c
 
 export interface UseAvatar3DOptions {
   enabled: boolean;
+  paused?: boolean;
   accountId: string;
   preferencesReady: boolean;
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -77,6 +78,7 @@ function model3DExpressionPreferenceKey(packageId: string, manifestPath: string)
 
 export function useAvatar3D({
   enabled,
+  paused = false,
   accountId,
   preferencesReady,
   canvasRef,
@@ -135,6 +137,7 @@ export function useAvatar3D({
   const cloudLibraryRef = useRef<CloudLibrary | null>(cloudLibrary);
   const lightingModeRef = useRef<LightingMode>(lightingMode);
   const textureQualityRef = useRef<"auto" | "original">(textureQuality);
+  const pausedRef = useRef(paused);
   const importProgressRef = useRef(modelImportProgress);
   const simulatedImportRef = useRef(0);
   const displayedImportRef = useRef(0);
@@ -144,6 +147,7 @@ export function useAvatar3D({
     cloudLibraryRef.current = cloudLibrary;
     lightingModeRef.current = lightingMode;
     textureQualityRef.current = textureQuality;
+    pausedRef.current = paused;
     activeModelIdRef.current = activeModelId;
     importProgressRef.current = modelImportProgress;
   });
@@ -167,6 +171,16 @@ export function useAvatar3D({
   useEffect(() => {
     stageRef.current?.setQuality(textureQuality);
   }, [textureQuality]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (paused) {
+      stage.setExternalPaused(true);
+    } else if (!graphicsLost) {
+      stage.setExternalPaused(false);
+    }
+  }, [paused, graphicsLost]);
 
   const activePackage = useMemo(
     () => modelPackages.find((pack) => pack.models.some((model) => model.id === activeModelId)),
@@ -594,6 +608,9 @@ export function useAvatar3D({
             lightingMode: lightingModeRef.current,
             quality: textureQualityRef.current,
           });
+          if (pausedRef.current) {
+            stage.setExternalPaused(true);
+          }
           stageRef.current = stage;
         }
         canvasRef.current.dataset.gpuTextureLimit = String(stage.getMaxTextureSize());
@@ -768,7 +785,11 @@ export function useAvatar3D({
       setModelNotice("ระบบภาพ 3D ของเครื่องสะดุดไปแป๊บ เดี๋ยวพอหายแล้ววิเวียนโหลดโมเดลให้ใหม่นะ");
     };
     const restored = () => {
-      stageRef.current?.start();
+      if (pausedRef.current) {
+        stageRef.current?.setExternalPaused(true);
+      } else {
+        stageRef.current?.start();
+      }
       setGraphicsLost(false);
       setModelNotice(null);
       setModelReload((value) => value + 1);

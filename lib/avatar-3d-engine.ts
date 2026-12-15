@@ -378,6 +378,7 @@ export class Avatar3DStage {
   private rafId: number | null = null;
   private running = false;
   private pausedByVisibility = false;
+  private externalPaused = false;
   private disposed = false;
   private readonly onVisibilityChange: (() => void) | null = null;
   private lastTimeMs = 0;
@@ -521,7 +522,7 @@ export class Avatar3DStage {
             this.pausedByVisibility = true;
             this.pause();
           }
-        } else if (this.pausedByVisibility) {
+        } else if (this.pausedByVisibility && !this.externalPaused) {
           this.pausedByVisibility = false;
           this.start();
         }
@@ -2096,8 +2097,18 @@ export class Avatar3DStage {
     return snapshotToBlob(this.canvas, 360, 0.72, crop ?? undefined);
   }
 
+  setExternalPaused(paused: boolean): void {
+    this.externalPaused = paused;
+    if (paused) {
+      this.pausedByVisibility = false;
+      this.pause();
+    } else if (!this.disposed && (typeof document === "undefined" || !document.hidden)) {
+      this.start();
+    }
+  }
+
   start(): void {
-    if (this.running || this.disposed) return;
+    if (this.running || this.disposed || this.externalPaused) return;
     this.running = true;
     this.pausedByVisibility = false;
     this.lastTimeMs = performance.now();

@@ -349,6 +349,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [message, setMessage] = useState("");
   const [memories, setMemories] = useState<Memory[]>([]);
   const [recording, setRecording] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
+  const [callArmed, setCallArmed] = useState(false);
+  const callOpenRef = useRef(false);
+  callOpenRef.current = callOpen;
   const [muted, setMuted] = useState(false);
   const [sending, setSending] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -501,6 +506,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [preferencesReady, setPreferencesReady] = useState(false);
   const avatar3d = useAvatar3D({
     enabled: avatarModeReady && avatarMode === "3d",
+    paused: callOpen,
     accountId,
     preferencesReady,
     canvasRef: canvas3dRef,
@@ -1199,6 +1205,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           app.ticker.maxFPS = isAppleMobile ? 30 : 60;
           pixiAppRef.current = app;
         }
+        if (callOpenRef.current) {
+          app.stop();
+        }
         const maxTextureSize = app.renderer.gl.getParameter(app.renderer.gl.MAX_TEXTURE_SIZE) as number;
         canvasRef.current.dataset.gpuTextureLimit = String(maxTextureSize);
         const mobileDevice = isAppleMobile || /Android|Mobile/i.test(navigator.userAgent);
@@ -1457,7 +1466,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       setModelNotice("ระบบภาพของเครื่องสะดุดไปแป๊บ เดี๋ยวพอหายแล้ววิเวียนโหลดโมเดลให้ใหม่นะ");
     };
     const restored = () => {
-      pixiAppRef.current?.start();
+      if (!callOpenRef.current) {
+        pixiAppRef.current?.start();
+      }
       setGraphicsLost(false);
       setModelNotice(null);
       setModelReload((value) => value + 1);
@@ -1469,6 +1480,17 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       canvas.removeEventListener("webglcontextrestored", restored);
     };
   }, [avatarMode]);
+
+  useEffect(() => {
+    if (avatarMode !== "live2d") return;
+    if (callOpen) {
+      pixiAppRef.current?.stop();
+      stopLipSync();
+    } else if (!graphicsLost && !document.hidden) {
+      pixiAppRef.current?.start();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callOpen, avatarMode, graphicsLost]);
 
   useEffect(() => {
     if (avatarMode !== "live2d") return;
@@ -1791,6 +1813,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     return audioUnlockPromiseRef.current;
   }
   function startStreamingLipSync() {
+    if (callOpenRef.current) return;
     const streamer = audioStreamingRef.current;
     const analyser = streamer?.getAnalyser();
     if (!streamer || !analyser) return;
@@ -1905,6 +1928,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   }
   function startNativeLipSync(audio: HTMLAudioElement) {
+    if (callOpenRef.current) return;
     // don't route ios audio through AudioContext or safari plays silent
     stopLipSync();
     let smoothed = 0;
@@ -1922,6 +1946,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     lipSyncFrameRef.current = requestAnimationFrame(update);
   }
   function startLipSync(audio: HTMLAudioElement) {
+    if (callOpenRef.current) return;
     if (usesNativeAppleAudio()) { startNativeLipSync(audio); return; }
     const context = audioContextRef.current;
     if (!context) return;
@@ -2408,7 +2433,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     }
   }
   async function startRecording() {
-    if (resettingRef.current || recording || recorderRef.current) return;
+    if (resettingRef.current || recordingRef.current || recorderRef.current) return;
     const generation = memoryGenerationRef.current;
     if (speakingRef.current) stopSpeech();
     markActivity();
@@ -2427,6 +2452,16 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 128000 });
       recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
       recorder.onstop = async () => {
+        recordingRef.current = false;
+        setRecording(false);
+        stream.getTracks().forEach((track) => track.stop());
+        if (voiceMonitorRef.current !== null) cancelAnimationFrame(voiceMonitorRef.current);
+        voiceMonitorRef.current = null;
+        voiceSourceRef.current?.disconnect();
+        voiceSourceRef.current = null;
+        voiceAnalyserRef.current = null;
+        void voiceContextRef.current?.close().catch(() => {});
+        voiceContextRef.current = null;
         const realtime = scribeRef.current;
         scribeRef.current = null;
         pcmCaptureRef.current?.stop();
@@ -2541,6 +2576,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     } catch {
       micAmplitude.set(0);
       micEnabledRef.current = false;
+      setLiveMode(false);
       resetReaction();
       setMessages((current) => [...current, historyMessage("vivian", "ยังไม่ได้กดอนุญาตให้ใช้ไมค์เลย เปิดสิทธิ์ให้ก่อนนะ")]);
     }
@@ -2548,7 +2584,24 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   function stopRecording() {
     micAmplitude.set(0);
     const recorder = recorderRef.current;
-    if (!recorder || recorder.state === "inactive") return;
+    if (!recorder || recorder.state === "inactive") {
+      scribeRef.current?.stop();
+      scribeRef.current = null;
+      pcmCaptureRef.current?.stop();
+      pcmCaptureRef.current = null;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (voiceMonitorRef.current !== null) cancelAnimationFrame(voiceMonitorRef.current);
+      voiceMonitorRef.current = null;
+      voiceSourceRef.current?.disconnect();
+      voiceSourceRef.current = null;
+      voiceAnalyserRef.current = null;
+      void voiceContextRef.current?.close().catch(() => {});
+      voiceContextRef.current = null;
+      recordingRef.current = false;
+      setRecording(false);
+      return;
+    }
     recorder.stop();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     if (voiceMonitorRef.current !== null) cancelAnimationFrame(voiceMonitorRef.current);
@@ -2564,9 +2617,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   function toggleRecording() {
     if (micEnabledRef.current) {
       micEnabledRef.current = false;
+      setLiveMode(false);
       stopRecording();
     } else {
       micEnabledRef.current = true;
+      setLiveMode(true);
       void startRecording();
     }
   }
@@ -2797,6 +2852,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     setResetNotice(null);
     stopSpeech();
     micEnabledRef.current = false;
+    setLiveMode(false);
     stopRecording();
     stopCamera();
     try {
@@ -2968,12 +3024,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen, languageOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen]);
-  const [callOpen, setCallOpen] = useState(false);
-  const [callArmed, setCallArmed] = useState(false);
   function connectCall() {
     setCallArmed(false);
     void unlockAudio();
-    if (!micEnabledRef.current) { micEnabledRef.current = true; void startRecording(); }
+    if (!micEnabledRef.current) { micEnabledRef.current = true; setLiveMode(true); void startRecording(); }
   }
   function startCall(fromGesture: boolean) {
     closeMenu();
@@ -2985,7 +3039,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     setCallOpen(false);
     setCallArmed(false);
     stopSpeech();
-    if (micEnabledRef.current) { micEnabledRef.current = false; stopRecording(); }
+    if (micEnabledRef.current) { micEnabledRef.current = false; setLiveMode(false); stopRecording(); }
   }
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -3004,7 +3058,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
 
-  return <main className="companion-shell">
+  return <main className={`companion-shell${callOpen ? " is-calling" : ""}`}>
     <PagePreloader
       active={avatarLoading}
       variant="words"
@@ -3093,11 +3147,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 void sendMessage();
               }
             }}
-            placeholder={recording ? "กำลังฟังอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "ส่งข้อความถึง Vivian"}
+            placeholder={recording ? "กำลังฟังอยู่... พูดจบแล้วส่งเลย" : liveMode ? "Live Mode เปิดอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "ส่งข้อความถึง Vivian"}
             aria-label="ข้อความถึง Vivian"
             title="Ctrl + Enter เพื่อส่ง"
           />
-          <button className={`circle-control${recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-label={recording ? "หยุดบันทึกเสียง" : "พูดกับ Vivian"}><Icon name={recording ? "micOff" : "mic"} size={20}/></button>
+          <button className={`circle-control${liveMode || recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-pressed={liveMode} aria-label={liveMode ? "ปิด Live Mode (หยุดฟังต่อเนื่อง)" : "เปิด Live Mode (พูดจบส่งเลย)"}><Icon name={liveMode || recording ? "micOff" : "mic"} size={20}/></button>
           <button className="send-text" type="submit" disabled={sending || !history.ready || (!message.trim() && !attachedImage)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
         </form>
         <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
@@ -3108,7 +3162,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       <CallScreen
         name="Vivian"
         armed={callArmed}
-        listening={recording}
+        listening={liveMode}
         speaking={speaking}
         thinking={sending}
         speakerOn={!muted}
@@ -3640,9 +3694,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   <TahoeSettingRow
                     icon={<Mic size={17} strokeWidth={1.85} />}
                     title="ไมโครโฟน"
-                    description={recording ? "กำลังฟังเสียงของเธออยู่…" : "กดเพื่อเริ่มพูดคุยด้วยเสียง"}
+                    description={liveMode || recording ? "กำลังเปิด Live Mode ฟังเสียงต่อเนื่อง…" : "กดเพื่อเปิด Live Mode พูดคุยด้วยเสียง"}
                     onClick={toggleRecording}
-                    control={<span className="tahoe-value-pill">{recording ? "กำลังฟังอยู่" : "กดเพื่อพูด"}</span>}
+                    control={<span className="tahoe-value-pill">{liveMode || recording ? "Live อยู่" : "กดเพื่อพูด"}</span>}
                   />
                 </TahoeSection>
                 {isSorachanVoice && <>
