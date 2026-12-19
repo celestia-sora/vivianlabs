@@ -7,6 +7,7 @@ import {
   clearModelTransform,
   parseModelTransform,
   resolveModelPlacement,
+  stepModelZoom,
 } from "../lib/model-position.ts";
 
 // Minimal localStorage stub for Node test environment.
@@ -42,6 +43,29 @@ test("clampModelTransform keeps the model reachable and scale bounded", () => {
   assert.equal(small.scale, 0.35);
   const unknownStage = clampModelTransform({ x: 100, y: 100, scale: 1 }, 0, 0);
   assert.deepEqual(unknownStage, { x: 0, y: 0, scale: 1 });
+});
+
+test("Studio clamps inherited large positions without changing the stored model", () => {
+  installStorage();
+  const largeStage = { x: 500, y: 375, scale: 0.75 };
+  saveModelTransform("preview-fixture", largeStage);
+  const saved = loadModelTransform("preview-fixture");
+  assert.deepEqual(clampModelTransform(saved, 250, 300, "bottom"), { x: 100, y: 18, scale: 0.75 });
+  assert.deepEqual(clampModelTransform(saved, 250, 300, "center"), { x: 100, y: 144, scale: 0.75 });
+  assert.deepEqual(loadModelTransform("preview-fixture"), largeStage);
+});
+
+test("explicit zoom steps preserve pan, reverse direction, and share the gesture limits", () => {
+  const current = { x: 28, y: -47, scale: 1 };
+  const larger = stepModelZoom(current, 1, 320, 420);
+  const restored = stepModelZoom(larger, -1, 320, 420);
+  assert.equal(larger.scale, 1.18);
+  assert.equal(larger.x, current.x);
+  assert.equal(larger.y, current.y);
+  assert.ok(Math.abs(restored.scale - current.scale) < 1e-12);
+  assert.equal(stepModelZoom({ ...current, scale: 2.4 }, 1, 320, 420).scale, 2.5);
+  assert.equal(stepModelZoom({ ...current, scale: 0.36 }, -1, 320, 420).scale, 0.35);
+  assert.deepEqual(current, { x: 28, y: -47, scale: 1 });
 });
 
 test("resolveModelPlacement centers by default and applies offsets", () => {

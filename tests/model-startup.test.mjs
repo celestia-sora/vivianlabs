@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { shouldPauseModelStartup, clearModelLoadState } from '../lib/model-startup.ts';
+import { createModelStartupGuard, shouldPauseModelStartup, clearModelLoadState } from '../lib/model-startup.ts';
 import { readModelSelection, resolveStartupModel } from '../lib/local-models.ts';
 import { singleFlightModel } from '../lib/model-preload.ts';
 
@@ -104,6 +104,76 @@ test('legacy interrupted loads automatically retry once, while repeated crashes 
   assert.equal(shouldPauseModelStartup(ios, 'local:model', { pauseOnFirstCrash: true }), true);
 });
 
+test('3D startup does not count its own loading marker during catalog and account reconciliation', () => {
+  const session = storage();
+  const checkStartup = createModelStartupGuard(session, { pauseOnFirstCrash: false });
+  assert.equal(checkStartup('local:model'), false);
+  session.setItem('vivian-model-loading', 'local:model');
+  assert.equal(checkStartup('local:model'), false);
+  assert.equal(checkStartup('local:model'), false);
+  assert.equal(session.getItem('vivian-model-retry'), null);
+});
+
+test('a real interrupted 3D startup retries once per browser load, not once per catalog resolution', () => {
+  const session = storage({ 'vivian-model-loading': 'local:model' });
+  const checkStartup = createModelStartupGuard(session, { pauseOnFirstCrash: false });
+  assert.equal(checkStartup('local:model'), false);
+  assert.equal(session.getItem('vivian-model-retry'), 'local:model');
+  assert.equal(checkStartup('local:model'), false);
+
+  const checkAfterAnotherCrash = createModelStartupGuard(session, { pauseOnFirstCrash: false });
+  assert.equal(checkAfterAnotherCrash('local:model'), true);
+  assert.equal(checkAfterAnotherCrash('local:model'), false);
+});
+
+test('startup recognizes a previously interrupted cloud model after a different cached model starts', () => {
+  const session = storage({ 'vivian-model-loading': 'cloud:model' });
+  const checkStartup = createModelStartupGuard(session, { pauseOnFirstCrash: true });
+  assert.equal(checkStartup('local:model'), false);
+  session.setItem('vivian-model-loading', 'local:model');
+  assert.equal(checkStartup('cloud:model'), true);
+  assert.equal(checkStartup('cloud:model'), false);
+});
+
+test('a genuinely interrupted cached 3D model does not block the cloud-selected model', async () => {
+  const hook = readFileSync(new URL('../lib/use-avatar-3d.tsx', import.meta.url), 'utf8');
+  const from = hook.indexOf('  // Load 3D IndexedDB catalog');
+  const to = hook.indexOf('  // Keep 3D packages in sync', from);
+  const catalog = ts.transpileModule(hook.slice(from, to), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const cached = pack('cached'), preferred = pack('preferred');
+  const pausedId = 'cached:model', selectedId = 'preferred:model';
+  const sessionStorage = storage({ 'vivian-model-loading': pausedId, 'vivian-model-retry': pausedId });
+  const state = { active: null, pausedModel: null, packages: [] };
+  let completeCloud;
+  const noop = () => {};
+  const bindings = {
+    useEffect: (run) => run(), accountId: 'fixture-account', enabled: true,
+    startupGuardRef: { current: null }, startupModelResolvedRef: { current: false },
+    cloudLibraryRef: { current: null }, cloudRequestRef: { current: new Promise((resolve) => { completeCloud = resolve; }) },
+    createModelStartupGuard, readModelSelection, resolveStartupModel, sessionStorage, localStorage: storage(),
+    preloadThreeModules: async () => {}, refreshSnapshots: noop,
+    loadModelCatalog: async () => [cached], is3DModelVisible: () => true, is3DCloudModel: () => true,
+    cloud3DModelPlaceholder: (model) => model.id === preferred.id ? preferred : null,
+    setModelSelectionResolved: noop, setModelsReady: noop, setStartupModelPending: noop,
+    setModelNotice: (message) => { assert.fail(message); },
+    setModelPackages: (value) => { state.packages = typeof value === 'function' ? value(state.packages) : value; },
+    setActiveModelId: (id) => { state.active = id; },
+    setStartupPausedModelId: (id) => { state.pausedModel = id; },
+  };
+  new Function(...Object.keys(bindings), catalog)(...Object.values(bindings));
+  const predicate = hook.split('\n').find((line) => line.includes('const startupPaused ='));
+  assert.ok(predicate);
+  const pauseFor = new Function('startupPausedModelId', 'activeModelId', predicate + 'return startupPaused;');
+  await tick();
+  assert.equal(state.active, pausedId);
+  assert.equal(pauseFor(state.pausedModel, state.active), true);
+  completeCloud({ models: [{ id: preferred.id }], preference: { modelId: selectedId } });
+  await tick();
+  assert.equal(state.active, selectedId);
+  assert.equal(state.pausedModel, pausedId);
+  assert.equal(pauseFor(state.pausedModel, state.active), false);
+});
+
 test('normal page exit or successful rendering clears interruption and retry state', () => {
   for (const retry of [false, true]) {
     const s = storage({ 'vivian-model-loading': 'local:model', ...(retry ? { 'vivian-model-retry': 'local:model' } : {}) });
@@ -118,6 +188,35 @@ test('old model cleanup cannot clear the current model guard', () => {
   clearModelLoadState(s, 'old:model', true);
   assert.equal(s.getItem('vivian-model-loading'), 'new:model');
   assert.equal(s.getItem('vivian-model-retry'), 'new:model');
+});
+
+test('an intentional 3D outfit change clears only the outgoing attempt’s live marker', () => {
+  const hook = readFileSync(new URL('../lib/use-avatar-3d.tsx', import.meta.url), 'utf8');
+  const from = hook.indexOf('    const loadId = ++modelLoadIdRef.current;');
+  const to = hook.indexOf('    void (async () => {', from);
+  const setup = ts.transpileModule(hook.slice(from, to), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const start = hook.indexOf('  const chooseModel ='), end = hook.indexOf('  const removeActiveModel =', start);
+  const cancel = hook.slice(start, end).split('\n').filter((line) => line.includes('modelLoadIdRef.current++') || line.includes('modelRenderAbortRef.current?.abort()')).join('\n');
+  assert.equal(cancel.trim().split('\n').length, 2);
+
+  const makeAttempt = (replacement) => {
+    const id = 'outgoing:model', modelLoadIdRef = { current: 0 }, renderAbort = new AbortController();
+    const sessionStorage = storage({ 'vivian-model-retry': id });
+    const context = { window: new EventTarget(), modelLoadIdRef, activeModel: { id }, renderAbort, clearModelLoadState, sessionStorage };
+    new Function(...Object.keys(context), setup)(...Object.values(context));
+    assert.equal(sessionStorage.getItem('vivian-model-loading'), id);
+    if (replacement) {
+      modelLoadIdRef.current++;
+      sessionStorage.setItem('vivian-model-loading', replacement);
+    }
+    new Function('modelLoadIdRef', 'modelRenderAbortRef', cancel)(modelLoadIdRef, { current: renderAbort });
+    assert.equal(renderAbort.signal.aborted, true);
+    assert.equal(sessionStorage.getItem('vivian-model-loading'), replacement);
+    assert.equal(sessionStorage.getItem('vivian-model-retry'), id);
+  };
+  makeAttempt(null);
+  makeAttempt('replacement:model');
+  makeAttempt('outgoing:model'); // a newer replay of the same model is a different attempt
 });
 
 test('the actual render effect clears crash breadcrumbs on pagehide during loading', () => {

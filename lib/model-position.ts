@@ -35,19 +35,39 @@ export function clampModelTransform(
   transform: ModelTransform,
   stageWidth: number,
   stageHeight: number,
+  previewAnchor?: "bottom" | "center",
 ): ModelTransform {
   const width = Number.isFinite(stageWidth) && stageWidth > 0 ? stageWidth : 0;
   const height = Number.isFinite(stageHeight) && stageHeight > 0 ? stageHeight : 0;
-  const limitX = width > 0 ? width * 0.75 : 0;
-  const limitY = height > 0 ? height * 0.75 : 0;
+  // The Studio canvas is smaller than the conversation stage. Keep its
+  // inherited avatar within reach without changing the stored placement.
+  const limitX = width * (previewAnchor ? 0.4 : 0.75);
+  const limitY = height * (previewAnchor ? 0.48 : 0.75);
+  const lowerEdge = previewAnchor === "bottom" ? height * 0.06 : limitY;
   return {
     x: limitX > 0 ? Math.max(-limitX, Math.min(limitX, finiteNumber(transform.x, 0))) : 0,
-    y: limitY > 0 ? Math.max(-limitY, Math.min(limitY, finiteNumber(transform.y, 0))) : 0,
+    y: limitY > 0 ? Math.max(-limitY, Math.min(lowerEdge, finiteNumber(transform.y, 0))) : 0,
     scale: Math.max(
       MODEL_TRANSFORM_SCALE_MIN,
       Math.min(MODEL_TRANSFORM_SCALE_MAX, finiteNumber(transform.scale, 1)),
     ),
   };
+}
+
+/** Accessible zoom buttons use the same transform bounds as wheel and pinch. */
+export function stepModelZoom(
+  transform: ModelTransform,
+  direction: -1 | 1,
+  stageWidth: number,
+  stageHeight: number,
+  previewAnchor?: "bottom" | "center",
+): ModelTransform {
+  return clampModelTransform(
+    { ...transform, scale: transform.scale * (1.18 ** direction) },
+    stageWidth,
+    stageHeight,
+    previewAnchor,
+  );
 }
 
 export function resolveModelPlacement(

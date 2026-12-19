@@ -44,12 +44,13 @@ import {
   clearModelTransform,
   loadModelTransform,
   saveModelTransform,
+  stepModelZoom,
   type ModelTransform,
 } from "@/lib/model-position";
 import { loadModelPreviews, removeModelPreview, saveModelPreview } from "@/lib/model-preview-cache";
 import { preloadThreeModules } from "@/lib/model-runtime-3d";
 import { SNAPSHOT_PREVIEW_PATH } from "@/lib/model-snapshot";
-import { clearModelLoadState, shouldPauseModelStartup } from "@/lib/model-startup";
+import { clearModelLoadState, createModelStartupGuard } from "@/lib/model-startup";
 import { cancelTiming, finishTiming, startTiming, type LocalTiming } from "@/lib/performance";
 import { desiredUploadPercent, easeDisplayed, stepSimulation } from "@/lib/upload-progress";
 import { CLOUD_TIER_REQUIRED_MESSAGE, type AccountSummary } from "@/app/components/tier-panel";
@@ -60,7 +61,8 @@ export interface UseAvatar3DOptions {
   paused?: boolean;
   accountId: string;
   preferencesReady: boolean;
-  canvasRef: RefObject<HTMLCanvasElement | null>;
+  canvas: HTMLCanvasElement | null;
+  preview?: boolean;
   cloudLibrary: CloudLibrary | null;
   setCloudLibrary: Dispatch<SetStateAction<CloudLibrary | null>>;
   cloudRequestRef: RefObject<Promise<CloudLibrary | null> | null>;
@@ -81,7 +83,8 @@ export function useAvatar3D({
   paused = false,
   accountId,
   preferencesReady,
-  canvasRef,
+  canvas: mountedCanvas,
+  preview = false,
   cloudLibrary,
   setCloudLibrary,
   cloudRequestRef,
@@ -106,6 +109,7 @@ export function useAvatar3D({
   const [modelReload, setModelReload] = useState(0);
   const [graphicsLost, setGraphicsLost] = useState(false);
   const [modelPaused, setModelPaused] = useState(false);
+  const [startupPausedModelId, setStartupPausedModelId] = useState<string | null>(null);
   const [modelPreviews, setModelPreviews] = useState<Record<string, string>>({});
   const [activeExpressions, setActiveExpressions] = useState<string[]>([]);
   const [activeExpressionsModelId, setActiveExpressionsModelId] = useState<string | null>(null);
@@ -116,7 +120,9 @@ export function useAvatar3D({
     motions: ModelMotion[];
   } | null>(null);
 
+  const canvasDomRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<Avatar3DStage | null>(null);
+  const presentedModelIdRef = useRef<string | null>(null);
   const modelResourcesDisposeRef = useRef<(() => void) | null>(null);
   const modelTransformRef = useRef<ModelTransform>({ x: 0, y: 0, scale: 1 });
   const modelLoadIdRef = useRef(0);
@@ -151,6 +157,12 @@ export function useAvatar3D({
     activeModelIdRef.current = activeModelId;
     importProgressRef.current = modelImportProgress;
   });
+
+  // Node state schedules rebinding when Studio changes the canvas; native
+  // renderer and pointer effects use a mutable DOM ref for the actual node.
+  useEffect(() => {
+    canvasDomRef.current = mountedCanvas;
+  }, [mountedCanvas]);
 
   // Load persisted lighting mode on mount
   useEffect(() => {
@@ -203,7 +215,12 @@ export function useAvatar3D({
     [runtimeModelMeta, activeModel],
   );
 
-  const isBusy = enabled && (startupModelPending || modelSwitchPending || modelStatus === "loading");
+  // Import pauses the loader globally; crash recovery only pauses the model
+  // that was interrupted. The cloud catalog may choose another healthy model.
+  const startupPaused = activeModelId !== null && startupPausedModelId === activeModelId;
+  const visibleModelStatus = startupPaused ? "error" : modelStatus;
+  const visibleModelNotice = startupPaused ? "โมเดล 3D โหลดสะดุดไปสองรอบอะ กด 'โหลดโมเดลอีกรอบ' เพื่อใช้โหมดอัตโนมัติดูนะ" : modelNotice;
+  const isBusy = enabled && (startupModelPending || modelSwitchPending || visibleModelStatus === "loading");
   const isBusyRef = useRef(isBusy);
   useEffect(() => {
     isBusyRef.current = isBusy;
@@ -372,19 +389,14 @@ export function useAvatar3D({
     return hydrated;
   }, []);
 
-  const intentionalSwitchRef = useRef(false);
+  const startupGuardRef = useRef<ReturnType<typeof createModelStartupGuard> | null>(null);
   // Load 3D IndexedDB catalog + merge 3D cloud models ONLY when 3D mode is enabled
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const skipGuard = intentionalSwitchRef.current;
-    if (skipGuard) {
-      intentionalSwitchRef.current = false;
-      try {
-        sessionStorage.removeItem("vivian-model-loading");
-        sessionStorage.removeItem("vivian-model-retry");
-      } catch { /* Optional crash recovery. */ }
-    }
+    try {
+      startupGuardRef.current ??= createModelStartupGuard(sessionStorage);
+    } catch { /* Optional crash recovery. */ }
     void preloadThreeModules().catch(() => {});
     void (async () => {
       const local = await loadModelCatalog().catch(() => [] as ModelPackage[]);
@@ -394,17 +406,13 @@ export function useAvatar3D({
       const selection = readModelSelection(localStorage);
       let selected = resolveStartupModel(packages, saved, selection);
       const restoreStartup = (targetId: string | null): boolean => {
-        let paused = false;
-        if (skipGuard) return false;
         try {
-          if (shouldPauseModelStartup(sessionStorage, targetId)) {
-            paused = true;
-            setModelPaused(true);
-            setModelStatus("error");
-            setModelNotice("โมเดล 3D โหลดสะดุดไปสองรอบอะ กด 'โหลดโมเดลอีกรอบ' เพื่อใช้โหมดอัตโนมัติดูนะ");
-          }
-        } catch { /* Storage restrictions do not block chat. */ }
-        return paused;
+          if (!targetId || !startupGuardRef.current?.(targetId)) return false;
+          setStartupPausedModelId(targetId);
+          return true;
+        } catch {
+          return false;
+        }
       };
       const startupPaused = restoreStartup(selected);
       if (startupPaused) { startupModelResolvedRef.current = true; setStartupModelPending(false); }
@@ -519,14 +527,12 @@ export function useAvatar3D({
     modelResourcesDisposeRef.current = null;
     stageRef.current?.dispose();
     stageRef.current = null;
+    presentedModelIdRef.current = null;
     startupModelResolvedRef.current = false;
-    intentionalSwitchRef.current = true;
-    // An intentional mode switch is not a GPU crash: reset the crash-loop guard.
-    try {
-      sessionStorage.removeItem("vivian-model-loading");
-      sessionStorage.removeItem("vivian-model-retry");
-    } catch { /* Optional crash recovery. */ }
+    // The renderer cleanup clears only its own live marker. Initial disabled
+    // state (before mode hydration) must not erase a genuine previous crash.
     queueMicrotask(() => {
+      setModelPaused(false);
       setStartupModelPending(false);
       setModelSwitchPending(false);
       setModelStatus("empty");
@@ -536,17 +542,14 @@ export function useAvatar3D({
 
   useEffect(() => () => {
     modelSelectionAbortRef.current?.abort();
-    modelRenderAbortRef.current?.abort();
     cancelTiming(modelSelectionTimingRef.current);
-    modelResourcesDisposeRef.current?.();
-    modelResourcesDisposeRef.current = null;
-    stageRef.current?.dispose();
-    stageRef.current = null;
   }, []);
 
   // Main 3D stage render & model load effect (active ONLY when enabled === true)
   useEffect(() => {
-    if (!enabled || !preferencesReady || !modelsReady || graphicsLost || modelPaused) return;
+    const canvas = canvasDomRef.current;
+    if (!enabled || !canvas || !preferencesReady || !modelsReady || graphicsLost || modelPaused || startupPaused) return;
+    presentedModelIdRef.current = null;
     if (!activeModel || !activePackage) {
       stageRef.current?.unloadAvatar();
       modelResourcesDisposeRef.current?.();
@@ -576,6 +579,7 @@ export function useAvatar3D({
     let handleOrientationChange = () => {};
     let resizeFrame: number | undefined;
     let resizeTimeout: number | undefined;
+    let stageResizeObserver: ResizeObserver | undefined;
     let disposed = false;
     let promoted = false;
     let renderTiming: LocalTiming | undefined;
@@ -590,6 +594,7 @@ export function useAvatar3D({
       try { clearModelLoadState(sessionStorage, activeModel.id, true); } catch { /* Optional crash recovery. */ }
     };
     window.addEventListener("pagehide", clearRecovery);
+    renderAbort.signal.addEventListener("abort", clearBreadcrumb, { once: true });
     try { sessionStorage.setItem("vivian-model-loading", activeModel.id); } catch { /* Optional crash recovery. */ }
 
     void (async () => {
@@ -600,11 +605,11 @@ export function useAvatar3D({
           hydrationPromise,
         ]);
         renderAbort.signal.throwIfAborted();
-        if (!canvasRef.current || disposed) return;
+        if (disposed) return;
 
         let stage = stageRef.current;
         if (!stage) {
-          stage = new Avatar3DStage(canvasRef.current, modules, {
+          stage = new Avatar3DStage(canvas, modules, {
             lightingMode: lightingModeRef.current,
             quality: textureQualityRef.current,
           });
@@ -613,7 +618,7 @@ export function useAvatar3D({
           }
           stageRef.current = stage;
         }
-        canvasRef.current.dataset.gpuTextureLimit = String(stage.getMaxTextureSize());
+        canvas.dataset.gpuTextureLimit = String(stage.getMaxTextureSize());
 
         if (!renderPackage) {
           throw new Error("หาไฟล์โมเดล 3D ในเครื่องไม่เจอแฮะ ลองโหลดจาก Cloud หรือเอาไฟล์ .vrm / .fbx เข้ามาใหม่อีกรอบนะ");
@@ -635,10 +640,10 @@ export function useAvatar3D({
         if (disposed || loadId !== modelLoadIdRef.current) { releaseResources(); return; }
 
         resizeModel = () => {
-          const rect = canvasRef.current?.parentElement?.getBoundingClientRect();
+          const rect = canvas.parentElement?.getBoundingClientRect();
           if (!rect || !rect.width || !rect.height) return;
-          stage.resize(rect.width, rect.height);
-          modelTransformRef.current = clampModelTransform(modelTransformRef.current, rect.width, rect.height);
+          stage.resize(rect.width, rect.height, preview);
+          modelTransformRef.current = clampModelTransform(modelTransformRef.current, rect.width, rect.height, preview ? "center" : undefined);
           stage.setTransform(modelTransformRef.current);
         };
         resizeModel();
@@ -651,14 +656,12 @@ export function useAvatar3D({
 
         const discoveredExpressions = runtimeInfo.expressions.length ? runtimeInfo.expressions : renderModel.expressions;
         const discoveredMotions = runtimeInfo.motions.length ? runtimeInfo.motions : renderModel.motions;
-        if (canvasRef.current) {
-          if (typeof runtimeInfo.vertexCount === "number") canvasRef.current.dataset.avatarVertices = String(runtimeInfo.vertexCount);
-          if (typeof runtimeInfo.drawCalls === "number") canvasRef.current.dataset.avatarDrawCalls = String(runtimeInfo.drawCalls);
-          if (runtimeInfo.physics) {
-            canvasRef.current.dataset.avatarPhysicsMode = runtimeInfo.physics.mode;
-            canvasRef.current.dataset.avatarPhysicsJoints = String(runtimeInfo.physics.jointCount);
-            canvasRef.current.dataset.avatarPhysicsColliders = String(runtimeInfo.physics.colliderCount);
-          }
+        if (typeof runtimeInfo.vertexCount === "number") canvas.dataset.avatarVertices = String(runtimeInfo.vertexCount);
+        if (typeof runtimeInfo.drawCalls === "number") canvas.dataset.avatarDrawCalls = String(runtimeInfo.drawCalls);
+        if (runtimeInfo.physics) {
+          canvas.dataset.avatarPhysicsMode = runtimeInfo.physics.mode;
+          canvas.dataset.avatarPhysicsJoints = String(runtimeInfo.physics.jointCount);
+          canvas.dataset.avatarPhysicsColliders = String(runtimeInfo.physics.colliderCount);
         }
         setRuntimeModelMeta({ modelId: renderModel.id, expressions: discoveredExpressions, motions: discoveredMotions });
 
@@ -687,6 +690,7 @@ export function useAvatar3D({
         const previousDispose = modelResourcesDisposeRef.current;
         modelResourcesDisposeRef.current = releaseResources;
         promoted = true;
+        presentedModelIdRef.current = activeModel.id;
         previousDispose?.();
 
         queueResize = () => {
@@ -720,6 +724,10 @@ export function useAvatar3D({
         window.addEventListener("resize", queueResize);
         window.addEventListener("orientationchange", handleOrientationChange);
         window.visualViewport?.addEventListener("resize", queueResize);
+        if (typeof ResizeObserver !== "undefined" && canvas.parentElement) {
+          stageResizeObserver = new ResizeObserver(queueResize);
+          stageResizeObserver.observe(canvas.parentElement);
+        }
       } catch (error) {
         clearRecovery();
         cancelTiming(renderTiming);
@@ -750,6 +758,7 @@ export function useAvatar3D({
       window.removeEventListener("pagehide", clearRecovery);
       if (resizeFrame) cancelAnimationFrame(resizeFrame);
       if (resizeTimeout) window.clearTimeout(resizeTimeout);
+      stageResizeObserver?.disconnect();
       window.removeEventListener("resize", queueResize);
       window.removeEventListener("orientationchange", handleOrientationChange);
       window.visualViewport?.removeEventListener("resize", queueResize);
@@ -765,21 +774,23 @@ export function useAvatar3D({
     modelReload,
     graphicsLost,
     modelPaused,
+    startupPaused,
     available3DPackage,
     cacheModelPreviews,
     cacheSnapshotPreview,
-    canvasRef,
+    mountedCanvas,
+    preview,
     cloudRequestRef,
   ]);
 
   // WebGL context lost / restored for 3D canvas
   useEffect(() => {
-    if (!enabled) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const canvas = canvasDomRef.current;
+    if (!enabled || !canvas) return;
     const lost = (event: Event) => {
       event.preventDefault();
       stageRef.current?.pause();
+      presentedModelIdRef.current = null;
       setGraphicsLost(true);
       setModelStatus("error");
       setModelNotice("ระบบภาพ 3D ของเครื่องสะดุดไปแป๊บ เดี๋ยวพอหายแล้ววิเวียนโหลดโมเดลให้ใหม่นะ");
@@ -800,19 +811,22 @@ export function useAvatar3D({
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
     };
-  }, [enabled, canvasRef]);
+  }, [enabled, mountedCanvas]);
 
   // Move + pinch/wheel zoom + double-tap reset + pointer look-at ONLY (no user 3D orbit)
   useEffect(() => {
-    if (!enabled) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const canvas = canvasDomRef.current;
+    if (!enabled || !canvas) return;
+    const canTransform = () => Boolean(activeModelId && activeModelIdRef.current === activeModelId
+      && presentedModelIdRef.current === activeModelId && stageRef.current?.hasAvatar());
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { pointerId: number; x: number; y: number; offsetX: number; offsetY: number } | null = null;
     let dragMoved = 0;
     let pinchStart: { distance: number; midX: number; midY: number; scale: number; offsetX: number; offsetY: number } | null = null;
     let lastTapAt = 0;
     let dragging = false;
+    let gestureChanged = false;
+    let pinched = false;
     let wheelPersistTimer: number | undefined;
 
     const setCursor = () => {
@@ -824,16 +838,15 @@ export function useAvatar3D({
     };
     const apply = () => {
       const stage = stageRef.current;
-      if (!stage || !stage.hasAvatar()) return;
+      if (!stage || !canTransform()) return;
       const { width, height } = stageSize();
       if (!width || !height) return;
-      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, preview ? "center" : undefined);
       stage.setTransform(modelTransformRef.current);
     };
     const persist = () => {
-      const activeId = activeModelIdRef.current;
-      if (!activeId) return;
-      saveModelTransform(activeId, { ...modelTransformRef.current });
+      if (!activeModelId || !canTransform()) return;
+      saveModelTransform(activeModelId, { ...modelTransformRef.current });
     };
     const reset = () => {
       modelTransformRef.current = { x: 0, y: 0, scale: 1 };
@@ -850,10 +863,12 @@ export function useAvatar3D({
       stage.setPointerLookTarget(nx, ny);
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (!stageRef.current?.hasAvatar()) return;
+      if (event.button !== 0 || pointers.size >= 2 || !canTransform()) return;
       try { canvas.setPointerCapture(event.pointerId); } catch { /* Best-effort capture. */ }
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 1) {
+        gestureChanged = false;
+        pinched = false;
         dragStart = {
           pointerId: event.pointerId,
           x: event.clientX,
@@ -865,6 +880,8 @@ export function useAvatar3D({
         pinchStart = null;
         dragging = true;
       } else if (pointers.size === 2) {
+        pinched = true;
+        lastTapAt = 0;
         const [a, b] = [...pointers.values()];
         pinchStart = {
           distance: Math.hypot(a.x - b.x, a.y - b.y) || 1,
@@ -880,9 +897,10 @@ export function useAvatar3D({
       setCursor();
     };
     const onPointerMove = (event: PointerEvent) => {
-      if (!stageRef.current?.hasAvatar() || !pointers.has(event.pointerId)) return;
+      if (!canTransform() || !pointers.has(event.pointerId)) return;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pinchStart && pointers.size >= 2) {
+        gestureChanged = true;
         const [a, b] = [...pointers.values()].slice(0, 2);
         const distance = Math.hypot(a.x - b.x, a.y - b.y) || 1;
         const midX = (a.x + b.x) / 2;
@@ -891,27 +909,26 @@ export function useAvatar3D({
         modelTransformRef.current.x = pinchStart.offsetX + (midX - pinchStart.midX);
         modelTransformRef.current.y = pinchStart.offsetY + (midY - pinchStart.midY);
         const { width, height } = stageSize();
-        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, preview ? "center" : undefined);
         apply();
         return;
       }
       if (dragStart && dragStart.pointerId === event.pointerId) {
         dragMoved = Math.max(dragMoved, Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y));
+        gestureChanged ||= dragMoved >= 3;
         modelTransformRef.current.x = dragStart.offsetX + (event.clientX - dragStart.x);
         modelTransformRef.current.y = dragStart.offsetY + (event.clientY - dragStart.y);
         const { width, height } = stageSize();
-        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, preview ? "center" : undefined);
         apply();
       }
     };
     const onPointerUp = (event: PointerEvent) => {
-      const wasDrag = dragStart !== null || pinchStart !== null;
-      const hadPointers = pointers.has(event.pointerId);
-      pointers.delete(event.pointerId);
+      if (!pointers.delete(event.pointerId)) return;
       try { canvas.releasePointerCapture?.(event.pointerId); } catch { /* Already released. */ }
       if (pointers.size === 0) {
-        if (wasDrag) persist();
-        if (hadPointers && dragMoved < 8 && !pinchStart) {
+        if (gestureChanged) persist();
+        if (event.type === "pointerup" && canTransform() && dragMoved < 8 && !pinched) {
           const now = Date.now();
           if (now - lastTapAt < 350) {
             reset();
@@ -941,16 +958,17 @@ export function useAvatar3D({
       setCursor();
     };
     const onDoubleClick = (event: MouseEvent) => {
+      if (!canTransform()) return;
       event.preventDefault();
       reset();
     };
     const onWheel = (event: WheelEvent) => {
-      if (!stageRef.current?.hasAvatar()) return;
+      if (!canTransform()) return;
       event.preventDefault();
       const zoom = Math.exp(-event.deltaY * 0.0012 * (event.ctrlKey || event.metaKey ? 1.6 : 1));
       modelTransformRef.current.scale *= zoom;
       const { width, height } = stageSize();
-      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, preview ? "center" : undefined);
       apply();
       if (wheelPersistTimer !== undefined) window.clearTimeout(wheelPersistTimer);
       wheelPersistTimer = window.setTimeout(persist, 200);
@@ -961,6 +979,7 @@ export function useAvatar3D({
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("lostpointercapture", onPointerUp);
     canvas.addEventListener("dblclick", onDoubleClick);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("pointermove", onWindowPointerMove, { passive: true });
@@ -969,6 +988,7 @@ export function useAvatar3D({
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
+      canvas.removeEventListener("lostpointercapture", onPointerUp);
       canvas.removeEventListener("dblclick", onDoubleClick);
       canvas.removeEventListener("wheel", onWheel);
       window.removeEventListener("pointermove", onWindowPointerMove);
@@ -976,7 +996,22 @@ export function useAvatar3D({
       pointers.clear();
       if (wheelPersistTimer !== undefined) window.clearTimeout(wheelPersistTimer);
     };
-  }, [enabled, canvasRef]);
+  }, [activeModelId, enabled, mountedCanvas, preview]);
+
+  useEffect(() => {
+    if (!mountedCanvas) return;
+    let attached = true;
+    queueMicrotask(() => { if (attached) setGraphicsLost(false); });
+    return () => {
+      attached = false;
+      modelRenderAbortRef.current?.abort();
+      modelResourcesDisposeRef.current?.();
+      modelResourcesDisposeRef.current = null;
+      stageRef.current?.dispose();
+      stageRef.current = null;
+      presentedModelIdRef.current = null;
+    };
+  }, [mountedCanvas]);
 
   const syncModelToCloud = useCallback(async (pack: ModelPackage, originalZip?: File) => {
     const saved = await uploadCloud3DModel(pack, (message) => {
@@ -1093,8 +1128,9 @@ export function useAvatar3D({
     modelSelectionAbortRef.current = abort;
     cancelTiming(modelSelectionTimingRef.current);
     modelSelectionTimingRef.current = startTiming("model_select_to_first_frame");
-    modelLoadIdRef.current++;
+    // Let the outgoing attempt clear its own in-flight marker before its ID is invalidated.
     modelRenderAbortRef.current?.abort();
+    modelLoadIdRef.current++;
     setModelNotice("กำลังโหลดไฟล์โมเดล 3D…");
     try {
       const downloaded = await available3DPackage(pack, cloudLibraryRef.current ?? cloudRequestRef.current, abort.signal);
@@ -1110,6 +1146,7 @@ export function useAvatar3D({
       }
       setModelNotice(null);
       setModelPaused(false);
+      setStartupPausedModelId((blocked) => blocked === id ? null : blocked);
       setModelReload((value) => value + 1);
     } catch (error) {
       if (abort.signal.aborted) return;
@@ -1150,22 +1187,33 @@ export function useAvatar3D({
 
   const resetModelTransform = useCallback(() => {
     const activeId = activeModelIdRef.current;
-    if (!activeId) return;
+    const stage = stageRef.current;
+    if (!activeId || !stage?.hasAvatar() || presentedModelIdRef.current !== activeId) return;
     modelTransformRef.current = { x: 0, y: 0, scale: 1 };
     saveModelTransform(activeId, { ...modelTransformRef.current });
-    stageRef.current?.setTransform(modelTransformRef.current);
+    stage.setTransform(modelTransformRef.current);
   }, []);
+
+  const zoomModelTransform = useCallback((direction: -1 | 1) => {
+    const activeId = activeModelIdRef.current;
+    const stage = stageRef.current;
+    const rect = canvasDomRef.current?.parentElement?.getBoundingClientRect();
+    if (!activeId || !stage?.hasAvatar() || presentedModelIdRef.current !== activeId || !rect?.width || !rect.height) return;
+    modelTransformRef.current = stepModelZoom(modelTransformRef.current, direction, rect.width, rect.height, preview ? "center" : undefined);
+    stage.setTransform(modelTransformRef.current);
+    saveModelTransform(activeId, { ...modelTransformRef.current });
+  }, [preview]);
 
   const reloadActiveModel = useCallback(async () => {
     if (!activeModel) return;
     setModelNotice(null);
-    if (modelPaused) {
+    if (modelPaused || startupPaused) {
       setTextureQuality("auto");
       await chooseModel(activeModel.id);
     }
     setModelPaused(false);
     setModelReload((value) => value + 1);
-  }, [activeModel, chooseModel, modelPaused]);
+  }, [activeModel, chooseModel, modelPaused, startupPaused]);
 
   const saveExpressionSelection = useCallback((next: string[]) => {
     if (!activeModel || !activePackage) return;
@@ -1272,9 +1320,9 @@ export function useAvatar3D({
     let badge: CoverflowCarouselItem["badge"];
     if (isFocused && isBusy) {
       badge = <span className="model-load-badge is-loading" role="status"><span className="load-dot is-loading" aria-hidden="true" />กำลังโหลด…</span>;
-    } else if (isFocused && modelStatus === "ready") {
+    } else if (isFocused && visibleModelStatus === "ready") {
       badge = <span className="model-load-badge is-ready" role="status"><span className="load-dot is-ready" aria-hidden="true" />พร้อมแล้ว</span>;
-    } else if (isFocused && modelStatus === "error") {
+    } else if (isFocused && visibleModelStatus === "error") {
       badge = <span className="model-load-badge is-error" role="status"><span className="load-dot is-error" aria-hidden="true" />ยังโหลดไม่ติด</span>;
     }
     const formatLabel = (model.format ?? "vrm").toUpperCase();
@@ -1292,7 +1340,7 @@ export function useAvatar3D({
         </span>
       ),
     };
-  }), [cloudLibrary, isBusy, modelCarouselEntries, modelPreviews, modelStatus, pendingModelId, activeModelId]);
+  }), [cloudLibrary, isBusy, modelCarouselEntries, modelPreviews, visibleModelStatus, pendingModelId, activeModelId]);
 
   const activePreviewUrl = modelPreviews[activeModelId ?? ""] ?? Object.values(modelPreviews)[0];
 
@@ -1308,9 +1356,9 @@ export function useAvatar3D({
     activeMotionsList,
     activeMotion,
     activePreviewUrl,
-    modelStatus,
+    modelStatus: visibleModelStatus,
     isBusy,
-    modelNotice,
+    modelNotice: visibleModelNotice,
     setModelNotice,
     modelImporting,
     modelImportProgress,
@@ -1331,6 +1379,7 @@ export function useAvatar3D({
     saveActiveModelToCloud,
     removeActiveModel,
     resetModelTransform,
+    zoomModelTransform,
     reloadActiveModel,
     toggleSavedExpression,
     saveExpressionSelection,

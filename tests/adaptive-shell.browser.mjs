@@ -40,7 +40,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
             return route.fulfill({ json: { preferences: scenePrefs } });
           }
           const payloads = {
-            "/api/account": { user: { id: "layout-test", email: "layout@example.test" }, userProfile: profile, capabilities: { canUseCloudScenes: false } },
+            "/api/account": { user: { id: "layout-test", email: "layout@example.test" }, tier: "free", storage: { usedBytes: 0, limitBytes: null }, selectedRequest: null, userProfile: profile, capabilities: { canUseCloudModels: false, canUseCloudScenes: false, canViewSharedModels: false } },
             "/api/user-profile": { userId: "layout-test", profile },
             "/api/conversations": { conversations: [], messages: [], hasMore: false, ok: true },
             "/api/voice/preferences": { speechLanguage: "th" },
@@ -166,7 +166,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
           await link("More").tap({ timeout: 6_000 });
           await page.waitForURL("**/more");
           await page.goto(new URL("/companion?panel=character", base).toString());
-          assert.equal(new URL(page.url()).pathname, "/companion");
+          assert.equal(new URL(page.url()).pathname, "/setting");
           assert.equal(new URL(page.url()).searchParams.get("panel"), "character");
         }
         assert.deepEqual(errors, [], name);

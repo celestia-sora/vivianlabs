@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { clampModelTransform } from '../lib/model-position.ts';
 
 const source = readFileSync(new URL('../app/companion.tsx', import.meta.url), 'utf8');
 const from = source.lastIndexOf('  useEffect(() => {', source.indexOf('    const textureAbort ='));
@@ -25,16 +26,23 @@ function fixture() {
       } };
   const bindings = {
     preferencesReady: true, modelsReady: true, graphicsLost: false, modelPaused: false,
+    avatarMode: 'live2d', avatarModeReady: true, characterStudio: false, cloudLibrary: null,
     activeModelId: 'a', textureQuality: 'auto', modelReload: 0,
     modelPresentationRef, modelRef, modelLoadIdRef, modelRestStateRef: { current: null },
     modelRenderAbortRef: { current: null }, modelSelectionTimingRef: { current: undefined }, startupTimingRef: { current: undefined },
-    canvasRef: { current: { dataset: {}, parentElement: { getBoundingClientRect: () => ({ width: 800, height: 600 }) } } },
+    live2dCanvas: { dataset: {}, parentElement: { getBoundingClientRect: () => ({ width: 800, height: 600 }) } },
+    modelTransformRef: { current: null }, modelBaseScaleRef: { current: 1 },
+    clampModelTransform, loadModelTransform: () => ({ x: 0, y: 0, scale: 1 }), stopBackgroundPreload() {},
+    callOpenRef: { current: false }, localStorage: { getItem: () => null },
+    modelExpressionPreferenceKey: (pack, path) => pack + ':' + path,
+    pendingExpressionPreferencesRef: { current: new Map() }, aiExpressionStacksRef: { current: new Map() },
+    activeExpressionsRef: { current: [] }, activeExpressionModelRef: { current: null }, setActiveExpressions() {}, setActiveExpressionsModelId() {},
     pixiAppRef: { current: app }, cloudLibraryRef: { current: null }, modelCloudRequestRef: { current: null },
     startupModelResolvedRef: { current: false }, setStartupModelPending() {}, setModelSwitchPending() {},
     navigator: { userAgent: 'test', platform: 'Linux', maxTouchPoints: 0 },
     window: Object.assign(new EventTarget(), { devicePixelRatio: 1, setTimeout: () => 1, clearTimeout() {} }),
     sessionStorage: { setItem() {} }, clearModelLoadState() {},
-    AbortController, DOMException, Error, console: { error() {} },
+    AbortController, DOMException, Error, Event, console: { error() {} },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     useEffect(fn) { cleanup = fn(); },
     setActiveExpression() {}, setActiveMotion() {}, setModelStatus(v) { bindings.status = v; }, setTextureSummary() {}, setModelPreview() {}, setModelPackages() {}, setModelNotice(v) { notices.push(v); },

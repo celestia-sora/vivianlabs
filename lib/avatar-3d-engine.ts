@@ -371,6 +371,7 @@ export class Avatar3DStage {
   private transform: ModelTransform = { ...DEFAULT_MODEL_TRANSFORM };
   private stageWidth = 1;
   private stageHeight = 1;
+  private previewFraming = false;
   private baseCameraY = 1.25;
   private baseCameraZ = 2.6;
   private baseLookY = 1.15;
@@ -754,11 +755,12 @@ export class Avatar3DStage {
     this.renderer.setPixelRatio(Math.min(Math.max(dpr, 1), cap));
   }
 
-  resize(width: number, height: number): void {
+  resize(width: number, height: number, previewFraming = false): void {
     const safeW = Math.max(1, Math.round(width));
     const safeH = Math.max(1, Math.round(height));
     this.stageWidth = safeW;
     this.stageHeight = safeH;
+    this.previewFraming = previewFraming;
     this.syncRendererResolution();
     this.renderer.setSize(safeW, safeH, false);
     this.camera.aspect = safeW / safeH;
@@ -773,11 +775,12 @@ export class Avatar3DStage {
     const isLandscape = aspect > 1.05;
     // Frame from knees/waist up on mobile portrait and graceful full/3-quarter view on desktop
     // while keeping space at the bottom for Vivian's glass composer bar.
-    const visibleHeight = isLandscape ? height * 1.16 : height * 1.08;
+    // Studio fits the whole model by changing the camera, not the saved zoom.
+    const visibleHeight = height * (isLandscape ? 1.16 : 1.08) / (this.previewFraming ? 0.82 : 1);
     const fovRad = (CAMERA_FOV_DEG * Math.PI) / 180;
     const distance = (visibleHeight / 2) / Math.tan(fovRad / 2);
     this.baseCameraZ = clamp(distance, 1.85, 4.4);
-    this.baseLookY = height * (isLandscape ? 0.56 : 0.60);
+    this.baseLookY = height * (this.previewFraming ? 0.50 : isLandscape ? 0.56 : 0.60);
     this.baseCameraY = this.baseLookY + 0.04;
     this.camera.position.set(0, this.baseCameraY, this.baseCameraZ);
     this.camera.lookAt(0, this.baseLookY, 0);

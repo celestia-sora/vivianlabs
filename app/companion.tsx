@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { LightingMode } from "@/lib/avatar-3d-engine";
 import { useAvatar3D } from "@/lib/use-avatar-3d";
 import { captureModelRestState, restoreModelRestState, type ModelRestState, type CubismRestModel } from "@/lib/model-rest-state";
 import { attachModelWind, type WindInternalModel } from "@/lib/model-wind";
-import { clampModelTransform, clearModelTransform, loadModelTransform, saveModelTransform, type ModelTransform } from "@/lib/model-position";
+import { clampModelTransform, clearModelTransform, loadModelTransform, saveModelTransform, stepModelZoom, type ModelTransform } from "@/lib/model-position";
 import { preloadLive2DModules, waitForCubismCore } from "@/lib/model-runtime";
 import { loadModelPreviews, removeModelPreview, saveModelPreview } from "@/lib/model-preview-cache";
 import { faceCrop, SNAPSHOT_PREVIEW_PATH, snapshotToBlob } from "@/lib/model-snapshot";
@@ -93,7 +93,8 @@ import roomMotion from "./shell/conversation-motion.module.css";
 import { BottomTabs, Sidebar, SidebarButton, useChatDestination } from "./shell/shell";
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
-import CoverflowCarousel, { type CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
+import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
+import { CharacterModelChoices, CharacterStudioInspector, CharacterStudioPreview, type CharacterStudioTab } from "@/app/components/character-studio";
 import { InlineLoading, LoadingPage } from "@/app/components/loading-indicators";
 
 async function availableModelPackage(pack: ModelPackage, cloud: CloudLibrary | Promise<CloudLibrary | null> | null, signal?: AbortSignal): Promise<ModelPackage | undefined> {
@@ -291,14 +292,14 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     } catch { /* Optional preference persistence. */ }
   }, []);
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvas3dRef = useRef<HTMLCanvasElement>(null);
+  const [live2dCanvas, setLive2DCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [avatar3dCanvas, setAvatar3DCanvas] = useState<HTMLCanvasElement | null>(null);
   const modelFolder3dRef = useRef<HTMLInputElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pixiAppRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const modelRef = useRef<any>(null);
-  const modelPresentationRef = useRef<{ model: NonNullable<typeof modelRef.current>; dispose: () => void } | null>(null);
+  const modelPresentationRef = useRef<{ modelId: string; model: NonNullable<typeof modelRef.current>; dispose: () => void } | null>(null);
   const modelRenderAbortRef = useRef<AbortController | null>(null);
   const [backgroundReady, setBackgroundReady] = useState(false);
   const modelSelectionAbortRef = useRef<AbortController | null>(null);
@@ -389,9 +390,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const activeConversationRef = useRef("daily-talk");
   const [conversationSearch, setConversationSearch] = useState("");
   const [previewConversationId, setPreviewConversationId] = useState<string | null>(null);
-  const [characterTab, setCharacterTab] = useState<"outfit" | "expression" | "pose">("outfit");
+  const [characterTab, setCharacterTab] = useState<CharacterStudioTab>("outfit");
   const routePanelOpen = !isSettings && sidebarOpen && panel !== null && panel !== "character" && panel === requestedPanel;
-  const livePreview = !isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose");
+  const characterStudio = sidebarOpen && panel === "character";
   const [languageOpen, setLanguageOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const selectedModel: ModelKey = "Miss";
@@ -529,10 +530,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [preferencesReady, setPreferencesReady] = useState(false);
   const avatar3d = useAvatar3D({
     enabled: avatarModeReady && avatarMode === "3d",
-    paused: callOpen || isSettings,
+    paused: callOpen || (isSettings && !characterStudio),
     accountId,
     preferencesReady,
-    canvasRef: canvas3dRef,
+    canvas: avatar3dCanvas,
+    preview: characterStudio,
     cloudLibrary,
     setCloudLibrary,
     cloudRequestRef: modelCloudRequestRef,
@@ -821,11 +823,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
   function applyModelTransform() {
     const model = modelRef.current;
-    const canvas = canvasRef.current;
+    const canvas = live2dCanvas;
     if (!model || !canvas) return;
     const stage = canvas.parentElement?.getBoundingClientRect();
     if (!stage || !stage.width || !stage.height) return;
-    modelTransformRef.current = clampModelTransform(modelTransformRef.current, stage.width, stage.height);
+    modelTransformRef.current = clampModelTransform(modelTransformRef.current, stage.width, stage.height, characterStudio ? "bottom" : undefined);
     const base = modelBaseScaleRef.current || 1;
     model.scale.set(base * modelTransformRef.current.scale);
     model.x = stage.width / 2 + modelTransformRef.current.x;
@@ -834,12 +836,23 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
   function persistModelTransform() {
     const activeId = activeModelIdRef.current;
-    if (!activeId) return;
+    if (!activeId || modelPresentationRef.current?.modelId !== activeId) return;
     saveModelTransform(activeId, { ...modelTransformRef.current });
   }
 
   function resetModelTransform() {
+    const modelId = activeModelIdRef.current;
+    if (!modelId || modelPresentationRef.current?.modelId !== modelId || !live2dCanvas) return;
     modelTransformRef.current = { x: 0, y: 0, scale: 1 };
+    applyModelTransform();
+    persistModelTransform();
+  }
+
+  function zoomLive2DModel(direction: -1 | 1) {
+    const modelId = activeModelIdRef.current;
+    const stage = live2dCanvas?.parentElement?.getBoundingClientRect();
+    if (!modelId || modelPresentationRef.current?.modelId !== modelId || !stage?.width || !stage.height) return;
+    modelTransformRef.current = stepModelZoom(modelTransformRef.current, direction, stage.width, stage.height, characterStudio ? "bottom" : undefined);
     applyModelTransform();
     persistModelTransform();
   }
@@ -1156,7 +1169,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }, [avatarMode]);
 
   useEffect(() => {
-    if (!avatarModeReady || avatarMode !== "live2d" || !preferencesReady || !modelsReady || graphicsLost || modelPaused) return;
+    if (!live2dCanvas || !avatarModeReady || avatarMode !== "live2d" || !preferencesReady || !modelsReady || graphicsLost || modelPaused) return;
     stopBackgroundPreload();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setActiveExpression(null);
@@ -1182,6 +1195,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     let handleOrientationChange = () => {};
     let resizeFrame: number | undefined;
     let resizeTimeout: number | undefined;
+    let stageResizeObserver: ResizeObserver | undefined;
     let disposed = false;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let ownedModel: any;
@@ -1207,7 +1221,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           hydrationPromise,
         ]);
         textureAbort.signal.throwIfAborted();
-        if (!canvasRef.current || disposed) return;
+        if (disposed) return;
         const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
         // cap dpr on ios safari to avoid jetsam oom
         const appleResolution = Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.25);
@@ -1218,7 +1232,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         app = pixiAppRef.current;
         if (!app) {
           app = new PIXI.Application({
-            view: canvasRef.current,
+            view: live2dCanvas,
             backgroundAlpha: 0,
             antialias: !isAppleMobile,
             autoDensity: true,
@@ -1232,7 +1246,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           app.stop();
         }
         const maxTextureSize = app.renderer.gl.getParameter(app.renderer.gl.MAX_TEXTURE_SIZE) as number;
-        canvasRef.current.dataset.gpuTextureLimit = String(maxTextureSize);
+        live2dCanvas.dataset.gpuTextureLimit = String(maxTextureSize);
         const mobileDevice = isAppleMobile || /Android|Mobile/i.test(navigator.userAgent);
         if (!renderPackage) throw new Error("หาไฟล์โมเดลในเครื่องไม่เจอแฮะ ลองโหลดจาก Cloud หรือเอาไฟล์โมเดลเข้ามาใหม่อีกรอบนะ");
         cacheModelPreviews(renderPackage);
@@ -1325,10 +1339,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           return;
         }
         if (shouldApplyStack && !await model.expression(SAVED_EXPRESSION_STACK_NAME)) setModelNotice("ใส่สีหน้าที่เซฟไว้ให้โมเดลนี้ไม่ติดแฮะ");
-        if (canvasRef.current) {
-          const stopWind = attachModelWind(canvasRef.current, model.internalModel as unknown as WindInternalModel);
-          model.once("destroy", stopWind);
-        }
+        const stopWind = attachModelWind(live2dCanvas, model.internalModel as unknown as WindInternalModel);
+        model.once("destroy", stopWind);
         for (const texture of model.textures) {
           if (!texture.valid) throw new Error("รูปภาพของโมเดลโหลดไม่ครบอะ กดโหลดโมเดลใหม่อีกทีนะ");
           texture.baseTexture.mipmap = PIXI.MIPMAP_MODES.OFF;
@@ -1342,7 +1354,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         }
         const bounds = model.getLocalBounds();
         resizeModel = () => {
-          const stage = canvasRef.current?.parentElement?.getBoundingClientRect();
+          const stage = live2dCanvas.parentElement?.getBoundingClientRect();
           if (!stage) return;
           const width = Math.max(1, Math.round(stage.width));
           const height = Math.max(1, Math.round(stage.height));
@@ -1350,7 +1362,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           app.renderer.resize(width, height);
           const baseScale = Math.min((width * (width > height ? .43 : .88)) / bounds.width, ((height - Math.min(124, height * .15)) * .88) / bounds.height);
           modelBaseScaleRef.current = baseScale;
-          const transform = clampModelTransform(modelTransformRef.current, width, height);
+          const transform = clampModelTransform(modelTransformRef.current, width, height, characterStudio ? "bottom" : undefined);
           modelTransformRef.current = transform;
           model.scale.set(baseScale * transform.scale);
           // pivot from measured bounds since artist origins vary
@@ -1380,7 +1392,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         if (app.renderer.gl.isContextLost()) throw new Error("หน่วยความจำภาพของเครื่องเต็มอะ ลองเปลี่ยนความชัดเป็น 'ออโต้' แล้วโหลดโมเดลใหม่ดูนะ");
         modelRef.current = model;
         modelRestStateRef.current = restState;
-        modelPresentationRef.current = { model, dispose: () => {
+        modelPresentationRef.current = { modelId: activeModel.id, model, dispose: () => {
+          stageResizeObserver?.disconnect();
           if (resizeFrame) cancelAnimationFrame(resizeFrame);
           if (resizeTimeout) window.clearTimeout(resizeTimeout);
           window.removeEventListener("resize", queueResize);
@@ -1426,6 +1439,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         window.addEventListener("resize", queueResize);
         window.addEventListener("orientationchange", handleOrientationChange);
         window.visualViewport?.addEventListener("resize", queueResize);
+        if (typeof ResizeObserver !== "undefined" && live2dCanvas.parentElement) {
+          stageResizeObserver = new ResizeObserver(queueResize);
+          stageResizeObserver.observe(live2dCanvas.parentElement);
+        }
       } catch (error) {
         clearRecovery();
         cancelTiming(renderTiming);
@@ -1475,12 +1492,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         releaseResources?.();
       }
     };
-  }, [avatarModeReady, avatarMode, preferencesReady, modelsReady, activeModel, activePackage, cloudLibrary, textureQuality, modelReload, graphicsLost, modelPaused]);
+  }, [live2dCanvas, characterStudio, avatarModeReady, avatarMode, preferencesReady, modelsReady, activeModel, activePackage, cloudLibrary, textureQuality, modelReload, graphicsLost, modelPaused]);
 
   useEffect(() => {
-    if (avatarMode !== "live2d") return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (avatarMode !== "live2d" || !live2dCanvas) return;
+    const canvas = live2dCanvas;
     const lost = (event: Event) => {
       event.preventDefault();
       pixiAppRef.current?.stop();
@@ -1502,7 +1518,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
     };
-  }, [avatarMode]);
+  }, [avatarMode, live2dCanvas]);
 
   useEffect(() => {
     if (avatarMode !== "live2d") return;
@@ -1516,15 +1532,18 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }, [callOpen, avatarMode, graphicsLost]);
 
   useEffect(() => {
-    if (avatarMode !== "live2d") return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (avatarMode !== "live2d" || !live2dCanvas) return;
+    const canvas = live2dCanvas;
+    const canTransform = () => Boolean(!graphicsLost && activeModelId && activeModelIdRef.current === activeModelId
+      && modelPresentationRef.current?.modelId === activeModelId && modelRef.current);
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { pointerId: number; x: number; y: number; offsetX: number; offsetY: number } | null = null;
     let dragMoved = 0;
     let pinchStart: { distance: number; midX: number; midY: number; scale: number; offsetX: number; offsetY: number } | null = null;
     let lastTapAt = 0;
     let dragging = false;
+    let gestureChanged = false;
+    let pinched = false;
     let wheelPersistTimer: number | undefined;
 
     const setCursor = () => {
@@ -1538,19 +1557,18 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
     const apply = () => {
       const model = modelRef.current;
-      if (!model) return;
+      if (!model || !canTransform()) return;
       const { width, height } = stageSize();
       if (!width || !height) return;
-      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, characterStudio ? "bottom" : undefined);
       model.x = width / 2 + modelTransformRef.current.x;
       model.y = height * 0.99 + modelTransformRef.current.y;
       model.scale.set((modelBaseScaleRef.current || 1) * modelTransformRef.current.scale);
     };
 
     const persist = () => {
-      const activeId = activeModelIdRef.current;
-      if (!activeId) return;
-      saveModelTransform(activeId, { ...modelTransformRef.current });
+      if (!activeModelId || !canTransform()) return;
+      saveModelTransform(activeModelId, { ...modelTransformRef.current });
     };
 
     const reset = () => {
@@ -1560,7 +1578,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!modelRef.current) return;
+      if (event.button !== 0 || pointers.size >= 2 || !canTransform()) return;
       try {
         canvas.setPointerCapture(event.pointerId);
       } catch {
@@ -1568,11 +1586,15 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       }
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 1) {
+        gestureChanged = false;
+        pinched = false;
         dragStart = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, offsetX: modelTransformRef.current.x, offsetY: modelTransformRef.current.y };
         dragMoved = 0;
         pinchStart = null;
         dragging = true;
       } else if (pointers.size === 2) {
+        pinched = true;
+        lastTapAt = 0;
         const [a, b] = [...pointers.values()];
         pinchStart = {
           distance: Math.hypot(a.x - b.x, a.y - b.y) || 1,
@@ -1589,9 +1611,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!modelRef.current || !pointers.has(event.pointerId)) return;
+      if (!canTransform() || !pointers.has(event.pointerId)) return;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pinchStart && pointers.size >= 2) {
+        gestureChanged = true;
         const [a, b] = [...pointers.values()].slice(0, 2);
         const distance = Math.hypot(a.x - b.x, a.y - b.y) || 1;
         const midX = (a.x + b.x) / 2;
@@ -1600,32 +1623,31 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         modelTransformRef.current.x = pinchStart.offsetX + (midX - pinchStart.midX);
         modelTransformRef.current.y = pinchStart.offsetY + (midY - pinchStart.midY);
         const { width, height } = stageSize();
-        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, characterStudio ? "bottom" : undefined);
         apply();
         return;
       }
       if (dragStart && dragStart.pointerId === event.pointerId) {
         dragMoved = Math.max(dragMoved, Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y));
+        gestureChanged ||= dragMoved >= 3;
         modelTransformRef.current.x = dragStart.offsetX + (event.clientX - dragStart.x);
         modelTransformRef.current.y = dragStart.offsetY + (event.clientY - dragStart.y);
         const { width, height } = stageSize();
-        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+        modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, characterStudio ? "bottom" : undefined);
         apply();
       }
     };
 
     const onPointerUp = (event: PointerEvent) => {
-      const wasDrag = dragStart !== null || pinchStart !== null;
-      const hadPointers = pointers.has(event.pointerId);
-      pointers.delete(event.pointerId);
+      if (!pointers.delete(event.pointerId)) return;
       try {
         canvas.releasePointerCapture?.(event.pointerId);
       } catch {
         /* Already released when the gesture ended. */
       }
       if (pointers.size === 0) {
-        if (wasDrag) persist();
-        if (hadPointers && dragMoved < 8 && !pinchStart) {
+        if (gestureChanged) persist();
+        if (event.type === "pointerup" && canTransform() && dragMoved < 8 && !pinched) {
           const now = Date.now();
           if (now - lastTapAt < 350) reset();
           lastTapAt = now;
@@ -1643,17 +1665,18 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
 
     const onDoubleClick = (event: MouseEvent) => {
+      if (!canTransform()) return;
       event.preventDefault();
       reset();
     };
 
     const onWheel = (event: WheelEvent) => {
-      if (!modelRef.current) return;
+      if (!canTransform()) return;
       event.preventDefault();
       const zoom = Math.exp(-event.deltaY * 0.0012 * (event.ctrlKey || event.metaKey ? 1.6 : 1));
       modelTransformRef.current.scale *= zoom;
       const { width, height } = stageSize();
-      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height);
+      modelTransformRef.current = clampModelTransform(modelTransformRef.current, width, height, characterStudio ? "bottom" : undefined);
       apply();
       if (wheelPersistTimer !== undefined) window.clearTimeout(wheelPersistTimer);
       wheelPersistTimer = window.setTimeout(persist, 200);
@@ -1664,6 +1687,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("lostpointercapture", onPointerUp);
     canvas.addEventListener("dblclick", onDoubleClick);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     return () => {
@@ -1671,23 +1695,36 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
+      canvas.removeEventListener("lostpointercapture", onPointerUp);
       canvas.removeEventListener("dblclick", onDoubleClick);
       canvas.removeEventListener("wheel", onWheel);
       canvas.style.cursor = "";
       pointers.clear();
       if (wheelPersistTimer !== undefined) window.clearTimeout(wheelPersistTimer);
     };
-  }, [avatarMode]);
+  }, [activeModelId, avatarMode, characterStudio, graphicsLost, live2dCanvas]);
 
   useEffect(() => () => {
     modelSelectionAbortRef.current?.abort();
     cancelTiming(modelSelectionTimingRef.current); cancelTiming(startupTimingRef.current);
-    modelPresentationRef.current?.dispose(); modelPresentationRef.current = null;
-    modelRef.current = null; modelRestStateRef.current = null;
-    // react owns the canvas; removing it breaks remounting
-    pixiAppRef.current?.destroy(false, { children: true });
-    pixiAppRef.current = null;
   }, []);
+
+  useEffect(() => {
+    if (!live2dCanvas) return;
+    let attached = true;
+    queueMicrotask(() => { if (attached) setGraphicsLost(false); });
+    return () => {
+      attached = false;
+      modelRenderAbortRef.current?.abort();
+      modelPresentationRef.current?.dispose();
+      modelPresentationRef.current = null;
+      modelRef.current = null;
+      modelRestStateRef.current = null;
+      // React owns the canvas; destroy the old renderer without removing its DOM node.
+      pixiAppRef.current?.destroy(false, { children: true });
+      pixiAppRef.current = null;
+    };
+  }, [live2dCanvas]);
 
   useEffect(() => () => {
     micEnabledRef.current = false;
@@ -2924,8 +2961,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }
 
   function openPanel(next: Panel) {
-    if (next === "scenes" && (!isSettings || requestedPanel !== "scenes")) {
-      router.push("/setting?panel=scenes");
+    if ((next === "scenes" || next === "character") && (!isSettings || requestedPanel !== next)) {
+      router.push(`/setting?panel=${next}`);
       return;
     }
     panelRef.current = next;
@@ -3055,11 +3092,15 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (languageOpen) { setLanguageOpen(false); return; }
       if (infoOpen) { setInfoOpen(false); return; }
       if (onboardingOpen || requestModalOpen || limitModalOpen) return;
+      if (characterStudio) {
+        if (!drawerOpen && !callOpen) router.push("/setting");
+        return;
+      }
       if (sidebarOpen) closeMenu();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen, languageOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen]);
+  }, [sidebarOpen, languageOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen, characterStudio, drawerOpen, callOpen, router]);
   function connectCall() {
     setCallArmed(false);
     void unlockAudio();
@@ -3094,6 +3135,21 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const avatarLoading = avatarMode === "3d"
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
+  const canTransformPreview = characterStudio && !avatarLoading && !callOpen && (
+    avatarMode === "3d"
+      ? Boolean(avatar3dCanvas) && avatar3d.modelStatus === "ready" && !avatar3d.graphicsLost
+      : Boolean(live2dCanvas) && modelStatus === "ready" && !graphicsLost
+  );
+  function zoomPreviewModel(direction: -1 | 1) {
+    if (!canTransformPreview) return;
+    if (avatarMode === "3d") avatar3d.zoomModelTransform(direction);
+    else zoomLive2DModel(direction);
+  }
+  function resetPreviewModel() {
+    if (!canTransformPreview) return;
+    if (avatarMode === "3d") avatar3d.resetModelTransform();
+    else resetModelTransform();
+  }
 
   useEffect(() => {
     if (callOnly && sessionReady && callOpen) onCallReady?.();
@@ -3108,20 +3164,37 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   if (!sessionReady) return callOnly ? null : <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
   if (callOnly) return callOverlay;
 
-  const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !livePreview;
-  const navInert = drawerOpen || callOpen || preferenceDialog || languageOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
+  const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !characterStudio;
+  const characterBlocked = drawerOpen || callOpen || languageOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
+  const navInert = characterBlocked || preferenceDialog || characterStudio;
 
-  return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}`}>
-    {!isSettings && <section className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
+  return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}${characterStudio ? " is-character-studio" : ""}`}>
+    {(!isSettings || characterStudio) && <section className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} data-character-preview={characterStudio ? "" : undefined}
+      aria-label={characterStudio ? "พรีวิวตัวละคร" : undefined}
+      aria-labelledby={characterStudio ? undefined : "vivian-companion-heading"}
+      aria-keyshortcuts={characterStudio ? "Shift+F10 ContextMenu" : undefined}
+      tabIndex={characterStudio ? 0 : undefined}
+      inert={drawerOpen || callOpen || (characterStudio && characterBlocked)}>
       <SceneBackground key={accountId} source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
-        ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={canvas3dRef} />
-        : <canvas key="avatar-live2d" className="live2d-canvas" data-avatar-mode="live2d" ref={canvasRef} />}
+        ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={setAvatar3DCanvas} />
+        : <canvas key="avatar-live2d" className="live2d-canvas" data-avatar-mode="live2d" ref={setLive2DCanvas} />}
       {avatarLoading && <InlineLoading className="vivian-model-loading"
         label={speechLanguage === "th" || speechLanguage === "global"
           ? avatarMode === "3d" ? "กำลังโหลดโมเดล 3D…" : "กำลังโหลดโมเดล Live2D…"
           : avatarMode === "3d" ? "Loading 3D avatar…" : "Loading Live2D avatar…"}
       />}
+      {characterStudio && !characterBlocked && <CharacterStudioPreview
+        active
+        canTransform={canTransformPreview}
+        loading={avatarLoading}
+        hasModel={avatarMode === "3d" ? Boolean(avatar3d.activeModel) : Boolean(activeModel)}
+        tab={characterTab}
+        onTabChange={setCharacterTab}
+        onZoom={zoomPreviewModel}
+        onReset={resetPreviewModel}
+      />}
+      {!characterStudio && <>
       <header className="companion-brand">
         <h1 id="vivian-companion-heading" className="sr-only">Vivian Companion</h1>
         <SidebarButton className="companion-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />
@@ -3212,14 +3285,231 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
         </div>
       </div>
+      </>}
     </section>}
+    {characterStudio && <CharacterStudioInspector
+      tab={characterTab}
+      avatarMode={avatarMode}
+      onTabChange={setCharacterTab}
+      onModeChange={switchAvatarMode}
+      onCall={() => startCall(true)}
+      blocked={characterBlocked}
+      importing={avatarMode === "3d" ? avatar3d.modelImporting : modelImporting}
+      progress={avatarMode === "3d" ? avatar3d.displayedImportPercent : displayedImportPercent}
+    >
+      {avatarMode === "live2d" ? <>
+        {characterTab === "outfit" && <>
+          {modelCarouselItems.length > 0 ? <CharacterModelChoices
+            label="โมเดล Live2D"
+            disabled={modelImporting}
+            index={modelCarouselIndex}
+            items={modelCarouselItems}
+            onSelect={(index) => {
+              const entry = modelCarouselEntries[index];
+              if (entry && entry.model.id !== activeModelId) {
+                setPendingModelId(entry.model.id);
+                void chooseModel(entry.model.id);
+              }
+            }}
+          /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดลเลย</strong><small>อัปโหลดโมเดล Live2D มาใส่ก่อนนะ</small></div>}
+          {activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${live2dBusy ? "is-loading" : modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{live2dBusy ? "กำลังโหลด Live2D…" : modelStatus === "ready" ? `Live2D พร้อมแล้ว — ${activeModel.expressions.length} สีหน้า · ${activeModel.motions.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
+          {activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล" value={textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ไฟล์ต้นฉบับ)" }]} onChange={(next) => { setModelNotice(null); setTextureQuality(next); }} /></div>}
+          {activeModel && <button type="button" className="floating-option" disabled={modelStatus === "loading" || graphicsLost || modelImporting} onClick={() => { void (async () => { setModelNotice(null); if (modelPaused) { setTextureQuality("auto"); await chooseModel(activeModel.id); } setModelPaused(false); setModelReload((value) => value + 1); })(); }}>โหลดโมเดลอีกรอบ</button>}
+          {activeModel && <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
+          {textureSummary && <p className="floating-note">{textureSummary} (ไฟล์ต้นฉบับยังอยู่ครบนะ)</p>}
+          <AnimatedFileUpload
+            key={`model-upload-${modelUploadKey}`}
+            accept=".zip"
+            className="vivian-upload"
+            disabled={modelImporting || !modelsReady}
+            maxSize={512 * 1024 * 1024}
+            multiple={false}
+            onFilesSelected={(files) => {
+              const zip = files[0];
+              if (!zip) return;
+              void importModels([zip]).finally(() => setModelUploadKey((value) => value + 1));
+            }}
+            progress={modelImporting ? modelImportProgress : null}
+          />
+          <div className="model-import-actions">
+            <button className="floating-option" type="button" disabled={modelImporting || !modelsReady} onClick={() => modelFolderRef.current?.click()}>หรือเลือกเป็นโฟลเดอร์โมเดลแทนก็ได้</button>
+          </div>
+          <input ref={modelFolderRef} hidden type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); void importModels(files).finally(() => { input.value = ""; }); }} />
+          {(() => {
+            const canUseCloudModels = account
+              ? account.capabilities.canUseCloudModels
+              : isCloudLibraryAllowed(cloudLibrary);
+            const isFreeTier = account ? account.tier === "free" : cloudLibrary?.cloudAllowed === false;
+            const isSelectedTier = account ? account.tier === "selected" : cloudLibrary?.tier === "selected";
+            const isSorachanTier = account ? account.tier === "sorachan" : cloudLibrary?.tier === "sorachan";
+            const isCloudModelPackage = Boolean(
+              activePackage && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.models.some((model) => model.id === activePackage.id),
+            );
+            const personalUsedBytes = cloudLibrary?.personalUsage?.used ?? account?.storage.usedBytes ?? 0;
+            const personalLimitBytes = cloudLibrary?.personalUsage?.limit ?? account?.storage.limitBytes ?? 512 * 1024 * 1024;
+            return <>
+              <p className="floating-note">
+                {isFreeTier
+                  ? "ลงโมเดลจาก ZIP หรือโฟลเดอร์ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขอไฟล์โมเดลครบ ๆ ขนาดไม่เกิน 512 MB)"
+                  : canUseCloudModels && cloudLibrary
+                    ? "โมเดลที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)"
+                    : "ตอนนี้เซฟโมเดลไว้ในเครื่องก่อนนะ เผื่อคลาวด์ยังไม่พร้อม (ขนาดไม่เกิน 512 MB)"}
+              </p>
+              {isFreeTier && (
+                <div className="tier-gate-notice" role="note">
+                  <p>{CLOUD_TIER_REQUIRED_MESSAGE}</p>
+                  <button type="button" className="floating-option model-import-primary" onClick={() => setRequestModalOpen(true)}>
+                    ขออัปเป็น Selected
+                  </button>
+                </div>
+              )}
+              {isSelectedTier && canUseCloudModels && (
+                <p className="floating-note">
+                  Personal Cloud R2: {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} MB
+                </p>
+              )}
+              {isSorachanTier && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.usage && (
+                <p className="floating-note">
+                  โมเดล + ฉากที่ใช้ไป: {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} / 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)
+                </p>
+              )}
+              {activePackage && canUseCloudModels && isCloudLibraryAllowed(cloudLibrary) && !isCloudModelPackage && (
+                <button className="floating-option" type="button" disabled={modelImporting} onClick={() => { void saveActiveModelToCloud(); }}>
+                  เซฟโมเดลนี้ขึ้นคลาวด์
+                </button>
+              )}
+              {activePackage && (
+                <button className="floating-option model-remove" type="button" disabled={modelImporting} onClick={() => { void removeActiveModel(); }}>
+                  {isCloudModelPackage ? "ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้" : "ลบโมเดลนี้ออกจากเครื่อง"}
+                </button>
+              )}
+            </>;
+          })()}
+        </>}
+        {characterTab === "expression" && <>
+          <button type="button" className="floating-option" disabled={modelStatus !== "ready" || !activeExpressions.length} onClick={clearSavedExpressions}>รีเซ็ตสีหน้าที่เซฟไว้</button>
+          <p className="floating-note">จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้</p>
+          <div className="expression-grid">{activeModel?.expressions.map((expression, index) => <button type="button" key={`${expression}:${index}`} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(expression)} onClick={() => toggleSavedExpression(expression)}>{expression.trim()}</button>)}</div>
+          {!activeModel?.expressions.length && <p className="floating-note">{activeModel ? "โมเดลนี้ไม่มีสีหน้าให้เลือกเลยแฮะ" : "ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก"}</p>}
+        </>}
+        {characterTab === "pose" && <>
+          <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={() => { resetReaction(); void selectMotion(null); }}>กลับมาท่ายืนปกติ</button>
+          {!!activeModel?.poses?.length && <><p className="floating-note">ท่าโพส</p><div className="expression-grid">{activeModel.poses.map((pose) => <button type="button" key={pose} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(pose)} onClick={() => toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
+          {[...new Set(activeModel?.motions.map((motion) => motion.group) ?? [])].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || "ท่าทั่วไป"}</p><div className="expression-grid">{activeModel?.motions.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={modelStatus !== "ready"} aria-pressed={activeMotion === `${group}:${motion.index}`} onClick={() => { if (activeMotion === `${group}:${motion.index}`) { resetReaction(); void selectMotion(null); } else void selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
+          {!activeModel?.motions.length && !activeModel?.poses?.length && <p className="floating-note">{activeModel ? "โมเดลนี้ไม่มีท่าขยับให้กดเล่นเลยอะ" : "ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก"}</p>}
+        </>}
+        {modelNotice && <p className="model-notice" role="alert">{modelNotice}</p>}
+      </> : <>
+        {characterTab === "outfit" && <>
+          {avatar3d.carouselItems.length > 0 ? <CharacterModelChoices
+            label="โมเดล 3D VRM และ FBX"
+            disabled={avatar3d.modelImporting}
+            index={avatar3d.carouselIndex}
+            items={avatar3d.carouselItems}
+            onSelect={(index) => {
+              const entry = avatar3d.carouselEntries[index];
+              if (entry && entry.model.id !== avatar3d.activeModelId) {
+                avatar3d.setPendingModelId(entry.model.id);
+                void avatar3d.chooseModel(entry.model.id);
+              }
+            }}
+          /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดล 3D เลย</strong><small>อัปโหลดไฟล์ .vrm, .fbx หรือ .zip มาใส่ก่อนนะ</small></div>}
+          {avatar3d.activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${avatar3d.isBusy ? "is-loading" : avatar3d.modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{avatar3d.isBusy ? "กำลังโหลดโมเดล 3D…" : avatar3d.modelStatus === "ready" ? `3D ${(avatar3d.activeModel.format ?? "vrm").toUpperCase()} พร้อมแล้ว — ${avatar3d.activeExpressionsList.length} สีหน้า · ${avatar3d.activeMotionsList.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
+          <div className="model-select-label"><span>โหมดแสง 3D</span><TahoeSelect ariaLabel="โหมดแสง 3D" value={avatar3d.lightingMode} options={[{ value: "anime", label: "สไตล์อนิเมะ · แสงนุ่มสีสด (VRM / MToon)" }, { value: "realistic", label: "สมจริง (PBR) · แสงเงา + สะท้อน" }]} onChange={(next) => { avatar3d.setLightingMode(next as LightingMode); }} /></div>
+          {avatar3d.activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล 3D" value={avatar3d.textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ความละเอียดเต็ม)" }]} onChange={(next) => { avatar3d.setModelNotice(null); avatar3d.setTextureQuality(next); }} /></div>}
+          {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus === "loading" || avatar3d.graphicsLost || avatar3d.modelImporting} onClick={() => { void avatar3d.reloadActiveModel(); }}>โหลดโมเดลอีกรอบ</button>}
+          {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={avatar3d.resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
+          <AnimatedFileUpload
+            key={`model-3d-upload-${avatar3d.modelUploadKey}`}
+            accept=".vrm,.vrma,.fbx,.zip"
+            className="vivian-upload"
+            disabled={avatar3d.modelImporting || !avatar3d.modelsReady}
+            maxSize={512 * 1024 * 1024}
+            multiple={false}
+            onFilesSelected={(files) => {
+              const selected = files[0];
+              if (!selected) return;
+              void avatar3d.importModels([selected]).finally(() => avatar3d.setModelUploadKey((value) => value + 1));
+            }}
+            progress={avatar3d.modelImporting ? avatar3d.modelImportProgress : null}
+          />
+          <div className="model-import-actions">
+            <button className="floating-option" type="button" disabled={avatar3d.modelImporting || !avatar3d.modelsReady} onClick={() => modelFolder3dRef.current?.click()}>หรือเลือกเป็นโฟลเดอร์โมเดล 3D แทนก็ได้</button>
+          </div>
+          <input ref={modelFolder3dRef} hidden type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); void avatar3d.importModels(files).finally(() => { input.value = ""; }); }} />
+          {(() => {
+            const canUseCloudModels = account
+              ? account.capabilities.canUseCloudModels
+              : isCloudLibraryAllowed(cloudLibrary);
+            const isFreeTier = account ? account.tier === "free" : cloudLibrary?.cloudAllowed === false;
+            const isSelectedTier = account ? account.tier === "selected" : cloudLibrary?.tier === "selected";
+            const isSorachanTier = account ? account.tier === "sorachan" : cloudLibrary?.tier === "sorachan";
+            const isCloudModelPackage = Boolean(
+              avatar3d.activePackage && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.models.some((model) => model.id === avatar3d.activePackage!.id),
+            );
+            const personalUsedBytes = cloudLibrary?.personalUsage?.used ?? account?.storage.usedBytes ?? 0;
+            const personalLimitBytes = cloudLibrary?.personalUsage?.limit ?? account?.storage.limitBytes ?? 512 * 1024 * 1024;
+            return <>
+              <p className="floating-note">
+                {isFreeTier
+                  ? "ลงโมเดล 3D (.vrm / .fbx / .zip หรือโฟลเดอร์) ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขนาดไม่เกิน 512 MB)"
+                  : canUseCloudModels && cloudLibrary
+                    ? "โมเดล 3D ที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)"
+                    : "ตอนนี้เซฟโมเดล 3D ไว้ในเครื่องก่อนนะ รองรับ .vrm, .fbx, .zip หรือโฟลเดอร์ (ไม่เกิน 512 MB)"}
+              </p>
+              {isFreeTier && (
+                <div className="tier-gate-notice" role="note">
+                  <p>{CLOUD_TIER_REQUIRED_MESSAGE}</p>
+                  <button type="button" className="floating-option model-import-primary" onClick={() => setRequestModalOpen(true)}>
+                    ขออัปเป็น Selected
+                  </button>
+                </div>
+              )}
+              {isSelectedTier && canUseCloudModels && (
+                <p className="floating-note">
+                  Personal Cloud R2: {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} MB
+                </p>
+              )}
+              {isSorachanTier && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.usage && (
+                <p className="floating-note">
+                  โมเดล + ฉากที่ใช้ไป: {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} / 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)
+                </p>
+              )}
+              {avatar3d.activePackage && canUseCloudModels && isCloudLibraryAllowed(cloudLibrary) && !isCloudModelPackage && (
+                <button className="floating-option" type="button" disabled={avatar3d.modelImporting} onClick={() => { void avatar3d.saveActiveModelToCloud(); }}>
+                  เซฟโมเดลนี้ขึ้นคลาวด์
+                </button>
+              )}
+              {avatar3d.activePackage && (
+                <button className="floating-option model-remove" type="button" disabled={avatar3d.modelImporting} onClick={() => { void avatar3d.removeActiveModel(); }}>
+                  {isCloudModelPackage ? "ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้" : "ลบโมเดลนี้ออกจากเครื่อง"}
+                </button>
+              )}
+            </>;
+          })()}
+        </>}
+        {characterTab === "expression" && <>
+          <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready" || !avatar3d.activeExpressions.length} onClick={avatar3d.clearSavedExpressions}>รีเซ็ตสีหน้าที่เซฟไว้</button>
+          <p className="floating-note">จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้</p>
+          <div className="expression-grid">{avatar3d.activeExpressionsList.map((expression, index) => <button type="button" key={`${expression}:${index}`} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(expression)} onClick={() => avatar3d.toggleSavedExpression(expression)}>{expression.trim()}</button>)}</div>
+          {!avatar3d.activeExpressionsList.length && <p className="floating-note">{avatar3d.activeModel ? "โมเดลนี้ไม่มีสีหน้า/Blendshape ให้เลือกเลยแฮะ" : "ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก"}</p>}
+        </>}
+        {characterTab === "pose" && <>
+          <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={() => { resetReaction(); void avatar3d.selectMotion(null); }}>กลับมาท่ายืนปกติ</button>
+          {!!avatar3d.activeModel?.poses?.length && <><p className="floating-note">ท่าโพส</p><div className="expression-grid">{avatar3d.activeModel.poses.map((pose) => <button type="button" key={pose} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(pose)} onClick={() => avatar3d.toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
+          {[...new Set(avatar3d.activeMotionsList.map((motion) => motion.group))].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || "ท่าทั่วไป"}</p><div className="expression-grid">{avatar3d.activeMotionsList.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeMotion === `${group}:${motion.index}`} onClick={() => { if (avatar3d.activeMotion === `${group}:${motion.index}`) { resetReaction(); void avatar3d.selectMotion(null); } else void avatar3d.selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
+          {!avatar3d.activeMotionsList.length && !avatar3d.activeModel?.poses?.length && <p className="floating-note">{avatar3d.activeModel ? "โมเดลนี้ใช้ท่าขยับอัตโนมัติของระบบ (ถ้าอยากเพิ่มคลิป Mocap ใส่ไฟล์ .vrma หรือ .fbx คู่ใน ZIP/โฟลเดอร์ได้เลย)" : "ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก"}</p>}
+        </>}
+        {avatar3d.modelNotice && <p className="model-notice" role="alert">{avatar3d.modelNotice}</p>}
+      </>}
+    </CharacterStudioInspector>}
     <BottomTabs className="vs-tabs-overlay" inert={navInert} onReselect={routePanelOpen ? dismissRoutePanel : undefined} />
     <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} history={history} historyBusy={sending || resetting || callOpen} onNewChat={newDrawerChat} onOpenChat={openDrawerChat} />
     {callOverlay}
-    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${livePreview ? " is-live-preview" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
+    {!characterStudio && <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={routePanelOpen ? dismissRoutePanel : closeMenu} aria-label="ปิดเมนู" />
-      <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${panel === "character" ? "" : " is-rounded-settings"}`}>
-        <section className="floating-panel" role={isSettings ? undefined : routePanelOpen ? "region" : "dialog"} aria-modal={isSettings || routePanelOpen ? undefined : !livePreview} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
+      <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""} is-rounded-settings`}>
+        <section className="floating-panel" role={isSettings ? undefined : routePanelOpen ? "region" : "dialog"} aria-modal={isSettings || routePanelOpen ? undefined : true} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
           <aside className="tahoe-sidebar" aria-label="Vivian Preferences Navigation">
             <div className="tahoe-sidebar-top">
               <div className="tahoe-brand">
@@ -3305,7 +3595,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               <Link href="/more" className="settings-route-back" aria-label="กลับไปหน้า More"><ArrowLeft size={22} aria-hidden="true" /></Link>
             )}
             {isSettings && <SidebarButton className="settings-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />}
-            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู">{panel === "character" ? <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg> : <ArrowLeft size={22} aria-hidden="true" />}</button>}
+            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู"><ArrowLeft size={22} aria-hidden="true" /></button>}
             <button
               type="button"
               className="tahoe-sidebar-expand"
@@ -3322,15 +3612,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 {panel ? panelDescriptions[panel] : "จัดการประสบการณ์ ความทรงจำ เสียง และตัวตนของ Vivian"}
               </p>
             </div>
-            {panel === "character" && (characterTab === "expression" || characterTab === "pose") && <span className="live-preview-badge">พรีวิวสด</span>}
             {isSettings
               ? <button type="button" className="vs-round settings-call-button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={20} aria-hidden="true" /></button>
               : <button type="button" onClick={closeNavigation} aria-label="ปิดเมนู"><Icon name="close" size={18}/></button>}
           </div>
-          {((avatarMode === "3d" ? avatar3d.modelImporting : modelImporting) && panel === "character") && (() => {
-            const pct = avatarMode === "3d" ? avatar3d.displayedImportPercent : displayedImportPercent;
-            return <div className={`floating-panel-loadbar${typeof pct === "number" ? " is-determinate" : " is-indeterminate"}`} aria-hidden="true"><span style={typeof pct === "number" ? { width: `${pct}%` } : undefined} /></div>;
-          })()}
           <div className="floating-panel-body">
             <div className="tahoe-content-inner">
             {!panel && <>
@@ -3481,242 +3766,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               </section>
               <div className="memory-list">{memories.length ? memories.map((memory) => <article key={memory.id}><Icon name="memory" size={18}/>{editingMemoryId === memory.id ? <div className="memory-edit"><textarea value={memoryDraft} maxLength={500} onChange={(event) => setMemoryDraft(event.target.value)}/><div><button type="button" onClick={() => void saveMemory(memory)}>เซฟ</button><button type="button" onClick={() => setEditingMemoryId(null)}>ยกเลิก</button></div></div> : <><p><strong>{memory.category}</strong>{memory.memory}</p><button type="button" className="memory-edit-button" onClick={() => { setEditingMemoryId(memory.id); setMemoryDraft(memory.memory); }}>แก้</button></>}</article>) : <p className="floating-empty">ตอนนี้ยังไม่มีเรื่องที่ Vivian จดไว้เลย คุยกันไปเรื่อย ๆ เดี๋ยวก็จำได้เอง</p>}</div>
             </>}
-            {panel === "character" && <>
-              <div className="avatar-mode-switch" role="tablist" aria-label="โหมดตัวละคร">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={avatarMode === "live2d"}
-                  className={avatarMode === "live2d" ? "is-selected" : ""}
-                  onClick={() => switchAvatarMode("live2d")}
-                >
-                  Live2D
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={avatarMode === "3d"}
-                  className={avatarMode === "3d" ? "is-selected" : ""}
-                  onClick={() => switchAvatarMode("3d")}
-                >
-                  3D (VRM / FBX)
-                </button>
-              </div>
-              <div className="floating-tabs">{(["outfit", "expression", "pose"] as const).map((tab) => <button key={tab} type="button" className={characterTab === tab ? "is-selected" : ""} onClick={() => setCharacterTab(tab)}>{tab === "outfit" ? (avatarMode === "3d" ? "โมเดล 3D" : "โมเดล") : tab === "expression" ? "สีหน้า" : "ท่าทาง"}</button>)}</div>
-              {avatarMode === "live2d" ? <>
-                {characterTab === "outfit" && <>
-                  {modelCarouselItems.length > 0 ? <CoverflowCarousel
-                    ariaLabel="Live2D models"
-                    className={modelImporting ? "pointer-events-none opacity-60" : "character-model-carousel"}
-                    depth={90}
-                    index={modelCarouselIndex}
-                    items={modelCarouselItems}
-                    onIndexChange={(index) => {
-                      const entry = modelCarouselEntries[index];
-                      if (entry && entry.model.id !== activeModelId) {
-                        setPendingModelId(entry.model.id);
-                        void chooseModel(entry.model.id);
-                      }
-                    }}
-                    rotation={32}
-                    spacing={155}
-                  /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดลเลย</strong><small>อัปโหลดโมเดล Live2D มาใส่ก่อนนะ</small></div>}
-                  {activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${live2dBusy ? "is-loading" : modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{live2dBusy ? "กำลังโหลด Live2D…" : modelStatus === "ready" ? `Live2D พร้อมแล้ว — ${activeModel.expressions.length} สีหน้า · ${activeModel.motions.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
-                  {activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล" value={textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ไฟล์ต้นฉบับ)" }]} onChange={(next) => { setModelNotice(null); setTextureQuality(next); }} /></div>}
-                  {activeModel && <button type="button" className="floating-option" disabled={modelStatus === "loading" || graphicsLost || modelImporting} onClick={() => { void (async () => { setModelNotice(null); if (modelPaused) { setTextureQuality("auto"); await chooseModel(activeModel.id); } setModelPaused(false); setModelReload((value) => value + 1); })(); }}>โหลดโมเดลอีกรอบ</button>}
-                  {activeModel && <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
-                  {activeModel && <p className="floating-note">ลากย้ายตำแหน่ง · ถ่างนิ้ว/เลื่อนลูกกลิ้งเพื่อซูม · แตะสองครั้งเพื่อรีเซ็ต</p>}
-                  {textureSummary && <p className="floating-note">{textureSummary} (ไฟล์ต้นฉบับยังอยู่ครบนะ)</p>}
-                  <AnimatedFileUpload
-                    key={`model-upload-${modelUploadKey}`}
-                    accept=".zip"
-                    className="vivian-upload"
-                    disabled={modelImporting || !modelsReady}
-                    maxSize={512 * 1024 * 1024}
-                    multiple={false}
-                    onFilesSelected={(files) => {
-                      const zip = files[0];
-                      if (!zip) return;
-                      void importModels([zip]).finally(() => setModelUploadKey((value) => value + 1));
-                    }}
-                    progress={modelImporting ? modelImportProgress : null}
-                  />
-                  <div className="model-import-actions">
-                    <button className="floating-option" type="button" disabled={modelImporting || !modelsReady} onClick={() => modelFolderRef.current?.click()}>หรือเลือกเป็นโฟลเดอร์โมเดลแทนก็ได้</button>
-                  </div>
-                  <input ref={modelFolderRef} hidden type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); void importModels(files).finally(() => { input.value = ""; }); }} />
-                  {(() => {
-                    const canUseCloudModels = account
-                      ? account.capabilities.canUseCloudModels
-                      : isCloudLibraryAllowed(cloudLibrary);
-                    const isFreeTier = account ? account.tier === "free" : cloudLibrary?.cloudAllowed === false;
-                    const isSelectedTier = account ? account.tier === "selected" : cloudLibrary?.tier === "selected";
-                    const isSorachanTier = account ? account.tier === "sorachan" : cloudLibrary?.tier === "sorachan";
-                    const isCloudModelPackage = Boolean(
-                      activePackage && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.models.some((model) => model.id === activePackage.id),
-                    );
-                    const personalUsedBytes = cloudLibrary?.personalUsage?.used ?? account?.storage.usedBytes ?? 0;
-                    const personalLimitBytes = cloudLibrary?.personalUsage?.limit ?? account?.storage.limitBytes ?? 512 * 1024 * 1024;
-                    return <>
-                      <p className="floating-note">
-                        {isFreeTier
-                          ? "ลงโมเดลจาก ZIP หรือโฟลเดอร์ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขอไฟล์โมเดลครบ ๆ ขนาดไม่เกิน 512 MB)"
-                          : canUseCloudModels && cloudLibrary
-                            ? "โมเดลที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)"
-                            : "ตอนนี้เซฟโมเดลไว้ในเครื่องก่อนนะ เผื่อคลาวด์ยังไม่พร้อม (ขนาดไม่เกิน 512 MB)"}
-                      </p>
-                      {isFreeTier && (
-                        <div className="tier-gate-notice" role="note">
-                          <p>{CLOUD_TIER_REQUIRED_MESSAGE}</p>
-                          <button type="button" className="floating-option model-import-primary" onClick={() => setRequestModalOpen(true)}>
-                            ขออัปเป็น Selected
-                          </button>
-                        </div>
-                      )}
-                      {isSelectedTier && canUseCloudModels && (
-                        <p className="floating-note">
-                          Personal Cloud R2: {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} MB
-                        </p>
-                      )}
-                      {isSorachanTier && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.usage && (
-                        <p className="floating-note">
-                          โมเดล + ฉากที่ใช้ไป: {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} / 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)
-                        </p>
-                      )}
-                      {activePackage && canUseCloudModels && isCloudLibraryAllowed(cloudLibrary) && !isCloudModelPackage && (
-                        <button className="floating-option" type="button" disabled={modelImporting} onClick={() => { void saveActiveModelToCloud(); }}>
-                          เซฟโมเดลนี้ขึ้นคลาวด์
-                        </button>
-                      )}
-                      {activePackage && (
-                        <button className="floating-option model-remove" type="button" disabled={modelImporting} onClick={() => { void removeActiveModel(); }}>
-                          {isCloudModelPackage ? "ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้" : "ลบโมเดลนี้ออกจากเครื่อง"}
-                        </button>
-                      )}
-                    </>;
-                  })()}
-                </>}
-                {characterTab === "expression" && <>
-                  <button type="button" className="floating-option" disabled={modelStatus !== "ready" || !activeExpressions.length} onClick={clearSavedExpressions}>รีเซ็ตสีหน้าที่เซฟไว้</button>
-                  <p className="floating-note">จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้</p>
-                  <div className="expression-grid">{activeModel?.expressions.map((expression, index) => <button type="button" key={`${expression}:${index}`} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(expression)} onClick={() => toggleSavedExpression(expression)}>{expression.trim()}</button>)}</div>
-                  {!activeModel?.expressions.length && <p className="floating-note">{activeModel ? "โมเดลนี้ไม่มีสีหน้าให้เลือกเลยแฮะ" : "ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก"}</p>}
-                </>}
-                {characterTab === "pose" && <>
-                  <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={() => { resetReaction(); void selectMotion(null); }}>กลับมาท่ายืนปกติ</button>
-                  {!!activeModel?.poses?.length && <><p className="floating-note">ท่าโพส</p><div className="expression-grid">{activeModel.poses.map((pose) => <button type="button" key={pose} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(pose)} onClick={() => toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
-                  {[...new Set(activeModel?.motions.map((motion) => motion.group) ?? [])].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || "ท่าทั่วไป"}</p><div className="expression-grid">{activeModel?.motions.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={modelStatus !== "ready"} aria-pressed={activeMotion === `${group}:${motion.index}`} onClick={() => { if (activeMotion === `${group}:${motion.index}`) { resetReaction(); void selectMotion(null); } else void selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
-                  {!activeModel?.motions.length && !activeModel?.poses?.length && <p className="floating-note">{activeModel ? "โมเดลนี้ไม่มีท่าขยับให้กดเล่นเลยอะ" : "ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก"}</p>}
-                </>}
-                {modelNotice && <p className="model-notice" role="alert">{modelNotice}</p>}
-              </> : <>
-                {characterTab === "outfit" && <>
-                  {avatar3d.carouselItems.length > 0 ? <CoverflowCarousel
-                    ariaLabel="3D VRM & FBX models"
-                    className={avatar3d.modelImporting ? "pointer-events-none opacity-60" : "character-model-carousel"}
-                    depth={90}
-                    index={avatar3d.carouselIndex}
-                    items={avatar3d.carouselItems}
-                    onIndexChange={(index) => {
-                      const entry = avatar3d.carouselEntries[index];
-                      if (entry && entry.model.id !== avatar3d.activeModelId) {
-                        avatar3d.setPendingModelId(entry.model.id);
-                        void avatar3d.chooseModel(entry.model.id);
-                      }
-                    }}
-                    rotation={32}
-                    spacing={155}
-                  /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดล 3D เลย</strong><small>อัปโหลดไฟล์ .vrm, .fbx หรือ .zip มาใส่ก่อนนะ</small></div>}
-                  {avatar3d.activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${avatar3d.isBusy ? "is-loading" : avatar3d.modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{avatar3d.isBusy ? "กำลังโหลดโมเดล 3D…" : avatar3d.modelStatus === "ready" ? `3D ${(avatar3d.activeModel.format ?? "vrm").toUpperCase()} พร้อมแล้ว — ${avatar3d.activeExpressionsList.length} สีหน้า · ${avatar3d.activeMotionsList.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
-                  <div className="model-select-label"><span>โหมดแสง 3D</span><TahoeSelect ariaLabel="โหมดแสง 3D" value={avatar3d.lightingMode} options={[{ value: "anime", label: "สไตล์อนิเมะ · แสงนุ่มสีสด (VRM / MToon)" }, { value: "realistic", label: "สมจริง (PBR) · แสงเงา + สะท้อน" }]} onChange={(next) => { avatar3d.setLightingMode(next as LightingMode); }} /></div>
-                  {avatar3d.activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล 3D" value={avatar3d.textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ความละเอียดเต็ม)" }]} onChange={(next) => { avatar3d.setModelNotice(null); avatar3d.setTextureQuality(next); }} /></div>}
-                  {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus === "loading" || avatar3d.graphicsLost || avatar3d.modelImporting} onClick={() => { void avatar3d.reloadActiveModel(); }}>โหลดโมเดลอีกรอบ</button>}
-                  {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={avatar3d.resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
-                  {avatar3d.activeModel && <p className="floating-note">ลากย้ายตำแหน่ง · ถ่างนิ้ว/เลื่อนลูกกลิ้งเพื่อซูม · แตะสองครั้งเพื่อรีเซ็ต (การขยับตัวละครระบบจัดการให้เองอัตโนมัติ)</p>}
-                  <AnimatedFileUpload
-                    key={`model-3d-upload-${avatar3d.modelUploadKey}`}
-                    accept=".vrm,.vrma,.fbx,.zip"
-                    className="vivian-upload"
-                    disabled={avatar3d.modelImporting || !avatar3d.modelsReady}
-                    maxSize={512 * 1024 * 1024}
-                    multiple={false}
-                    onFilesSelected={(files) => {
-                      const selected = files[0];
-                      if (!selected) return;
-                      void avatar3d.importModels([selected]).finally(() => avatar3d.setModelUploadKey((value) => value + 1));
-                    }}
-                    progress={avatar3d.modelImporting ? avatar3d.modelImportProgress : null}
-                  />
-                  <div className="model-import-actions">
-                    <button className="floating-option" type="button" disabled={avatar3d.modelImporting || !avatar3d.modelsReady} onClick={() => modelFolder3dRef.current?.click()}>หรือเลือกเป็นโฟลเดอร์โมเดล 3D แทนก็ได้</button>
-                  </div>
-                  <input ref={modelFolder3dRef} hidden type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); void avatar3d.importModels(files).finally(() => { input.value = ""; }); }} />
-                  {(() => {
-                    const canUseCloudModels = account
-                      ? account.capabilities.canUseCloudModels
-                      : isCloudLibraryAllowed(cloudLibrary);
-                    const isFreeTier = account ? account.tier === "free" : cloudLibrary?.cloudAllowed === false;
-                    const isSelectedTier = account ? account.tier === "selected" : cloudLibrary?.tier === "selected";
-                    const isSorachanTier = account ? account.tier === "sorachan" : cloudLibrary?.tier === "sorachan";
-                    const isCloudModelPackage = Boolean(
-                      avatar3d.activePackage && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.models.some((model) => model.id === avatar3d.activePackage!.id),
-                    );
-                    const personalUsedBytes = cloudLibrary?.personalUsage?.used ?? account?.storage.usedBytes ?? 0;
-                    const personalLimitBytes = cloudLibrary?.personalUsage?.limit ?? account?.storage.limitBytes ?? 512 * 1024 * 1024;
-                    return <>
-                      <p className="floating-note">
-                        {isFreeTier
-                          ? "ลงโมเดล 3D (.vrm / .fbx / .zip หรือโฟลเดอร์) ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขนาดไม่เกิน 512 MB)"
-                          : canUseCloudModels && cloudLibrary
-                            ? "โมเดล 3D ที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)"
-                            : "ตอนนี้เซฟโมเดล 3D ไว้ในเครื่องก่อนนะ รองรับ .vrm, .fbx, .zip หรือโฟลเดอร์ (ไม่เกิน 512 MB)"}
-                      </p>
-                      {isFreeTier && (
-                        <div className="tier-gate-notice" role="note">
-                          <p>{CLOUD_TIER_REQUIRED_MESSAGE}</p>
-                          <button type="button" className="floating-option model-import-primary" onClick={() => setRequestModalOpen(true)}>
-                            ขออัปเป็น Selected
-                          </button>
-                        </div>
-                      )}
-                      {isSelectedTier && canUseCloudModels && (
-                        <p className="floating-note">
-                          Personal Cloud R2: {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} MB
-                        </p>
-                      )}
-                      {isSorachanTier && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.usage && (
-                        <p className="floating-note">
-                          โมเดล + ฉากที่ใช้ไป: {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} / 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)
-                        </p>
-                      )}
-                      {avatar3d.activePackage && canUseCloudModels && isCloudLibraryAllowed(cloudLibrary) && !isCloudModelPackage && (
-                        <button className="floating-option" type="button" disabled={avatar3d.modelImporting} onClick={() => { void avatar3d.saveActiveModelToCloud(); }}>
-                          เซฟโมเดลนี้ขึ้นคลาวด์
-                        </button>
-                      )}
-                      {avatar3d.activePackage && (
-                        <button className="floating-option model-remove" type="button" disabled={avatar3d.modelImporting} onClick={() => { void avatar3d.removeActiveModel(); }}>
-                          {isCloudModelPackage ? "ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้" : "ลบโมเดลนี้ออกจากเครื่อง"}
-                        </button>
-                      )}
-                    </>;
-                  })()}
-                </>}
-                {characterTab === "expression" && <>
-                  <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready" || !avatar3d.activeExpressions.length} onClick={avatar3d.clearSavedExpressions}>รีเซ็ตสีหน้าที่เซฟไว้</button>
-                  <p className="floating-note">จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้</p>
-                  <div className="expression-grid">{avatar3d.activeExpressionsList.map((expression, index) => <button type="button" key={`${expression}:${index}`} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(expression)} onClick={() => avatar3d.toggleSavedExpression(expression)}>{expression.trim()}</button>)}</div>
-                  {!avatar3d.activeExpressionsList.length && <p className="floating-note">{avatar3d.activeModel ? "โมเดลนี้ไม่มีสีหน้า/Blendshape ให้เลือกเลยแฮะ" : "ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก"}</p>}
-                </>}
-                {characterTab === "pose" && <>
-                  <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={() => { resetReaction(); void avatar3d.selectMotion(null); }}>กลับมาท่ายืนปกติ</button>
-                  {!!avatar3d.activeModel?.poses?.length && <><p className="floating-note">ท่าโพส</p><div className="expression-grid">{avatar3d.activeModel.poses.map((pose) => <button type="button" key={pose} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(pose)} onClick={() => avatar3d.toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
-                  {[...new Set(avatar3d.activeMotionsList.map((motion) => motion.group))].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || "ท่าทั่วไป"}</p><div className="expression-grid">{avatar3d.activeMotionsList.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeMotion === `${group}:${motion.index}`} onClick={() => { if (avatar3d.activeMotion === `${group}:${motion.index}`) { resetReaction(); void avatar3d.selectMotion(null); } else void avatar3d.selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
-                  {!avatar3d.activeMotionsList.length && !avatar3d.activeModel?.poses?.length && <p className="floating-note">{avatar3d.activeModel ? "โมเดลนี้ใช้ท่าขยับอัตโนมัติของระบบ (ถ้าอยากเพิ่มคลิป Mocap ใส่ไฟล์ .vrma หรือ .fbx คู่ใน ZIP/โฟลเดอร์ได้เลย)" : "ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก"}</p>}
-                </>}
-                {avatar3d.modelNotice && <p className="model-notice" role="alert">{avatar3d.modelNotice}</p>}
-              </>}
-            </>}
             {panel === "scenes" && <><SceneManager library={sceneLibrary} cloudAllowed={account ? account.capabilities.canUseCloudScenes : true} onRequestSelected={() => setRequestModalOpen(true)}/><p className="floating-note">ฉากเริ่มต้น</p><div className="scene-grid">{(Object.keys(BACKGROUNDS) as Array<keyof typeof BACKGROUNDS>).map((scene) => <button key={scene} type="button"  className={!activeCustomSceneId && selectedPreset === scene ? "is-selected" : ""} onClick={() => selectPresetScene(scene)}><span style={{ backgroundImage: `url(${BACKGROUNDS[scene]})` }}/><strong>Christmas {scene}</strong></button>)}</div></>}
             {panel === "voice" && (() => {
               const isSorachanVoice = account ? account.tier === "sorachan" : cloudLibrary?.tier === "sorachan";
@@ -3818,7 +3867,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           </div>
         </section>
       </div>
-    </div>
+    </div>}
     {languageOpen && <div className="chat-backdrop" role="presentation" onClick={() => setLanguageOpen(false)}><section className="info-sheet language-sheet" role="dialog" aria-modal="true" aria-label="ตั้งค่าภาษาที่คุยกัน" onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>LANGUAGE LOCK</small><h1>ภาษาที่คุยกัน</h1><p>ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบเลย</p></div><button type="button" onClick={() => setLanguageOpen(false)} aria-label="ปิด"><Icon name="close"/></button></div><div className="language-options">{LANGUAGE_OPTIONS.map((option) => <button key={option.code} type="button" className={speechLanguage === option.code ? "is-selected" : ""} onClick={() => { saveLanguage(option.code); setLanguageOpen(false); }}><strong>{option.nativeName}</strong><span>{option.label} · {option.code.toUpperCase()}</span></button>)}</div></section></div>}
     {infoOpen && <div className="chat-backdrop" role="presentation" onClick={() => setInfoOpen(false)}><section className="info-sheet" role="dialog" aria-modal="true" aria-label="ข้อมูลแอป Vivian" onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>VIVIAN INFO</small><h1>ข้อมูลแอป</h1><p>สเปกกับเวอร์ชันของ Vivian ที่กำลังใช้อยู่ตอนนี้</p></div><button type="button" onClick={() => setInfoOpen(false)} aria-label="ปิด"><Icon name="close"/></button></div><div className="info-list"><p><strong>ชื่อแอป</strong>Vivian AI Companion</p><p><strong>โค้ดเนม</strong>{APP_CODENAME}</p><p><strong>เวอร์ชัน</strong>vivian 3.0.0</p><p><strong>ตัวละคร</strong>Nothing</p></div></section></div>}
     <UserOnboardingModal
