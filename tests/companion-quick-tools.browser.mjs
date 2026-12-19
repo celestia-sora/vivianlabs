@@ -124,15 +124,11 @@ test("Companion quick tools open in place on a held touch but not drag or pinch"
     await panel.waitFor({ state: "hidden" });
     assert.equal(await composer.isVisible(), true);
     assert.equal(await page.getByRole("navigation", { name: "Main", exact: true }).isVisible(), true);
-    const topTrigger = await stage.getByRole("button", { name: "เครื่องมือด่วนของ Vivian", exact: true }).boundingBox();
-    const callControls = stage.locator(".companion-top-actions > .companion-call");
-    const cameraBox = await callControls.first().boundingBox();
-    const callBox = await callControls.last().boundingBox();
-    assert.ok(topTrigger && cameraBox && callBox && Math.abs(cameraBox.y - callBox.y) <= 1
-      && topTrigger.y >= callBox.y + callBox.height, "extra quick button keeps original mobile call row uncluttered");
+    assert.equal(await stage.getByRole("button", { name: "เครื่องมือด่วนของ Vivian", exact: true }).count(), 0, "no extra Companion button");
+    assert.equal(await stage.locator(".companion-top-actions > button").count(), 2, "only camera and call remain");
     await page.setViewportSize({ width: 384, height: 520 });
-    const toggle = stage.getByRole("button", { name: "เครื่องมือด่วนของ Vivian", exact: true });
-    await toggle.tap();
+    await stage.focus();
+    await page.keyboard.press("Shift+F10");
     await panel.waitFor();
     const shortBox = await panel.boundingBox();
     assert.ok(shortBox && shortBox.y >= 0 && shortBox.y + shortBox.height <= 521, "short viewport still fits the tools card");

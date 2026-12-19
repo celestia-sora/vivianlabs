@@ -3136,6 +3136,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const avatarLoading = avatarMode === "3d"
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
+  const quickStageRef = useRef<HTMLElement>(null);
   const canTransformPreview = (!isSettings || characterStudio) && !avatarLoading && !callOpen && (
     avatarMode === "3d"
       ? Boolean(avatar3dCanvas) && avatar3d.modelStatus === "ready" && !avatar3d.graphicsLost
@@ -3171,7 +3172,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const quickToolsAvailable = !isSettings && !sidebarOpen && !characterBlocked;
 
   return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}${characterStudio ? " is-character-studio" : ""}`}>
-    {(!isSettings || characterStudio) && <section className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} data-character-preview={characterStudio ? "" : undefined}
+    {(!isSettings || characterStudio) && <section ref={quickStageRef} className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} data-character-preview={characterStudio ? "" : undefined}
       data-companion-quick-preview={quickToolsAvailable ? "" : undefined}
       aria-label={characterStudio ? "พรีวิวตัวละคร" : undefined}
       aria-labelledby={characterStudio ? undefined : "vivian-companion-heading"}
@@ -3197,6 +3198,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         onZoom={zoomPreviewModel}
         onReset={resetPreviewModel}
       />}
+      {quickToolsAvailable && <CompanionQuickTools stageRef={quickStageRef} canTransform={canTransformPreview} loading={avatarLoading} onZoom={zoomPreviewModel} onReset={resetPreviewModel} />}
       {!characterStudio && <>
       <header className="companion-brand">
         <h1 id="vivian-companion-heading" className="sr-only">Vivian Companion</h1>
@@ -3205,7 +3207,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       <div className="companion-top-actions">
         <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? "ปิดกล้อง" : "เปิดกล้องให้ Vivian มองเห็น"}><Video size={22} aria-hidden="true" /></button>
         <button className="companion-call" type="button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={22} aria-hidden="true" /></button>
-        {quickToolsAvailable && <CompanionQuickTools canTransform={canTransformPreview} loading={avatarLoading} onZoom={zoomPreviewModel} onReset={resetPreviewModel} />}
       </div>
       <div className="camera-pip" style={{ display: cameraActive ? "flex" : "none" }} aria-label="Live Camera Vision">
         <div className="camera-pip-header">
