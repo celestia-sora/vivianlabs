@@ -215,6 +215,7 @@ function HomeComposer({
   useEffect(() => () => setMicBusy(false), [setMicBusy]);
 
   const draftRef = useRef("");
+  const imeEnterRef = useRef<symbol | null>(null);
   const dictatingRef = useRef(false);
   const acceptingScribeRef = useRef(false);
   const unmountedRef = useRef(false);
@@ -487,6 +488,7 @@ function HomeComposer({
     if (dictatingRef.current) {
       void stopDictation({ suppressFallback: true });
     }
+    draftRef.current = "";
     setDraft("");
     onSubmit(value);
   };
@@ -496,13 +498,17 @@ function HomeComposer({
       {micError && <p className="vs-mic-error" role="alert">{micError}</p>}
       <form
         className={draft.trim() ? "composer-pill is-open has-draft" : "composer-pill is-open"}
-        onSubmit={(event) => { event.preventDefault(); submit(); }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!imeEnterRef.current) submit();
+        }}
       >
         <input
           value={draft}
           enterKeyHint="send"
           onChange={(event) => {
             const next = event.target.value;
+            draftRef.current = next;
             setDraft(next);
             if (dictatingRef.current) {
               baseDraftRef.current = next;
@@ -511,7 +517,16 @@ function HomeComposer({
             }
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            if (event.key !== "Enter") return;
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              // Let the IME accept its candidate, not this form. Only guard this key event.
+              const candidate = Symbol();
+              imeEnterRef.current = candidate;
+              window.setTimeout(() => { if (imeEnterRef.current === candidate) imeEnterRef.current = null; }, 0);
+              return;
+            }
+            imeEnterRef.current = null;
+            if (event.ctrlKey || event.metaKey) {
               event.preventDefault();
               submit();
             }
@@ -536,7 +551,21 @@ function HomeComposer({
               ? <Square size={16} aria-hidden="true" />
               : <Mic size={20} aria-hidden="true" />}
         </button>
-        <button className="send-text" type="submit" hidden={!draft.trim()} disabled={disabled || sending || !draft.trim()} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+        <button
+          className="send-text"
+          type="submit"
+          hidden={!draft.trim()}
+          disabled={disabled || sending || !draft.trim()}
+          onPointerDown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return;
+            // An explicit press is not the IME accepting a candidate with Enter.
+            imeEnterRef.current = null;
+            const input = event.currentTarget.ownerDocument.activeElement;
+            if (!(input instanceof HTMLInputElement) || !input.form || input.form !== event.currentTarget.form) return;
+            draftRef.current = input.value;
+            // Keep the IME from moving the composer until the native click submits it.
+            if (event.pointerType === "touch" || event.pointerType === "pen") event.preventDefault();
+          }} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
       </form>
     </>
   );

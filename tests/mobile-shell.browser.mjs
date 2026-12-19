@@ -140,7 +140,31 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
 
     const input = page.locator(".vs-composer input:not([type=file]), .vs-composer textarea").last();
     await input.fill("...");
-    await page.locator(".vs-composer form button[type=submit]").click();
+    // The native Android keyboard makes this same portrait layout short while
+    // the composer has focus. An actual touch must not blur/reflow it first.
+    await page.setViewportSize({ width: 384, height: 512 });
+    await nav.waitFor({ state: "hidden" });
+    assert.equal(await input.evaluate((node) => {
+      node.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }));
+      node.form.requestSubmit();
+      return node.value;
+    }), "...");
+    assert.equal(calls.length, 0);
+    await page.evaluate(() => {
+      document.addEventListener("pointerdown", (event) => {
+        const button = event.target.closest?.(".vs-composer button[type=submit]");
+        if (!button) return;
+        window.__sendPress = {
+          type: event.pointerType,
+          focus: button.form.contains(document.activeElement),
+          cancelled: event.defaultPrevented,
+        };
+      });
+    });
+    const send = page.locator(".vs-composer form button[type=submit]");
+    await send.tap();
+    assert.deepEqual(await page.evaluate(() => window.__sendPress), { type: "touch", focus: true, cancelled: true });
+    await page.setViewportSize({ width: 384, height: 832 });
     try {
       const typing = page.locator(".vivian-chat-typing");
       await typing.waitFor();
