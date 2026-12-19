@@ -65,7 +65,8 @@ export function VivianThemeSetting() {
       <TahoeSettingRow
         icon={<Moon size={17} strokeWidth={1.85} aria-hidden="true" />}
         title="โหมดมืด"
-        description="ใช้โทนเข้มสำหรับหน้าหลักและแถบนำทาง"
+        description="ใช้พื้นหลังโทนเข้มในแอป"
+        descriptionBelow
         control={<TahoeToggle checked={dark} label="โหมดมืด" onChange={() => setTheme(dark ? "light" : "dark")} />}
       />
     </TahoeSection>

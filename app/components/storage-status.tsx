@@ -1,15 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ChevronRight, HardDrive, X } from "lucide-react";
 import { authFetch } from "@/lib/auth/fetch";
-import { formatStorageBytes, storagePercentage, type ProviderStorageStatus } from "@/lib/storage-status";
-import type { StorageUsage } from "@/lib/cloud-storage";
-import {
-  CLOUD_TIER_REQUIRED_MESSAGE,
-  SELECTED_STORAGE_LIMIT_BYTES,
-  formatPersonalMb,
-  type AccountSummary,
-  type TierKey,
-} from "@/app/components/tier-panel";
+import { formatStorageBytes, type ProviderStorageStatus } from "@/lib/storage-status";
+import type { PersonalStorageUsage, StorageUsage } from "@/lib/cloud-storage";
+import { TahoeSettingRow } from "./settings-ui";
+import { CLOUD_TIER_REQUIRED_MESSAGE, SELECTED_STORAGE_LIMIT_BYTES, type AccountSummary, type TierKey } from "./tier-panel";
 
 interface StorageStatusResponse {
   cloudAllowed?: boolean;
@@ -17,6 +14,7 @@ interface StorageStatusResponse {
   usedBytes?: number | null;
   personalLimitBytes?: number | null;
   limitBytes?: number | null;
+  personalUsage?: PersonalStorageUsage | null;
   personal?: { usedBytes?: number | null; limitBytes?: number | null } | null;
   storage?: { usedBytes?: number | null; limitBytes?: number | null } | null;
   supabase?: ProviderStorageStatus | null;
@@ -28,131 +26,252 @@ interface StorageStatusResponse {
   checkedAt?: string;
 }
 
+function firstBytes(...values: Array<number | null | undefined>): number | null {
+  return values.find((value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0) ?? null;
+}
+
+function personalBytes(value: number): string {
+  if (value > 0 && value < 1024 * 1024) return formatStorageBytes(value);
+  const amount = value / (1024 * 1024);
+  return `${amount.toLocaleString("th-TH", { maximumFractionDigits: 1 })} MiB`;
+}
+
 function StorageMeter({
   name,
   used,
   limit,
   description,
-  usedText,
-  limitText,
+  displayBytes = formatStorageBytes,
 }: {
   name: string;
   used: number | null;
-  limit: number;
+  limit: number | null;
   description?: string;
-  usedText?: string;
-  limitText?: string;
+  displayBytes?: (bytes: number) => string;
 }) {
-  const percentage = used === null || limit <= 0 ? null : storagePercentage(used, limit);
-  return <article className="storage-status-card">
-    <div className="storage-status-heading"><strong>{name}</strong><span>{percentage === null ? "เช็กไม่ได้" : `${percentage.toFixed(1)}%`}</span></div>
-    <progress aria-label={`พื้นที่ใช้งานของ ${name}`} max={100} value={percentage === null ? 0 : Math.min(100, percentage)} className={percentage !== null && percentage >= 90 ? "is-near-limit" : ""} />
-    <p>{used === null ? "ยังเช็กพื้นที่ไม่ได้แฮะ" : usedText ?? `ใช้ไปแล้ว ${formatStorageBytes(used)}`}<span>{limitText ?? `เต็ม ${formatStorageBytes(limit)}`}</span></p>
-    {description && <small>{description}</small>}
-  </article>;
+  const hasUsage = used !== null && limit !== null && limit > 0;
+  const label = used !== null ? `ใช้ ${displayBytes(used)}${hasUsage ? ` จาก ${displayBytes(limit)}` : ""}` : "ยังตรวจสอบการใช้งานไม่ได้";
+  return (
+    <section className="settings-storage-meter">
+      <h3>{name}</h3>
+      <p className="settings-storage-amount">{label}</p>
+      {hasUsage && (
+        <progress aria-label={`พื้นที่ใช้งานของ ${name}`} aria-valuetext={label} max={limit} value={Math.min(used, limit)} className={used / limit >= .9 ? "is-near-limit" : undefined} />
+      )}
+      {used === null && limit !== null && limit > 0 && <p className="settings-storage-note">ความจุ {displayBytes(limit)}</p>}
+      {description && <p className="settings-storage-note">{description}</p>}
+    </section>
+  );
 }
 
-export function StorageStatusPanel({
-  account,
-  onRequestSelected,
-}: {
-  account?: AccountSummary | null;
-  onRequestSelected?: () => void;
-}) {
+function StorageBreakdown({ categories, quota }: { categories: StorageUsage | null | undefined; quota: StorageUsage | null | undefined }) {
+  const labels = { live2d: "โมเดล Live2D", other: "ฉากและไฟล์อื่น ๆ" };
+  const items = (["live2d", "other"] as const).flatMap((key) => {
+    const used = firstBytes(categories?.[key]?.used);
+    return used === null ? [] : [{ label: labels[key], used, reserved: firstBytes(quota?.[key]?.used) }];
+  });
+  if (!items.length) return null;
+  return (
+    <dl className="settings-storage-categories" aria-label="แยกตามประเภทที่ระบบวัดได้">
+      {items.map(({ label, used, reserved }) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>
+            {formatStorageBytes(used)}
+            {reserved !== null && reserved !== used && <small>นับในโควตา {formatStorageBytes(reserved)}</small>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function StorageStatus({ account, onRequestSelected }: { account?: AccountSummary | null; onRequestSelected?: () => void }) {
   const [status, setStatus] = useState<StorageStatusResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const inFlight = useRef(false);
+  const [refreshing, setRefreshing] = useState(true);
   const controller = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
-    if (inFlight.current || document.hidden) return;
-    inFlight.current = true; setRefreshing(true);
-    const abort = new AbortController(); controller.current = abort;
+    if (controller.current || document.hidden) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setRefreshing(true);
     try {
       const response = await authFetch("/api/storage/status", { cache: "no-store", signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]) });
-      if (!response.ok) throw new Error("ตอนนี้ยังเช็กพื้นที่ไม่ติดแฮะ ลองใหม่อีกแป๊บนะ");
+      if (!response.ok) throw new Error("Storage unavailable");
       const next = await response.json() as StorageStatusResponse;
       if (!abort.signal.aborted) { setStatus(next); setNotice(null); }
     } catch {
-      if (!abort.signal.aborted) setNotice("รีเฟรชล่าสุดไม่สำเร็จ โชว์ข้อมูลล่าสุดที่เช็กได้ให้ก่อนน้า");
-    } finally { inFlight.current = false; if (!abort.signal.aborted) setRefreshing(false); }
+      if (!abort.signal.aborted) setNotice("รีเฟรชล่าสุดไม่สำเร็จ ข้อมูลที่แสดงอาจไม่ใช่ข้อมูลล่าสุด");
+    } finally {
+      if (controller.current === abort) controller.current = null;
+      if (!abort.signal.aborted) setRefreshing(false);
+    }
   }, []);
+
   useEffect(() => {
     const initial = window.setTimeout(() => { void refresh(); }, 0);
-    const timer = window.setInterval(() => { void refresh(); }, 5000);
+    const timer = window.setInterval(() => { void refresh(); }, 5_000);
     const update = () => { void refresh(); };
     window.addEventListener("vivian-storage-changed", update);
     document.addEventListener("visibilitychange", update);
-    return () => { window.clearTimeout(initial); window.clearInterval(timer); controller.current?.abort(); window.removeEventListener("vivian-storage-changed", update); document.removeEventListener("visibilitychange", update); };
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+      controller.current?.abort();
+      controller.current = null;
+      window.removeEventListener("vivian-storage-changed", update);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, [refresh]);
 
-  const effectiveTier = status?.tier ?? account?.tier;
-  const isFree = status?.cloudAllowed === false || effectiveTier === "free";
-  const isSelected = !isFree && effectiveTier === "selected";
+  const tier = status?.tier ?? account?.tier;
+  const isFree = status?.cloudAllowed === false || tier === "free";
 
-  if (isFree) {
-    return <div className="storage-status-panel">
-      <article className="storage-status-card tier-gate-card">
-        <div className="storage-status-heading"><strong>พื้นที่ Cloud R2</strong><span className="tier-badge is-free">Free</span></div>
-        <p className="tier-gate-copy">{CLOUD_TIER_REQUIRED_MESSAGE}</p>
-        <small>โมเดลที่เอาเข้าจากไฟล์ ZIP หรือโฟลเดอร์จะเซฟอยู่ในเครื่องนี้ให้เลย ส่วนฉากสำเร็จรูปก็สลับเล่นได้ตามปกติ</small>
-        {onRequestSelected && (
-          <button type="button" className="floating-option model-import-primary" onClick={onRequestSelected}>
-            ขออัปเป็น Selected
-          </button>
-        )}
-      </article>
-      {notice && <p role="status" className="model-notice">{notice}</p>}
-    </div>;
-  }
-
-  if (isSelected) {
-    const personalUsed =
-      status?.usedBytes ??
-      status?.personal?.usedBytes ??
-      status?.storage?.usedBytes ??
-      status?.r2?.usedBytes ??
-      account?.storage.usedBytes ??
-      null;
-    const personalLimit =
-      status?.personalLimitBytes ??
-      status?.limitBytes ??
-      status?.personal?.limitBytes ??
-      status?.storage?.limitBytes ??
-      status?.r2?.personalLimitBytes ??
-      status?.r2?.limitBytes ??
-      account?.storage.limitBytes ??
-      SELECTED_STORAGE_LIMIT_BYTES;
-    const usedMbLabel = personalUsed === null ? null : `ใช้ไปแล้ว ${formatPersonalMb(personalUsed)}`;
-    const limitMbLabel = `โควตา ${Math.round(personalLimit / (1024 * 1024))} MB`;
-
-    return <div className="storage-status-panel">
-      <p className="floating-note">หน้านี้เช็กพื้นที่บนคลาวด์ส่วนตัวให้อัตโนมัติเรื่อย ๆ เลยน้า</p>
-      <StorageMeter
-        name="Cloud R2 ส่วนตัว"
-        used={personalUsed}
-        limit={personalLimit}
-        usedText={usedMbLabel ? `${usedMbLabel} (${formatPersonalMb(personalUsed!)} / ${Math.round(personalLimit / (1024 * 1024))} MB)` : undefined}
-        limitText={limitMbLabel}
-        description="พื้นที่เก็บโมเดล Live2D กับฉากส่วนตัวของเธอไว้บน Cloud R2 (ได้สูงสุด 512 MB)"
-      />
-      <div className="storage-status-footer">
-        <small>{status?.checkedAt ? `เช็กล่าสุด ${new Date(status.checkedAt).toLocaleTimeString()}` : "กำลังเช็กพื้นที่ให้อยู่…"}</small>
-        <button type="button" className="floating-option" disabled={refreshing} onClick={() => { void refresh(); }}>{refreshing ? "กำลังอัปเดต…" : "รีเฟรช"}</button>
-      </div>
-      {notice && <p role="status" className="model-notice">{notice}</p>}
-    </div>;
-  }
-
-  return <div className="storage-status-panel">
-    <p className="floating-note">หน้านี้จะอัปเดตพื้นที่ให้อัตโนมัติทุก 5 วิเลยนะ</p>
-    <StorageMeter name="ระบบเก็บข้อมูลแชต &amp; ความจำ" used={status?.supabase?.usedBytes ?? null} limit={status?.supabase?.limitBytes ?? 1e9} description="พื้นที่เก็บไฟล์แชตกับความทรงจำต่าง ๆ" />
-    <StorageMeter name="Cloud R2" used={status?.r2?.usedBytes ?? null} limit={status?.r2?.limitBytes ?? 8e9} description={status?.r2?.connected ? "โมเดลกับฉากใช้โควตารวมกัน 8 GB (เหลืออีก 2 GB กันเหนียวไว้ไม่ให้เต็ม)" : "ตอนนี้ยังต่อ Cloud R2 ไม่ได้แฮะ"} />
-    <div className="storage-category-meters">
-      <StorageMeter name="โมเดล Live2D" used={status?.r2?.categories?.live2d.used ?? null} limit={8e9} description={status?.r2?.quotaUsage ? `ใช้พื้นที่โมเดลไปแล้ว ${formatStorageBytes(status.r2.quotaUsage.live2d.used)} จากโควตารวม 8 GB` : "ยังเช็กโควตาอัปโหลดไม่ได้แฮะ"} />
-      <StorageMeter name="ฉากและไฟล์อื่น ๆ" used={status?.r2?.categories?.other.used ?? null} limit={8e9} description={status?.r2?.quotaUsage ? `ใช้พื้นที่ฉาก/ไฟล์อื่นไปแล้ว ${formatStorageBytes(status.r2.quotaUsage.other.used)} จากโควตารวม 8 GB` : "ยังเช็กโควตาอัปโหลดไม่ได้แฮะ"} />
+  return (
+    <div className="settings-storage-content">
+      {isFree ? (
+        <section className="settings-storage-free">
+          <h3>Cloud R2</h3>
+          <p className="settings-storage-amount">ไม่รวมในแพ็กเกจ Free</p>
+          <p className="settings-storage-note">{CLOUD_TIER_REQUIRED_MESSAGE}</p>
+          <p className="settings-storage-note">ยังใช้โมเดลที่เก็บในเครื่องและเลือกฉากสำเร็จรูปได้ตามปกติ</p>
+          {onRequestSelected && <button type="button" className="settings-storage-action-button" onClick={onRequestSelected}>ขออัปเป็น Selected</button>}
+        </section>
+      ) : tier === "selected" ? (
+        <StorageMeter
+          name="Cloud R2 ส่วนตัว"
+          used={firstBytes(status?.usedBytes, status?.personalUsage?.used, status?.personal?.usedBytes, status?.storage?.usedBytes, status?.r2?.usedBytes, account?.storage?.usedBytes)}
+          limit={firstBytes(status?.personalLimitBytes, status?.limitBytes, status?.personalUsage?.limit, status?.personal?.limitBytes, status?.storage?.limitBytes, status?.r2?.personalLimitBytes, status?.r2?.limitBytes, account?.storage?.limitBytes, SELECTED_STORAGE_LIMIT_BYTES)}
+          displayBytes={personalBytes}
+          description="พื้นที่เก็บโมเดลและฉากส่วนตัวบน Cloud R2"
+        />
+      ) : tier === "sorachan" ? (
+        <>
+          <StorageMeter name="Cloud R2 · พื้นที่รวม" used={firstBytes(status?.r2?.usedBytes)} limit={firstBytes(status?.r2?.limitBytes)} description="โมเดลและฉากใช้โควตาร่วมกัน" />
+          <StorageBreakdown categories={status?.r2?.categories} quota={status?.r2?.quotaUsage} />
+          <StorageMeter name="แชตและความจำ · พื้นที่รวม" used={firstBytes(status?.supabase?.usedBytes)} limit={firstBytes(status?.supabase?.limitBytes)} />
+        </>
+      ) : (
+        <p className="settings-storage-note" role="status">{refreshing ? "กำลังตรวจสอบพื้นที่จัดเก็บ…" : "ยังตรวจสอบพื้นที่จัดเก็บไม่ได้"}</p>
+      )}
+      <footer className="settings-storage-footer">
+        <small>{status?.checkedAt ? `อัปเดตล่าสุด ${new Date(status.checkedAt).toLocaleTimeString("th-TH")}` : refreshing ? "กำลังอัปเดต…" : "ยังไม่มีข้อมูลล่าสุด"}</small>
+        <button type="button" className="settings-storage-action-button" disabled={refreshing} onClick={() => { void refresh(); }}>รีเฟรช</button>
+      </footer>
+      {notice && <p role="status" className="settings-storage-note">{notice}</p>}
     </div>
-    <div className="storage-status-footer"><small>{status?.checkedAt ? `เช็กล่าสุด ${new Date(status.checkedAt).toLocaleTimeString()}` : "กำลังเช็กพื้นที่ให้อยู่…"}</small><button type="button" className="floating-option" disabled={refreshing} onClick={() => { void refresh(); }}>{refreshing ? "กำลังอัปเดต…" : "รีเฟรช"}</button></div>
-    {notice && <p role="status" className="model-notice">{notice}</p>}
-  </div>;
+  );
+}
+
+export function StorageSettings({
+  account,
+  onRequestSelected,
+  openOnMount = false,
+}: {
+  account?: AccountSummary | null;
+  onRequestSelected?: () => void;
+  openOnMount?: boolean;
+}) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const fallbackRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<{ element: HTMLElement; top: number } | null>(null);
+  const startY = useRef<number | null>(null);
+  const backdropDown = useRef(false);
+  const restoreFocus = useRef(true);
+  const [open, setOpen] = useState(false);
+
+  const show = useCallback(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) return;
+    const trigger = fallbackRef.current?.querySelector<HTMLButtonElement>("button");
+    const focused = document.activeElement;
+    openerRef.current = focused === trigger ? trigger ?? null : null;
+    const scroller = trigger?.closest<HTMLElement>(".floating-panel-body");
+    scrollRef.current = scroller ? { element: scroller, top: scroller.scrollTop } : null;
+    restoreFocus.current = true;
+    dialog.showModal();
+    setOpen(true);
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    if (!openOnMount) return;
+    const frame = window.requestAnimationFrame(show);
+    return () => window.cancelAnimationFrame(frame);
+  }, [openOnMount, show]);
+
+  useEffect(() => {
+    if (!open) return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = overflow; };
+  }, [open]);
+
+  function close() {
+    dialogRef.current?.close();
+  }
+
+  function onClose() {
+    setOpen(false);
+    const opener = openerRef.current ?? fallbackRef.current?.querySelector("button");
+    const scroll = scrollRef.current;
+    const refocus = restoreFocus.current;
+    window.requestAnimationFrame(() => {
+      if (scroll?.element.isConnected) scroll.element.scrollTop = scroll.top;
+      if (refocus && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    });
+  }
+
+  return (
+    <div className="settings-storage-entry" ref={fallbackRef}>
+      <TahoeSettingRow
+        icon={<HardDrive size={17} strokeWidth={1.85} aria-hidden="true" />}
+        title="พื้นที่จัดเก็บ"
+        description="ดูการใช้งานและโควตาพื้นที่คลาวด์"
+        descriptionBelow
+        control={<ChevronRight size={17} aria-hidden="true" />}
+        onClick={show}
+      />
+      <dialog
+        ref={dialogRef}
+        className="settings-storage-sheet"
+        aria-labelledby={titleId}
+        onClose={onClose}
+        onCancel={(event) => { event.preventDefault(); close(); }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); close(); }
+        }}
+        onPointerDown={(event) => { backdropDown.current = event.target === event.currentTarget; }}
+        onClick={(event) => {
+          if (backdropDown.current && event.target === event.currentTarget) close();
+          backdropDown.current = false;
+        }}
+      >
+        <section className="settings-storage-sheet-panel">
+          <div
+            className="settings-storage-grip-area"
+            aria-hidden="true"
+            onPointerDown={(event) => { if (event.button === 0) { startY.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); } }}
+            onPointerUp={(event) => { if (startY.current !== null && event.clientY - startY.current >= 45) close(); startY.current = null; }}
+            onPointerCancel={() => { startY.current = null; }}
+          ><span /></div>
+          <header className="settings-storage-sheet-head">
+            <h2 id={titleId}>พื้นที่จัดเก็บ</h2>
+            <button type="button" ref={closeRef} aria-label="ปิดพื้นที่จัดเก็บ" onClick={close}><X size={19} aria-hidden="true" /></button>
+          </header>
+          <div className="settings-storage-sheet-body">
+            {open && <StorageStatus account={account} onRequestSelected={onRequestSelected ? () => {
+              restoreFocus.current = false;
+              close();
+              onRequestSelected();
+            } : undefined} />}
+          </div>
+        </section>
+      </dialog>
+    </div>
+  );
 }

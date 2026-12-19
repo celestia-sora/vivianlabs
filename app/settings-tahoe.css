@@ -1998,3 +1998,534 @@
     animation: none !important;
   }
 }
+
+/* The Settings skin is opt-in. Character and its live previews never get it. */
+.menu-window.is-rounded-settings .settings-route-back { display: none; }
+
+.menu-window.is-rounded-settings .tahoe-row-help {
+  margin: 6px 16px 8px;
+  color: var(--vivian-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.menu-window.is-rounded-settings .tahoe-row-wrap + .tahoe-row-wrap,
+.menu-window.is-rounded-settings .tahoe-row-wrap + .settings-storage-entry,
+.menu-window.is-rounded-settings .settings-storage-entry + .tahoe-row {
+  border-top: 1px solid var(--vivian-border-subtle);
+}
+
+@media (max-width: 600px), (max-width: 900px) and (max-height: 480px) and (pointer: coarse) {
+  html:not([data-vivian-theme="dark"]) .companion-shell .menu-window.is-rounded-settings,
+  .companion-shell .menu-window.is-rounded-settings {
+    --vivian-bg: #f8f8f8;
+    --vivian-surface: #fff;
+    --vivian-elevated: #f0f0f1;
+    --vivian-hover: #e8e8ea;
+    --vivian-text: #1b1c1e;
+    --vivian-text-secondary: #555861;
+    --vivian-accent: #225c8c;
+    --vivian-accent-hover: #164c77;
+    --vivian-border: rgb(23 26 31 / .13);
+    --vivian-border-subtle: rgb(23 26 31 / .09);
+    --vivian-radius-input: 17px;
+    --vivian-radius-md: 21px;
+    --vivian-radius-lg: 24px;
+    --settings-primary-ink: #fff;
+    --settings-switch-on: #222327;
+    --settings-switch-on-thumb: #fff;
+    --settings-switch-off: #d0d1d5;
+    --settings-switch-off-thumb: #fff;
+    --settings-head-glass: rgb(248 248 248 / .86);
+    --color-background: var(--vivian-bg);
+    --color-foreground: var(--vivian-text);
+    --color-muted: var(--vivian-elevated);
+    --color-muted-foreground: var(--vivian-text-secondary);
+    --color-primary: var(--vivian-surface);
+    --color-primary-foreground: var(--vivian-text);
+    --color-secondary: var(--vivian-elevated);
+    --color-secondary-foreground: var(--vivian-text);
+    --color-border: var(--vivian-border);
+    --color-ring: var(--vivian-accent);
+    color-scheme: light;
+  }
+
+  [data-vivian-theme="dark"] .companion-shell .menu-window.is-rounded-settings {
+    --vivian-bg: #080809;
+    --vivian-surface: #2c2c2e;
+    --vivian-elevated: #303033;
+    --vivian-hover: #37373b;
+    --vivian-text: #f5f5f6;
+    --vivian-text-secondary: #babac0;
+    --vivian-accent: #b5d9fa;
+    --vivian-accent-hover: #d3e9ff;
+    --vivian-border: rgb(255 255 255 / .16);
+    --vivian-border-subtle: rgb(255 255 255 / .11);
+    --settings-primary-ink: #161618;
+    --settings-switch-on: #f8f8f8;
+    --settings-switch-on-thumb: #242425;
+    --settings-switch-off: #505055;
+    --settings-switch-off-thumb: #e6e6e8;
+    --settings-head-glass: rgb(8 8 9 / .84);
+    color-scheme: dark;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings { --settings-head-overlap: 0px; }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head {
+    position: relative;
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr) 46px;
+    grid-template-areas: "back title actions";
+    align-items: center;
+    gap: 5px;
+    min-height: 58px;
+    padding: 6px max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+    border: 0;
+    background: var(--vivian-bg);
+    z-index: 4;
+  }
+
+  .companion-shell.is-settings-surface .menu-window.is-rounded-settings .floating-panel-head {
+    grid-template-columns: 92px minmax(0, 1fr) 92px;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head .tahoe-head-title {
+    grid-area: title;
+    justify-self: stretch;
+    min-width: 0;
+    margin: 0;
+    text-align: center;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .tahoe-head-title :is(small, .tahoe-head-subtitle) {
+    display: none;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -.024em;
+    line-height: 1.28;
+    overflow-wrap: anywhere;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > :is(.settings-route-back, .settings-back, .settings-menu-button, button:last-child) {
+    display: grid;
+    place-items: center;
+    position: static;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    transform: none;
+    border: 1px solid var(--vivian-border);
+    border-radius: 50%;
+    background: var(--vivian-surface);
+    color: var(--vivian-text);
+    box-shadow: none;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > :is(.settings-route-back, .settings-back) {
+    grid-area: back;
+    justify-self: start;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > button:last-child {
+    grid-area: actions;
+    justify-self: end;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > .settings-menu-button {
+    grid-area: actions;
+    justify-self: start;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > :is(a, button):hover {
+    background: var(--vivian-hover);
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-body {
+    margin-top: calc(0px - var(--settings-head-overlap));
+    padding: calc(13px + var(--settings-head-overlap)) max(20px, env(safe-area-inset-right)) 27px max(20px, env(safe-area-inset-left));
+    scroll-padding-top: var(--settings-head-overlap);
+  }
+
+  .menu-window.is-rounded-settings #vivian-personality {
+    scroll-margin-block-start: 12px;
+  }
+
+  .companion-shell .menu-window.is-rounded-settings .tahoe-content-inner {
+    gap: 19px;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-section {
+    gap: 8px;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-section-header {
+    padding-inline: 16px;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-section-header h3 {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--vivian-text-secondary);
+  }
+
+  .menu-window.is-rounded-settings .tahoe-section-header p {
+    margin-block: 4px 3px;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-group {
+    gap: 12px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    overflow: visible;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row {
+    min-height: 54px;
+    gap: 8px;
+    padding: 7px 16px;
+    border: 1px solid var(--vivian-border);
+    border-radius: 23px;
+    background: var(--vivian-surface);
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row.is-interactive:hover:not(:disabled) {
+    background: var(--vivian-hover);
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row-icon {
+    display: none;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row-copy strong {
+    font-size: 16px;
+    line-height: 1.3;
+    font-weight: 520;
+    overflow-wrap: anywhere;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row-control {
+    gap: 5px;
+    min-width: 0;
+    max-width: 51%;
+    font-size: 14px;
+    text-align: right;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row-control svg {
+    flex: none;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-value-pill {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--vivian-text-secondary);
+    font-size: 14px;
+    font-weight: 450;
+    overflow-wrap: anywhere;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-row-help {
+    margin-block: 7px 3px;
+  }
+
+  .menu-window.is-rounded-settings :is(.tahoe-row-wrap, .settings-storage-entry, .tahoe-row) + :is(.tahoe-row-wrap, .settings-storage-entry) {
+    border-top: 0;
+  }
+
+  .menu-window.is-rounded-settings .settings-storage-entry + .tahoe-row {
+    border-top: 1px solid var(--vivian-border);
+  }
+
+  .menu-window.is-rounded-settings .tahoe-toggle {
+    width: 51px;
+    height: 31px;
+    background: var(--settings-switch-off);
+    border-color: var(--vivian-border);
+  }
+
+  .menu-window.is-rounded-settings .tahoe-toggle.is-checked {
+    background: var(--settings-switch-on);
+    border-color: var(--settings-switch-on);
+  }
+
+  .menu-window.is-rounded-settings .tahoe-toggle-thumb {
+    width: 24px;
+    height: 24px;
+    background: var(--settings-switch-off-thumb);
+    box-shadow: none;
+  }
+
+  .menu-window.is-rounded-settings .tahoe-toggle.is-checked .tahoe-toggle-thumb {
+    transform: translateX(20px);
+    background: var(--settings-switch-on-thumb);
+  }
+
+  .menu-window.is-rounded-settings :is(.floating-menu-list .floating-nav-item, .conversation-row, .memory-list article, .memory-summary-card, .custom-instructions, .account-settings) {
+    min-width: 0;
+    border-radius: 21px;
+    background: var(--vivian-surface);
+  }
+
+  .menu-window.is-rounded-settings .floating-menu-list .floating-nav-item {
+    min-height: 52px;
+    border: 1px solid var(--vivian-border);
+  }
+
+  .menu-window.is-rounded-settings .conversation-row.is-selected { background: var(--vivian-hover); }
+
+  .menu-window.is-rounded-settings .floating-option.model-import-primary { color: var(--settings-primary-ink); }
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .companion-shell .menu-window.is-rounded-settings { --settings-head-overlap: 14px; }
+
+    .companion-shell .floating-overlay.is-visible:not([inert]) .menu-window.is-rounded-settings:not(:has(.settings-storage-sheet[open])) .floating-panel-head {
+      background: var(--settings-head-glass);
+      -webkit-backdrop-filter: blur(13px) saturate(115%);
+      backdrop-filter: blur(13px) saturate(115%);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    .companion-shell .menu-window.is-rounded-settings { --settings-head-overlap: 0px; }
+
+    .companion-shell .floating-overlay.is-visible:not([inert]) .menu-window.is-rounded-settings .floating-panel-head {
+      background: var(--vivian-bg);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* Native dialog: top-layer focus trap, an independently scrollable sheet,
+   and an opaque background so Storage never stacks another blur. */
+.settings-storage-entry { min-width: 0; }
+
+.settings-storage-sheet {
+  --storage-bg: #f7f7f8;
+  --storage-ink: #1a1b1e;
+  --storage-muted: #5a5d66;
+  --storage-row: #fff;
+  --storage-edge: rgb(25 28 34 / .15);
+  --storage-track: #dbdde3;
+  --storage-fill: #24282f;
+  --storage-focus: #1a6199;
+  --storage-warning: #b44b25;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--storage-ink);
+  font: 15px/1.45 var(--vs-font);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  color-scheme: light;
+}
+
+.settings-storage-sheet[open] { display: flex; align-items: flex-end; justify-content: center; }
+
+[data-vivian-theme="dark"] .settings-storage-sheet {
+  --storage-bg: #2c2c2e;
+  --storage-ink: #f9f9fa;
+  --storage-muted: #bebec4;
+  --storage-row: #2c2c2e;
+  --storage-edge: rgb(255 255 255 / .19);
+  --storage-track: #454548;
+  --storage-fill: #f8f8f8;
+  --storage-focus: #b4dbff;
+  --storage-warning: #ffb192;
+  color-scheme: dark;
+}
+
+.settings-storage-sheet::backdrop { background: rgb(0 0 0 / .65); }
+
+.settings-storage-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 580px);
+  height: min(94dvh, 780px);
+  max-height: calc(100dvh - max(15px, env(safe-area-inset-top)));
+  overflow: hidden;
+  border: 1px solid var(--storage-edge);
+  border-bottom: 0;
+  border-radius: 30px 30px 0 0;
+  background: var(--storage-bg);
+  box-shadow: 0 -12px 44px rgb(0 0 0 / .19);
+}
+
+.settings-storage-grip-area {
+  flex: 0 0 35px;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+
+.settings-storage-grip-area span {
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--storage-edge);
+}
+
+.settings-storage-sheet-head {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  min-height: 50px;
+  padding: 0 max(15px, env(safe-area-inset-right)) 4px max(15px, env(safe-area-inset-left));
+}
+
+.settings-storage-sheet-head h2 {
+  grid-column: 2;
+  margin: 0;
+  color: inherit;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.settings-storage-sheet-head button {
+  grid-column: 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--storage-edge);
+  border-radius: 50%;
+  background: var(--storage-row);
+  color: inherit;
+  cursor: pointer;
+}
+
+.settings-storage-sheet :is(button, a):focus-visible {
+  outline: 2px solid var(--storage-focus);
+  outline-offset: 2px;
+}
+
+.settings-storage-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 15px max(21px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(21px, env(safe-area-inset-left));
+}
+
+.settings-storage-content { display: flex; flex-direction: column; gap: 19px; }
+
+.settings-storage-meter, .settings-storage-free { display: grid; gap: 7px; }
+
+.settings-storage-content h3 {
+  margin: 0;
+  color: var(--storage-muted);
+  font-size: 14px;
+  font-weight: 520;
+}
+
+.settings-storage-amount {
+  margin: 0;
+  color: var(--storage-ink);
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.settings-storage-meter progress {
+  display: block;
+  width: 100%;
+  height: 11px;
+  margin-block: 4px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--storage-track);
+  color: var(--storage-fill);
+  accent-color: var(--storage-fill);
+}
+
+.settings-storage-meter progress::-webkit-progress-bar { background: var(--storage-track); }
+.settings-storage-meter progress::-webkit-progress-value { border-radius: 999px; background: var(--storage-fill); }
+.settings-storage-meter progress::-moz-progress-bar { border-radius: 999px; background: var(--storage-fill); }
+.settings-storage-meter progress.is-near-limit::-webkit-progress-value { background: var(--storage-warning); }
+.settings-storage-meter progress.is-near-limit::-moz-progress-bar { background: var(--storage-warning); }
+
+.settings-storage-note {
+  margin: 0;
+  color: var(--storage-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.settings-storage-categories {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--storage-edge);
+  border-radius: 23px;
+  background: var(--storage-row);
+}
+
+.settings-storage-categories > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 9px 15px;
+}
+
+.settings-storage-categories > div + div { border-top: 1px solid var(--storage-edge); }
+.settings-storage-categories :is(dt, dd) { margin: 0; overflow-wrap: anywhere; }
+.settings-storage-categories dd { color: var(--storage-muted); text-align: right; }
+.settings-storage-categories dd small { display: block; font-size: 11px; }
+
+.settings-storage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--storage-edge);
+}
+
+.settings-storage-footer small { color: var(--storage-muted); }
+
+.settings-storage-action-button {
+  justify-self: start;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--storage-edge);
+  border-radius: 999px;
+  background: var(--storage-row);
+  color: var(--storage-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-storage-action-button:disabled { cursor: wait; opacity: .55; }
+
+@media (forced-colors: active) {
+  .settings-storage-meter progress { appearance: auto; }
+}

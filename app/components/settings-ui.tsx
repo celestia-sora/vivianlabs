@@ -102,6 +102,7 @@ export function TahoeSettingRow({
   icon,
   title,
   description,
+  descriptionBelow,
   control,
   onClick,
   disabled,
@@ -109,38 +110,36 @@ export function TahoeSettingRow({
   icon?: ReactNode;
   title: string;
   description?: string;
+  descriptionBelow?: boolean;
   control?: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
 }) {
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        className="tahoe-row is-interactive"
-        onClick={onClick}
-        disabled={disabled}
-      >
-        {icon && <span className="tahoe-row-icon" aria-hidden="true">{icon}</span>}
-        <span className="tahoe-row-copy">
-          <strong>{title}</strong>
-          {description && <small>{description}</small>}
-        </span>
-        {control && <span className="tahoe-row-control">{control}</span>}
-      </button>
-    );
-  }
+  const helperId = useId();
+  const helper = descriptionBelow ? description : undefined;
+  const inline = helper ? undefined : description;
 
-  return (
+  const row = onClick ? (
+    <button type="button" className="tahoe-row is-interactive" onClick={onClick} disabled={disabled} aria-describedby={helper ? helperId : undefined}>
+      {icon && <span className="tahoe-row-icon" aria-hidden="true">{icon}</span>}
+      <span className="tahoe-row-copy">
+        <strong>{title}</strong>
+        {inline && <small>{inline}</small>}
+      </span>
+      {control && <span className="tahoe-row-control">{control}</span>}
+    </button>
+  ) : (
     <div className="tahoe-row">
       {icon && <span className="tahoe-row-icon" aria-hidden="true">{icon}</span>}
       <div className="tahoe-row-copy">
         <strong>{title}</strong>
-        {description && <small>{description}</small>}
+        {inline && <small>{inline}</small>}
       </div>
       {control && <div className="tahoe-row-control">{control}</div>}
     </div>
   );
+
+  return helper ? <div className="tahoe-row-wrap">{row}<p id={helperId} className="tahoe-row-help">{helper}</p></div> : row;
 }
 
 export interface TahoeSelectOption<T extends string = string> {

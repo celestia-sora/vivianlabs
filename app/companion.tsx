@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import type { LightingMode } from "@/lib/avatar-3d-engine";
 import { useAvatar3D } from "@/lib/use-avatar-3d";
 import { captureModelRestState, restoreModelRestState, type ModelRestState, type CubismRestModel } from "@/lib/model-rest-state";
@@ -47,7 +48,7 @@ import type { SpeechLanguage } from "@/lib/voice-preferences";
 import { useSceneLibrary } from "@/lib/use-scene-library";
 import { SceneManager } from "@/app/components/scene-manager";
 import { SceneBackground } from "@/app/components/scene-background";
-import { StorageStatusPanel } from "@/app/components/storage-status";
+import { StorageSettings } from "@/app/components/storage-status";
 import {
   CLOUD_TIER_REQUIRED_MESSAGE,
   LimitReachedModal,
@@ -63,6 +64,7 @@ import {
   type TierKey,
 } from "@/app/components/tier-panel";
 import {
+  ArrowLeft,
   ArrowUp,
   ChevronRight,
   Globe,
@@ -3024,6 +3026,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     { key: "status", label: "สิทธิ์ & พื้นที่", icon: "status" },
     { key: "settings", label: "ตั้งค่า", icon: "config" },
   ];
+  const currentLanguageLabel = speechLanguage === "global" ? "ทุกภาษา" : LANGUAGE_OPTIONS.find((option) => option.code === speechLanguage)?.label ?? speechLanguage.toUpperCase();
   const panelDescriptions: Record<Panel, string> = {
     conversations: "ดูประวัติการคุย ค้นหาแชตเก่า หรือเปิดแชตขึ้นมาคุยต่อ",
     memories: "ความสัมพันธ์ ความรู้สึก และสิ่งที่ Vivian จดจำเกี่ยวกับเธอ",
@@ -3199,7 +3202,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     {callOverlay}
     <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${!isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={closeMenu} aria-label="ปิดเมนู" />
-      <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
+      <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${panel === "character" ? "" : " is-rounded-settings"}`}>
         <section className="floating-panel" role={isSettings ? undefined : "dialog"} aria-modal={isSettings ? undefined : !(panel === "character" && (characterTab === "expression" || characterTab === "pose"))} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
           <aside className="tahoe-sidebar" aria-label="Vivian Preferences Navigation">
             <div className="tahoe-sidebar-top">
@@ -3282,8 +3285,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           </aside>
           <div className="tahoe-main">
           <div className="floating-panel-head">
+            {isSettings && panel !== "character" && (
+              <Link href="/more" className="settings-route-back" aria-label="กลับไปหน้า More"><ArrowLeft size={22} aria-hidden="true" /></Link>
+            )}
             {isSettings && <SidebarButton className="settings-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />}
-            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>}
+            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู">{panel === "character" ? <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg> : <ArrowLeft size={22} aria-hidden="true" />}</button>}
             <button
               type="button"
               className="tahoe-sidebar-expand"
@@ -3704,6 +3710,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     icon={muted ? <VolumeX size={17} strokeWidth={1.85} /> : <Volume2 size={17} strokeWidth={1.85} />}
                     title="เสียง Vivian"
                     description={muted ? "ปิดเสียงพูดชั่วคราว (ยังอ่านข้อความได้ปกติ)" : "เปิดเสียงพูดของ Vivian ตามปกติ"}
+                    descriptionBelow
                     control={
                       <TahoeToggle
                         checked={!muted}
@@ -3716,13 +3723,15 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     icon={<Globe size={17} strokeWidth={1.85} />}
                     title="ภาษาที่พูด"
                     description="ใช้ภาษาเดียวกันทั้งตอนฟังเสียงและตอนตอบกลับ"
+                    descriptionBelow
                     onClick={() => setLanguageOpen(true)}
-                    control={<><span className="tahoe-value-pill">{speechLanguage.toUpperCase()}</span><ChevronRight size={16} /></>}
+                    control={<><span className="tahoe-value-pill">{currentLanguageLabel}</span><ChevronRight size={16} /></>}
                   />
                   <TahoeSettingRow
                     icon={<Mic size={17} strokeWidth={1.85} />}
                     title="ไมโครโฟน"
                     description={liveMode || recording ? "กำลังเปิด Live Mode ฟังเสียงต่อเนื่อง…" : "กดเพื่อเปิด Live Mode พูดคุยด้วยเสียง"}
+                    descriptionBelow
                     onClick={toggleRecording}
                     control={<span className="tahoe-value-pill">{liveMode || recording ? "Live อยู่" : "กดเพื่อพูด"}</span>}
                   />
@@ -3755,9 +3764,26 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 </>}
               </>;
             })()}
-             {panel === "status" && <StorageStatusPanel account={account} onRequestSelected={() => setRequestModalOpen(true)}/>}
+            {panel === "status" && <StorageSettings openOnMount account={account} onRequestSelected={() => setRequestModalOpen(true)} />}
               {panel === "settings" && <>
                 <VivianThemeSetting />
+                <TahoeSection title="ทั่วไป">
+                  <TahoeSettingRow
+                    icon={<Globe size={17} strokeWidth={1.85} />}
+                    title="ภาษาที่คุยกัน"
+                    description="ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบ"
+                    descriptionBelow
+                    onClick={() => setLanguageOpen(true)}
+                    control={<><span className="tahoe-value-pill">{currentLanguageLabel}</span><ChevronRight size={16} /></>}
+                  />
+                  <StorageSettings account={account} onRequestSelected={() => setRequestModalOpen(true)} />
+                  <TahoeSettingRow
+                    icon={<Info size={17} strokeWidth={1.85} />}
+                    title="เกี่ยวกับ Vivian"
+                    onClick={() => setInfoOpen(true)}
+                    control={<ChevronRight size={16} />}
+                  />
+                </TahoeSection>
                 <TierSettingsCard account={account} accountEmail={accountEmail} accountId={accountId} loading={accountLoading} onOpenRequest={() => setRequestModalOpen(true)} />
                 <UserProfileSettingsCard
                   profile={userProfile}
@@ -3769,22 +3795,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   <SorachanAdminPanel onAccountChanged={() => { void refreshAccount(); }} />
                 )}
                 <div className="custom-instructions"><strong>เริ่มใหม่กับ Vivian (รีเซ็ต)</strong><p>ลบความจำ ฟีล ความสนิท และประวัติแชตทั้งหมดออกให้โล่งเลย — แต่สไตล์คุยส่วนตัวที่เธอเซ็ตไว้ยังอยู่ครบนะ</p>{resetConfirming ? <div role="alertdialog" aria-label="ยืนยันรีเซ็ต Vivian"><p>ถ้ากดยืนยัน ความจำกับแชตทั้งหมดจะหายถาวรเลยนะ แต่น้องโมเดล การตั้งค่าเสียง แล้วก็บัญชียังอยู่ครบ</p><button type="button" className="floating-option" disabled={sending || resetting} onClick={() => { void resetVivian(); }}>จัดเลย ล้างใหม่</button><button type="button" className="floating-option" onClick={() => setResetConfirming(false)}>ยกเลิก</button></div> : <button type="button" className="floating-option" disabled={sending || resetting} onClick={() => setResetConfirming(true)}>{resetting ? "กำลังล้างให้อยู่…" : "รีเซ็ตความจำและเริ่มคุยใหม่"}</button>}{resetNotice && <p role="status">{resetNotice}</p>}</div><div ref={personalityRef} id="vivian-personality" className="custom-instructions"><strong>ปรับนิสัย &amp; สไตล์การคุยของ Vivian</strong><p>อยากให้ Vivian พูดจาแนวไหน ขี้อ้อนขึ้น ขี้แซวขึ้น หรือเม้าท์แบบไหน พิมพ์บอกตรงนี้ได้เลย น้องจะปรับตามใจเธอเป็นหลักเลยนะ (ส่วนกติกาพื้นฐานของระบบยังเหมือนเดิม)</p><textarea aria-label="ปรับนิสัยและสไตล์การคุยของ Vivian" value={customInstructions} maxLength={2000} onChange={(event) => updateCustomInstructions(event.target.value)} placeholder="เช่น: อยากให้ Vivian คุยเป็นกันเอง ชอบแซวแบบน่ารัก เล่นมุกเก่ง ๆ ไม่ต้องคอยถามปิดท้ายทุกประโยค..."/><div className="custom-instructions-actions"><button type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => { void saveCustomInstructions(); }}>{savingCustomInstructions ? "กำลังเซฟ…" : "เซฟเลย"}</button><button type="button" className="floating-option" disabled={savingCustomInstructions || !savedCustomInstructions} onClick={() => { void clearCustomInstructions(); }}>ล้างที่ตั้งไว้</button><span role="status">{customInstructionsNotice || (!customInstructionsSynced ? "กำลังซิงก์…" : customInstructionsDirty ? "ยังไม่ได้เซฟนะ" : "ซิงก์ครบทุกเครื่องแล้ว")}</span><span role="status">{customInstructions.length} / 2000</span></div>{customInstructionVersions.length > 1 && <div className="custom-instruction-versions"><span>ที่เคยเซฟไว้ก่อนหน้า</span>{customInstructionVersions.slice(1, 4).map((v) => <button key={v.id} type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => restoreCustomInstructions(v.instructions)}>ย้อนกลับไปใช้อันเมื่อ {new Date(v.created_at).toLocaleString("th-TH")}</button>)}</div>}</div>
-                <TahoeSection title="ทั่วไปและข้อมูลแอป">
-                  <TahoeSettingRow
-                    icon={<Globe size={17} strokeWidth={1.85} />}
-                    title="ภาษาที่คุยกัน"
-                    description="ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบเลย"
-                    onClick={() => setLanguageOpen(true)}
-                    control={<><span className="tahoe-value-pill">{speechLanguage.toUpperCase()}</span><ChevronRight size={16} /></>}
-                  />
-                  <TahoeSettingRow
-                    icon={<Info size={17} strokeWidth={1.85} />}
-                    title="เกี่ยวกับ Vivian"
-                    description="ข้อมูลเวอร์ชันและรายละเอียดของแอป"
-                    onClick={() => setInfoOpen(true)}
-                    control={<ChevronRight size={16} />}
-                  />
-                </TahoeSection>
               </>}
             {panel === "settings" && <div className="account-settings"><div><small>ล็อกอินด้วยบัญชี</small><p>{accountEmail || "กำลังเช็กบัญชีให้อยู่…"}</p></div><button type="button" onClick={async () => { const token = getAuthToken(); try { window.localStorage.removeItem("vivian_auth_token"); for (const key of [CONVERSATIONS_KEY, "vivian-active-conversation", "vivian-checkin-date", "vivian-streak", "vivian-user-profile-user", "vivian-custom-instructions-user"]) window.localStorage.removeItem(key); } catch { /* storage unavailable */ } if (token) { try { await fetch("https://vivianauth.celestiasora.workers.dev/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }); } catch { /* best effort */ } } window.location.assign("/login?logged_out=1"); }}>ออกจากระบบ <span aria-hidden="true">↗</span></button></div>}
             </div>
