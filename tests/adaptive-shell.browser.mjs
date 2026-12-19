@@ -117,7 +117,18 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         await stage.waitFor();
         const stageBounds = await stage.boundingBox();
         assert.ok(stageBounds);
-        assert.ok(Math.abs(stageBounds.x - (desktop ? 104 : name === "phone" ? 0 : 84)) < 2, name);
+        const expectedRailWidth = desktop ? 76 : name === "phone" ? 0 : 84;
+        assert.ok(Math.abs(stageBounds.x - expectedRailWidth) < 2, name);
+        assert.ok(Math.abs(stageBounds.width - (options.viewport.width - expectedRailWidth)) < 2, name);
+        if (desktop) {
+          const companionRail = page.getByRole("navigation", { name: "Main", exact: true });
+          const railBounds = await companionRail.boundingBox();
+          const tabBounds = await companionRail.getByRole("link", { name: "Companion", exact: true }).boundingBox();
+          assert.equal(railBounds?.width, 76);
+          assert.equal(tabBounds?.width, 62);
+          assert.equal(tabBounds?.height, 58);
+          assert.ok(tabBounds.x >= railBounds.x && tabBounds.x + tabBounds.width <= railBounds.x + railBounds.width);
+        }
         assert.equal(await stage.locator(".composer-pill").count(), 1);
         if (name === "phone") {
           const link = (label) => page.getByRole("navigation", { name: "Main", exact: true })

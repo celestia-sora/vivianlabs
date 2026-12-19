@@ -87,7 +87,7 @@
   .vs-page .vs-drawer .vs-desktop-brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 17px; font-size: 16px; font-weight: 680; }
   .vs-page .vs-desktop-brand img { border-radius: 7px; }
 
-  .companion-shell:not(.is-settings-surface) { --vivian-side: 104px; }
+  .companion-shell:not(.is-settings-surface) { --vivian-side: 76px; }
   .companion-shell:not(.is-settings-surface) .companion-stage {
     --vivian-tools-column: clamp(300px, 30vw, 460px);
     --vivian-dock-edge: max(26px, env(safe-area-inset-right));
