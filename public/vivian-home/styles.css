@@ -1,29 +1,33 @@
 /* ==========================================================================
    Celestia Studio Present: Meet Vivian
-   Flat Pastel Pink & Pastel Lavender Poster System (Zero Gradients)
+   Pastel rose in light mode; charcoal and pale pink in dark mode
    ========================================================================== */
 
 :root {
-  /* Core Palette — Pure flat pastel pinks, lavenders, and deep plum ink */
-  --bg: #FFE9F2;
-  --surface: #FFD5E6;
-  --ink: #2C1333;
-  --muted: #5F3868;
-  --accent: #C7327A;
-  --accent-strong: #941956;
-  --accent-ink: #FFF8FB;
+  color-scheme: light;
+  --bg: #fff6fa;
+  --surface: #fbe0ed;
+  --ink: #341b2a;
+  --muted: #674353;
+  --accent: #a33567;
+  --accent-strong: #84264f;
+  --accent-ink: #fff6fa;
 
-  /* Chapter Fields */
-  --field-blush: #FFF5F9;
-  --field-pink: #FFD5E6;
-  --field-sakura: #FFC7DE;
-  --field-lilac: #EDE3FF;
-  --field-wisteria: #DFCFFE;
-  --field-lavender: #E2D2FF;
-  --field-plum: #2C1333;
-  --field-plum-row: #3E1C48;
-  --field-plum-ink: #FFE9F2;
-  --field-plum-soft: #E5D4FF;
+  /* Chapter slots keep the original poster composition. */
+  --field-blush: #fffafd;
+  --field-pink: #fbe0ed;
+  --field-sakura: #f5c4dc;
+  --field-lilac: #fceaf3;
+  --field-wisteria: #f7d5e6;
+  --field-lavender: #f9daea;
+  --field-plum: #f1d4e3;
+  --field-plum-row: #f9e8f1;
+  --field-plum-ink: #341b2a;
+  --field-plum-soft: #674353;
+  --field-plum-highlight: #84264f;
+  --sticker-bg: #fff6fa;
+  --sticker-hover: #fbdced;
+  --sticker-ink: #341b2a;
 
   /* Typography — Two brand faces only */
   --font-display: "Mali", "Noto Sans Thai", system-ui, sans-serif;
@@ -53,6 +57,33 @@
   --t-hover: 180ms;
   --t-reveal: 760ms;
   --stagger-line: 90ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #19191b;
+    --surface: #262629;
+    --ink: #f9e9f1;
+    --muted: #d5b5c5;
+    --accent: #f5c4dc;
+    --accent-strong: #ffd6e9;
+    --accent-ink: #291b23;
+    --field-blush: #27272a;
+    --field-pink: #2d2d30;
+    --field-sakura: #38383c;
+    --field-lilac: #2a2a2d;
+    --field-wisteria: #343438;
+    --field-lavender: #29292d;
+    --field-plum: #1d1d20;
+    --field-plum-row: #29292d;
+    --field-plum-ink: #fff2f8;
+    --field-plum-soft: #d8b9c8;
+    --field-plum-highlight: #f5c4dc;
+    --sticker-bg: #f5c4dc;
+    --sticker-hover: #ffd6e9;
+    --sticker-ink: #291b23;
+  }
 }
 
 /* ---------- Reset & Base ---------- */
@@ -156,6 +187,15 @@ code {
 :target {
   scroll-margin-top: 4rem;
 }
+
+/* Keep the original inline artwork; theme the flat fills without rewriting it. */
+:is(.intro-mascot, .faq-sticky__mark) [fill="#FFD5E6"] { fill: var(--accent); }
+:is(.intro-mascot, .faq-sticky__mark) [fill="#DFCFFE"] { fill: var(--accent-strong); }
+.footer-blocks-svg [fill="#FFD5E6"] { fill: var(--sticker-bg); }
+.footer-blocks-svg [fill="#DFCFFE"] { fill: var(--sticker-hover); }
+.footer-blocks-svg [fill="#FFC7DE"] { fill: #f5c4dc; }
+.footer-blocks-svg [fill="#EDE3FF"] { fill: #fff0f7; }
+.footer-blocks-svg text { fill: var(--sticker-ink); }
 
 /* ---------- Typography Helpers ---------- */
 h1, h2, h3 {
@@ -262,7 +302,7 @@ p {
   .link:hover,
   .link-plain:hover {
     text-decoration-color: currentColor;
-    color: var(--accent);
+    color: var(--accent-strong);
   }
 }
 
@@ -729,12 +769,12 @@ p {
   --orb-size: 108px;
   --animation-duration: 33.3s;
   --drift-duration: 15s;
-  --bg: oklch(92% 0.03 300);
-  --c1: oklch(68% 0.21 350);
-  --c2: oklch(70% 0.18 210);
-  --c3: oklch(66% 0.2 285);
-  --c4: oklch(72% 0.19 325);
-  --glow-color: oklch(72% 0.2 280);
+  --bg: oklch(93% 0.029 350);
+  --c1: oklch(70% 0.16 355);
+  --c2: oklch(86% 0.08 349);
+  --c3: oklch(60% 0.16 346);
+  --c4: oklch(79% 0.12 6);
+  --glow-color: oklch(76% 0.15 349);
   --glow-opacity: 0.12;
   --orb-scale: 0.94;
   --orb-sat: 0.78;
@@ -790,7 +830,7 @@ p {
   --animation-duration: 14.3s;
   --drift-duration: 10s;
   --glow-opacity: 0.36;
-  --glow-color: oklch(68% 0.21 340);
+  --glow-color: oklch(72% 0.17 350);
   --orb-scale: 1.06;
   --orb-sat: 1.05;
   --orb-hue: -10deg;
@@ -902,7 +942,7 @@ p {
   font-family: var(--font-display);
   font-size: var(--step-lead);
   font-weight: 700;
-  color: var(--field-pink);
+  color: var(--field-plum-highlight);
 }
 
 .stage-ui__honest-note {
@@ -1312,8 +1352,8 @@ p {
 }
 
 .release-card--featured .release-card__tag {
-  background: var(--field-pink);
-  color: var(--ink);
+  background: var(--sticker-bg);
+  color: var(--sticker-ink);
 }
 
 .release-card--pink .release-card__tag {
@@ -1327,7 +1367,7 @@ p {
 }
 
 .release-card--featured .release-card__title {
-  color: var(--field-pink);
+  color: var(--field-plum-highlight);
 }
 
 .release-card__desc {
@@ -1342,7 +1382,7 @@ p {
 
 .release-card--featured code {
   background: var(--field-plum-row);
-  color: var(--field-pink);
+  color: var(--field-plum-highlight);
 }
 
 .release-footer {
@@ -1457,8 +1497,8 @@ p {
 }
 
 .board__status--live { background: #BDEFD8; color: #123626; }
-.board__status--auth { background: #DFCFFE; color: #2C1333; }
-.board__status--survey { background: #FFD5E6; color: #2C1333; }
+.board__status--auth { background: var(--sticker-bg); color: var(--sticker-ink); }
+.board__status--survey { background: var(--sticker-hover); color: var(--sticker-ink); }
 .board__status--android { background: #CBE5FF; color: #102B48; }
 .board__status--paused { background: #FCE0D4; color: #4A1C13; }
 
@@ -1469,8 +1509,8 @@ p {
   min-height: 2.75rem;
   padding: 0.45rem 1rem;
   border-radius: var(--radius-pill);
-  background: var(--field-plum);
-  color: var(--field-plum-ink);
+  background: var(--accent);
+  color: var(--accent-ink);
   font-size: var(--step-small);
   font-weight: 700;
   transition: transform var(--t-press) var(--ease-out), background-color var(--t-hover) ease;
@@ -1482,7 +1522,7 @@ p {
 
 @media (hover: hover) and (pointer: fine) {
   .board__cheeky-btn:hover {
-    background: var(--accent);
+    background: var(--accent-strong);
     color: var(--accent-ink);
   }
 }
@@ -1691,8 +1731,8 @@ p {
 .work-card__tag {
   padding: 0.3rem 0.9rem;
   border-radius: var(--radius-pill);
-  background: var(--field-pink);
-  color: var(--ink);
+  background: var(--sticker-bg);
+  color: var(--sticker-ink);
   font-size: var(--step-small);
   font-weight: 700;
 }
@@ -1700,7 +1740,7 @@ p {
 .work-card__title {
   font-size: var(--step-head);
   line-height: 1.25;
-  color: var(--field-pink);
+  color: var(--field-plum-highlight);
 }
 
 .work-card__desc {
@@ -1928,8 +1968,8 @@ p {
   min-height: 2.75rem;
   padding: 0.4rem 1rem;
   border-radius: var(--radius-pill);
-  background: var(--field-pink);
-  color: var(--ink);
+  background: var(--sticker-bg);
+  color: var(--sticker-ink);
   font-size: var(--step-small);
   font-weight: 700;
   transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
@@ -1941,7 +1981,7 @@ p {
 
 @media (hover: hover) and (pointer: fine) {
   .local-copy-btn:hover {
-    background: var(--field-wisteria);
+    background: var(--sticker-hover);
   }
 }
 
@@ -2120,13 +2160,13 @@ p {
 }
 
 .footer-replay {
-  background: var(--field-pink);
-  color: var(--ink);
+  background: var(--sticker-bg);
+  color: var(--sticker-ink);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .footer-replay:hover {
-    background: var(--field-wisteria);
+    background: var(--sticker-hover);
   }
 }
 
