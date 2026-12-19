@@ -54,53 +54,114 @@ function isCurrentTab(pathname: string, href: (typeof TABS)[number]["href"]): bo
   return pathname === href || (href === "/more" && pathname === "/setting");
 }
 
-// The rail remounts across route entry points. Pass only the previous slot
-// for the next click, not a page snapshot or any persistent navigation state.
-let pendingTabGlide: { from: number; to: (typeof TABS)[number]["href"]; startedAt: number; keyboard: boolean } | undefined;
+const TAB_HANDOFF_LIMIT = 2500;
+type TabOrigin = { slot: number; scaleX: number; scaleY: number };
+type TabGlide = {
+  from: TabOrigin;
+  originPath: string;
+  to: (typeof TABS)[number]["href"];
+  toIndex: number;
+  startedAt: number;
+  duration: number;
+  keyboard: boolean;
+};
+// Page-specific rails remount; only this short-lived motion clock crosses routes.
+let pendingTabGlide: TabGlide | undefined;
+
+function tabOrigin(puck: HTMLSpanElement, activeIndex: number, old: Animation | null): TabOrigin {
+  const resting = { slot: activeIndex, scaleX: 1, scaleY: 1 };
+  if (!old || old.playState === "idle" || !puck.offsetWidth || !puck.offsetHeight) return resting;
+  const tabs = puck.parentElement?.querySelectorAll<HTMLElement>(".vs-tab");
+  const a = tabs?.[0]?.getBoundingClientRect();
+  const b = tabs?.[1]?.getBoundingClientRect();
+  if (!a || !b) return resting;
+  // Only interrupted clicks need the actual position; never measure during route commit.
+  const centerX = (rect: DOMRect) => rect.x + rect.width / 2;
+  const centerY = (rect: DOMRect) => rect.y + rect.height / 2;
+  const dx = centerX(b) - centerX(a);
+  const dy = centerY(b) - centerY(a);
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared < 4) return resting;
+  const visual = puck.getBoundingClientRect();
+  return {
+    slot: ((centerX(visual) - centerX(a)) * dx + (centerY(visual) - centerY(a)) * dy) / lengthSquared,
+    scaleX: visual.width / puck.offsetWidth,
+    scaleY: visual.height / puck.offsetHeight,
+  };
+}
+
+function tabGlideDuration(puck: HTMLSpanElement): number {
+  const tokens = getComputedStyle(puck);
+  const timing = (tokens.getPropertyValue("--vx-tab-travel") || tokens.getPropertyValue("--vs-motion-settle")).trim();
+  return Number.parseFloat(timing) * (timing.endsWith("ms") ? 1 : 1000);
+}
+
+function animateTabGlide(puck: HTMLSpanElement, movement: TabGlide, hold: boolean): Animation | null {
+  const { from, toIndex, startedAt, duration } = movement;
+  const elapsed = Math.max(0, performance.now() - startedAt);
+  if (!(duration > elapsed) || Math.abs(from.slot - toIndex) < .02 || typeof puck.animate !== "function") return null;
+  const vertical = puck.parentElement && getComputedStyle(puck.parentElement).flexDirection === "column";
+  const frame = (fraction: number, scaleX: number, scaleY: number, offset: number, easing?: string) => {
+    const slot = toIndex + (from.slot - toIndex) * fraction;
+    return { offset, easing, transform: "translate3d(calc(" + slot + " * var(--vs-tab-step-x)), calc(" + slot
+      + " * var(--vs-tab-step-y)), 0px) scale(" + scaleX + "," + scaleY + ")" };
+  };
+  const stretch = (fraction: number, along: number, cross: number, at: number, easing: string) =>
+    frame(fraction, vertical ? cross : along, vertical ? along : cross, at, easing);
+  const animation = puck.animate([
+    frame(1, from.scaleX, from.scaleY, 0, "cubic-bezier(.18,.78,.35,1)"),
+    stretch(.41, 1.34, .88, .37, "cubic-bezier(.23,.74,.26,1)"),
+    stretch(-.036, .96, 1.075, .72, "ease-out"),
+    stretch(.008, 1.025, .982, .88, "ease-out"),
+    frame(0, 1, 1, 1),
+  ], { duration, fill: "both" });
+  animation.currentTime = elapsed;
+  // Once on the destination, CSS already has the new slot. On the source
+  // keep the settled highlight while the actual Next link is still loading.
+  if (!hold) animation.addEventListener("finish", () => animation.cancel(), { once: true });
+  return animation;
+}
 
 export function BottomTabs({ className = "", inert, onReselect }: { className?: string; inert?: boolean; onReselect?: () => void }) {
   const pathname = usePathname();
   const activeIndex = TABS.findIndex(({ href }) => isCurrentTab(pathname, href));
   const puckRef = useRef<HTMLSpanElement>(null);
+  const animationRef = useRef<Animation | null>(null);
+  const rollbackRef = useRef<number | undefined>(undefined);
+  const handoffRef = useRef<TabGlide | undefined>(undefined);
+
+  const stopGlide = useCallback(() => {
+    animationRef.current?.cancel();
+    animationRef.current = null;
+    if (rollbackRef.current !== undefined) window.clearTimeout(rollbackRef.current);
+    rollbackRef.current = undefined;
+  }, []);
 
   useLayoutEffect(() => {
-    const movement = pendingTabGlide;
-    if (!movement || pathname !== movement.to) return;
-    pendingTabGlide = undefined;
-    const puck = puckRef.current;
-    if (!puck || activeIndex < 0 || performance.now() - movement.startedAt > 2500) return;
-    // Route mount must not strand a keyboard user or take focus from an open dialog.
-    if (movement.keyboard && document.activeElement === document.body) {
-      puck.parentElement?.querySelector<HTMLAnchorElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (pendingTabGlide?.to === pathname) {
+      handoffRef.current = pendingTabGlide;
+      pendingTabGlide = undefined;
     }
-    if (movement.from === activeIndex || window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof puck.animate !== "function") return;
-    const tokens = getComputedStyle(puck);
-    const timing = (tokens.getPropertyValue("--vx-tab-travel") || tokens.getPropertyValue("--vs-motion-settle")).trim();
-    const duration = Number.parseFloat(timing) * (timing.endsWith("ms") ? 1 : 1000);
-    if (!(duration > 0)) return;
-    const tabs = puck.parentElement?.querySelectorAll<HTMLElement>(".vs-tab");
-    const from = tabs?.[movement.from]?.getBoundingClientRect();
-    const to = tabs?.[activeIndex]?.getBoundingClientRect();
-    if (!from?.width || !to?.width) return;
-    const dx = from.x + from.width / 2 - to.x - to.width / 2;
-    const dy = from.y + from.height / 2 - to.y - to.height / 2;
-    if (Math.hypot(dx, dy) < 2) return;
-    const horizontal = Math.abs(dx) >= Math.abs(dy);
-    const settled = tokens.transform === "none" ? "" : tokens.transform;
-    const frame = (fraction: number, stretch: number, squash: number, offset: number, easing?: string) => ({
-      offset, easing,
-      transform: "translate(" + (dx * fraction) + "px," + (dy * fraction) + "px) " + settled
-        + " scale(" + (horizontal ? stretch : squash) + "," + (horizontal ? squash : stretch) + ")",
-    });
-    const animation = puck.animate([
-      frame(1, 1, 1, 0, "cubic-bezier(.18,.78,.35,1)"),
-      frame(.41, 1.34, .88, .37, "cubic-bezier(.23,.74,.26,1)"),
-      frame(-.036, .96, 1.075, .72, "ease-out"),
-      frame(.008, 1.025, .982, .88, "ease-out"),
-      frame(0, 1, 1, 1),
-    ], { duration });
-    return () => animation.cancel();
-  }, [activeIndex, pathname]);
+    if (handoffRef.current?.to !== pathname) handoffRef.current = undefined;
+    const movement = handoffRef.current;
+    const puck = puckRef.current;
+    if (movement) {
+      if (puck && activeIndex >= 0 && performance.now() - movement.startedAt < TAB_HANDOFF_LIMIT) {
+        // Preserve focus for keyboard navigation without stealing it from a dialog.
+        if (movement.keyboard && document.activeElement === document.body) {
+          puck.parentElement?.querySelector<HTMLAnchorElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+        }
+        if (!motion.matches) animationRef.current = animateTabGlide(puck, movement, false);
+      }
+    }
+    const respectReducedMotion = () => { if (motion.matches) stopGlide(); };
+    motion.addEventListener("change", respectReducedMotion);
+    return () => {
+      motion.removeEventListener("change", respectReducedMotion);
+      stopGlide();
+    };
+  }, [activeIndex, pathname, stopGlide]);
 
   return (
     <nav className={`vs-tabs ${className}`} aria-label="Main" inert={inert}>
@@ -111,9 +172,27 @@ export function BottomTabs({ className = "", inert, onReselect }: { className?: 
           return (
             <Link key={href} href={href} className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={(event) => {
               if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              if (href === pathname) { event.preventDefault(); onReselect?.(); return; }
+              const previous = pendingTabGlide;
+              const returning = active && previous?.originPath === pathname && previous.to !== href
+                && performance.now() - previous.startedAt < TAB_HANDOFF_LIMIT;
+              // While Next is still resolving a different destination, tapping
+              // this tab must supersede that navigation, not be a no-op.
+              if (href === pathname && !returning) { event.preventDefault(); onReselect?.(); return; }
               const keyboard = event.detail === 0;
-              pendingTabGlide = activeIndex >= 0 && (!active || keyboard) ? { from: activeIndex, to: href, startedAt: performance.now(), keyboard } : undefined;
+              const puck = puckRef.current;
+              if (!puck || activeIndex < 0 || (active && !returning && !keyboard)) return;
+              const canGlide = (!active || returning) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches && typeof puck.animate === "function";
+              const from = canGlide ? tabOrigin(puck, activeIndex, animationRef.current) : { slot: activeIndex, scaleX: 1, scaleY: 1 };
+              const movement = { from, originPath: pathname, to: href, toIndex: index, startedAt: performance.now(), duration: canGlide ? tabGlideDuration(puck) : 0, keyboard };
+              stopGlide();
+              pendingTabGlide = movement;
+              if (!canGlide) return;
+              animationRef.current = animateTabGlide(puck, movement, href !== pathname);
+              rollbackRef.current = window.setTimeout(() => {
+                if (pendingTabGlide !== movement) return;
+                pendingTabGlide = undefined;
+                stopGlide();
+              }, TAB_HANDOFF_LIMIT);
             }}>
               <Icon size={25} strokeWidth={active ? 2.35 : 1.85} aria-hidden="true" />
               <span className="vs-tab-label" aria-hidden="true">{label}</span>

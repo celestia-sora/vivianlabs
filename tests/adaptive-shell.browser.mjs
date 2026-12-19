@@ -58,7 +58,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
           window.vivianPuckFrames = [];
           const animate = Element.prototype.animate;
           Element.prototype.animate = function (frames, timing) {
-            if (this.classList.contains("vs-tab-puck")) window.vivianPuckFrames.push(frames);
+            if (this.classList.contains("vs-tab-puck")) window.vivianPuckFrames.push({ frames, vertical: getComputedStyle(this.parentElement).flexDirection === "column" });
             return animate.call(this, frames, timing);
           };
         });
@@ -102,7 +102,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         if (desktop) assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).count(), 1);
         if (name === "tablet") {
           const frames = await page.evaluate(() => window.vivianPuckFrames);
-          assert.ok(frames.some((travel) => /^translate\(0px,-[0-9.]+px\)/.test(travel[0].transform)),
+          assert.ok(frames.some(({ frames: travel, vertical }) => vertical && travel[0].transform !== travel.at(-1).transform),
             "vertical tab travel should animate in tablet motion mode");
         } else {
           assert.equal(await page.evaluate(() => window.vivianPuckFrames.length), 0);

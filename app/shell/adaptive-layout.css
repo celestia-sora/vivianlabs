@@ -27,12 +27,11 @@
     backdrop-filter: none;
   }
   :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs::before { content: none; }
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-track { flex-direction: column; --vs-tab-width: 62px; --vs-tab-height: 58px; --vs-tab-gap: 8px; }
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-track { flex-direction: column; --vs-tab-width: 62px; --vs-tab-height: 58px; --vs-tab-gap: 8px; --vs-tab-step-x: 0px; --vs-tab-step-y: calc(var(--vs-tab-height) + var(--vs-tab-gap)); }
   :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-puck {
     inset-block: 0 auto;
     block-size: var(--vs-tab-height);
     border-radius: 16px;
-    transform: translateY(calc(var(--vs-current-tab) * (var(--vs-tab-height) + var(--vs-tab-gap))));
   }
   :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab { border-radius: 16px; }
   .vs-page .vs-more .vs-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }

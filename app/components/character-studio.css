@@ -24,6 +24,9 @@
   user-select: none;
 }
 
+/* Match the canvas without disabling scroll inside the preview menu. */
+.companion-stage[data-character-preview] > .scene-layer { touch-action: none; }
+
 .companion-shell.is-character-studio > .vs-tabs { display: none; }
 
 .character-studio-inspector {
@@ -395,4 +398,50 @@
     line-height: 1.35;
     text-align: center;
   }
+}
+/* Motion stays on the controls. Never move the live canvas or its hit area. */
+.character-studio-tabs { --studio-tab-gap: 4px; position: relative; isolation: isolate; gap: var(--studio-tab-gap); }
+.character-studio-tabs::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: calc((100% - 2 * var(--studio-tab-gap)) / 3);
+  border-radius: 12px;
+  background: var(--vs-highlight);
+  pointer-events: none;
+  transform: translateX(calc(var(--studio-tab-index) * (100% + var(--studio-tab-gap)) * var(--studio-tab-dir, 1)));
+}
+.character-studio-tabs:dir(rtl) { --studio-tab-dir: -1; }
+.character-studio-tabs button[aria-selected="true"] { background: transparent; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .character-studio-inspector, .character-studio-preview-actions { --studio-spring: cubic-bezier(.18, 1.37, .36, 1); }
+  .character-studio-tabs::before { transition: transform 285ms var(--studio-spring); }
+  .character-studio-section { animation: character-studio-tool-enter 220ms cubic-bezier(.2, .8, .25, 1) both; }
+  .character-studio-menu { animation: character-studio-menu-in 280ms cubic-bezier(.22, .75, .27, 1) both; transform-origin: top left; }
+  :is(.character-studio-inspector, .character-studio-preview-actions)
+    :is(.character-studio-icon-button, .character-studio-modes button, .character-studio-tabs button,
+        .character-studio-model, .character-studio-view-tools button, .character-studio-menu button,
+        .character-studio-body .expression-grid button) {
+    transition: transform 240ms var(--studio-spring), background-color 140ms ease-out;
+  }
+  :is(.character-studio-inspector, .character-studio-preview-actions)
+    :is(.character-studio-icon-button, .character-studio-modes button, .character-studio-tabs button,
+        .character-studio-model, .character-studio-view-tools button, .character-studio-menu button,
+        .character-studio-body .expression-grid button):active:not(:disabled) {
+    transform: scale(.955);
+    transition-duration: 65ms, 120ms;
+    transition-timing-function: ease-out;
+  }
+}
+@keyframes character-studio-tool-enter {
+  from { opacity: .72; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes character-studio-menu-in {
+  from { opacity: .5; transform: translateY(3px) scale(.94); }
+  68% { opacity: 1; transform: translateY(0) scale(1.015); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }

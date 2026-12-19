@@ -77,7 +77,9 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
           <button type="button" aria-pressed={avatarMode === "live2d"} onClick={() => onModeChange("live2d")}>Live2D</button>
           <button type="button" aria-pressed={avatarMode === "3d"} onClick={() => onModeChange("3d")}>3D (VRM / FBX)</button>
         </div>
-        <div className="character-studio-tabs" role="tablist" aria-label="ปรับตัวละคร" onKeyDown={moveTab}>
+        <div className="character-studio-tabs" role="tablist" aria-label="ปรับตัวละคร"
+          style={{ "--studio-tab-index": TOOLS.findIndex((tool) => tool.id === tab) } as CSSProperties}
+          onKeyDown={moveTab}>
           {TOOLS.map(({ id: toolId, label, Icon }) => (
             <button
               key={toolId}
@@ -109,25 +111,29 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
         aria-labelledby={id + "-" + tab}
         tabIndex={0}
       >
-        {children}
+        <div key={tab + ":" + avatarMode} className="character-studio-section">{children}</div>
       </div>
     </section>
   );
 }
 
-type PreviewAnchor = { x: number; y: number };
+type PreviewAnchor = { x: number; y: number; waitingForTouchEnd?: boolean };
+type PreviewContact = {
+  source: "touch" | "pointer"; id: number; x: number; y: number; timer: number; opened: boolean; valid: boolean;
+};
 const HOLD_MS = 500;
 const HOLD_SLOP = 9;
+const RELEASE_SUPPRESS_MS = 350;
 
 function focusMenuItem(item?: HTMLButtonElement | null) {
   const menu = item?.parentElement;
   if (!item || !menu) return;
   item.focus({ preventScroll: true });
-  const rect = item.getBoundingClientRect();
-  const start = menu.getBoundingClientRect().top + menu.clientTop;
-  const end = start + menu.clientHeight;
-  if (rect.top < start) menu.scrollTop += rect.top - start;
-  else if (rect.bottom > end) menu.scrollTop += rect.bottom - end;
+  // Layout offsets ignore the temporary visual scale of the spring.
+  const start = item.offsetTop - menu.scrollTop;
+  const end = start + item.offsetHeight;
+  if (start < 0) menu.scrollTop += start;
+  else if (end > menu.clientHeight) menu.scrollTop += end - menu.clientHeight;
 }
 
 export function CharacterStudioPreview({ active, canTransform, loading, hasModel, tab, onTabChange, onZoom, onReset }: {
@@ -147,116 +153,172 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
   const restore = useRef<HTMLElement | null>(null);
   const [point, setPoint] = useState<PreviewAnchor | null>(null);
   const open = active && point !== null;
+  const waitingForTouchEnd = Boolean(point?.waitingForTouchEnd);
 
   useEffect(() => {
     if (!active) return;
     const stage = actions.current?.closest<HTMLElement>("[data-character-preview]");
     if (!stage) return;
-    let hold: { pointerId: number; x: number; y: number; timer: number } | null = null;
-    let heldPointer: number | null = null;
-    let suppressMouseUntil = 0;
 
-    function armRelease(pointerId: number) {
-      heldPointer = pointerId;
-      suppressMouseUntil = Infinity;
-    }
-    function stopTrailingMouse(event: MouseEvent) {
-      if (performance.now() >= suppressMouseUntil) return;
-      // Long-press release may otherwise focus the canvas or click a menu item.
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.type === "click") suppressMouseUntil = 0;
-    }
+    const listeners = new AbortController();
+    const capture = { capture: true, signal: listeners.signal };
+    let contact: PreviewContact | null = null;
+    let trailingMouse: (PreviewAnchor & { until: number }) | null = null;
+    let ignoreTouchContextUntil = 0;
 
-    function cancelHold() {
-      if (hold) window.clearTimeout(hold.timer);
-      hold = null;
-    }
-    function isPreview(target: EventTarget | null) {
+    function inPreview(target: EventTarget | null) {
       return target === stage || target instanceof Element && target.matches(".live2d-canvas, .scene-layer");
     }
-    function beginAt(clientX: number, clientY: number) {
+    function openAt(clientX: number, clientY: number, waitingForTouchEnd = false) {
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
       restore.current = stage;
-      setPoint({ x: clientX - rect.left, y: clientY - rect.top });
+      setPoint({ x: clientX - rect.left, y: clientY - rect.top, waitingForTouchEnd });
     }
-    function onContext(event: MouseEvent) {
-      if (!isPreview(event.target)) return;
+    function cancelPendingHold() {
+      if (!contact) return;
+      window.clearTimeout(contact.timer);
+      contact.valid = false;
+    }
+    function showHold() {
+      if (!contact?.valid || contact.opened) return;
+      window.clearTimeout(contact.timer);
+      contact.opened = true;
+      trailingMouse = { x: contact.x, y: contact.y, until: Infinity };
+      openAt(contact.x, contact.y, true);
+    }
+    function startHold(source: PreviewContact["source"], id: number, x: number, y: number) {
+      cancelPendingHold();
+      contact = { source, id, x, y, opened: false, valid: true, timer: window.setTimeout(showHold, HOLD_MS) };
+      ignoreTouchContextUntil = Infinity;
+    }
+    function moveHold(source: PreviewContact["source"], id: number, x: number, y: number) {
+      if (contact?.source === source && contact.id === id && Math.hypot(x - contact.x, y - contact.y) > HOLD_SLOP) cancelPendingHold();
+    }
+    function endHold(source: PreviewContact["source"], id: number) {
+      if (contact?.source !== source || contact.id !== id) return;
+      const now = performance.now();
+      if (contact.opened && trailingMouse) {
+        trailingMouse.until = now + RELEASE_SUPPRESS_MS;
+        setPoint((current) => current?.waitingForTouchEnd ? { ...current, waitingForTouchEnd: false } : current);
+      }
+      cancelPendingHold();
+      contact = null;
+      // WebKit/Chromium may deliver a delayed contextmenu even after touchend.
+      // This contact has already opened the editor menu or was a tap/drag.
+      ignoreTouchContextUntil = now + RELEASE_SUPPRESS_MS;
+    }
+    function isTrailingMouse(event: MouseEvent) {
+      return !!trailingMouse && performance.now() < trailingMouse.until
+        && event.target instanceof Node && !!stage?.contains(event.target)
+        && Math.hypot(event.clientX - trailingMouse.x, event.clientY - trailingMouse.y) <= HOLD_SLOP;
+    }
+    function stopTrailingMouse(event: MouseEvent) {
+      if (!isTrailingMouse(event)) return;
       event.preventDefault();
-      if (hold) armRelease(hold.pointerId);
-      cancelHold();
+      event.stopImmediatePropagation();
+      if (event.type === "click") trailingMouse = null;
+    }
+    function onPointerDown(event: PointerEvent) {
+      if (event.pointerType !== "touch") {
+        if (isTrailingMouse(event)) { stopTrailingMouse(event); return; }
+        if (event.button === 2) {
+          cancelPendingHold();
+          contact = null;
+          trailingMouse = null;
+          ignoreTouchContextUntil = 0;
+        }
+        return;
+      }
+      // A deliberate second tap is never mistaken for the previous release.
+      trailingMouse = null;
+      if (!event.isPrimary) { cancelPendingHold(); return; }
+      if (contact?.source !== "touch" && inPreview(event.target)) startHold("pointer", event.pointerId, event.clientX, event.clientY);
+    }
+    function onPointerMove(event: PointerEvent) {
+      moveHold("pointer", event.pointerId, event.clientX, event.clientY);
+    }
+    function onPointerEnd(event: PointerEvent) {
+      // Do not clear an active DOM touch when Safari cancels only its pointer.
+      endHold("pointer", event.pointerId);
+    }
+    function onAnyTouchStart(event: TouchEvent) {
+      trailingMouse = null;
+      if (event.touches.length > 1) cancelPendingHold();
+    }
+    function onPreviewTouchStart(event: TouchEvent) {
+      if (!inPreview(event.target) || event.touches.length !== 1) return;
+      const finger = event.changedTouches[0];
+      if (!finger) return;
+      // CSS suppresses the callout but not every iOS loupe. Take ownership of
+      // the canvas touch before the native gesture can cancel it; leave normal
+      // controls and the inspector on native touch/click behavior.
+      if (event.cancelable) event.preventDefault();
+      startHold("touch", finger.identifier, finger.clientX, finger.clientY);
+    }
+    function onTouchMove(event: TouchEvent) {
+      if (contact?.source !== "touch") return;
+      for (let i = 0; i < event.changedTouches.length; i++) {
+        const finger = event.changedTouches[i];
+        if (finger) moveHold("touch", finger.identifier, finger.clientX, finger.clientY);
+      }
+    }
+    function onTouchEnd(event: TouchEvent) {
+      for (let i = 0; i < event.changedTouches.length; i++) {
+        const finger = event.changedTouches[i];
+        if (finger) endHold("touch", finger.identifier);
+      }
+    }
+    function onContextMenu(event: MouseEvent) {
+      if (!inPreview(event.target)) return;
+      event.preventDefault();
+      if (contact) { showHold(); return; }
+      if (performance.now() < ignoreTouchContextUntil || ("pointerType" in event && event.pointerType === "touch")) return;
       if (event.clientX === 0 && event.clientY === 0 && stage) {
         const rect = stage.getBoundingClientRect();
-        beginAt(rect.left + 12, rect.top + 44);
-      } else beginAt(event.clientX, event.clientY);
+        openAt(rect.left + 12, rect.top + 44);
+      } else openAt(event.clientX, event.clientY);
     }
     function onKey(event: KeyboardEvent) {
       if (event.target !== stage || !(event.key === "ContextMenu" || event.shiftKey && event.key === "F10") || !stage) return;
       event.preventDefault();
       const rect = stage.getBoundingClientRect();
-      beginAt(rect.left + 12, rect.top + 44);
+      openAt(rect.left + 12, rect.top + 44);
     }
-    function beginPointer(event: PointerEvent) {
-      // A new deliberate press, including a menu choice, is never suppressed.
-      heldPointer = null;
-      suppressMouseUntil = 0;
-      if (event.pointerType === "touch" && !event.isPrimary) cancelHold();
+    function onBlur() {
+      cancelPendingHold();
+      contact = null;
+      trailingMouse = null;
+      ignoreTouchContextUntil = 0;
+      setPoint(null);
     }
-    function onPress(event: PointerEvent) {
-      cancelHold();
-      if (!event.isPrimary || event.pointerType !== "touch" || !isPreview(event.target)) return;
-      const { clientX, clientY, pointerId } = event;
-      hold = {
-        pointerId,
-        x: clientX,
-        y: clientY,
-        timer: window.setTimeout(() => {
-          hold = null;
-          armRelease(pointerId);
-          beginAt(clientX, clientY);
-        }, HOLD_MS),
-      };
-    }
-    function onMove(event: PointerEvent) {
-      if (hold && event.pointerId === hold.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_SLOP) cancelHold();
-    }
-    function onEnd(event: PointerEvent) {
-      if (hold?.pointerId === event.pointerId) cancelHold();
-      if (heldPointer === event.pointerId) {
-        heldPointer = null;
-        suppressMouseUntil = performance.now() + 350;
-      }
-    }
-    stage.addEventListener("contextmenu", onContext, true);
-    stage.addEventListener("keydown", onKey);
-    stage.addEventListener("pointerdown", onPress, true);
-    stage.addEventListener("mousedown", stopTrailingMouse, true);
-    stage.addEventListener("click", stopTrailingMouse, true);
-    window.addEventListener("pointerdown", beginPointer, true);
-    window.addEventListener("pointermove", onMove, true);
-    window.addEventListener("pointerup", onEnd, true);
-    window.addEventListener("pointercancel", onEnd, true);
-    window.addEventListener("blur", cancelHold);
+
+    stage.addEventListener("contextmenu", onContextMenu, capture);
+    stage.addEventListener("keydown", onKey, { signal: listeners.signal });
+    stage.addEventListener("mousedown", stopTrailingMouse, capture);
+    stage.addEventListener("click", stopTrailingMouse, capture);
+    stage.addEventListener("touchstart", onPreviewTouchStart, { ...capture, passive: false });
+    window.addEventListener("pointerdown", onPointerDown, capture);
+    window.addEventListener("pointermove", onPointerMove, capture);
+    window.addEventListener("pointerup", onPointerEnd, capture);
+    window.addEventListener("pointercancel", onPointerEnd, capture);
+    window.addEventListener("touchstart", onAnyTouchStart, { ...capture, passive: true });
+    window.addEventListener("touchmove", onTouchMove, { ...capture, passive: true });
+    window.addEventListener("touchend", onTouchEnd, capture);
+    window.addEventListener("touchcancel", onTouchEnd, capture);
+    window.addEventListener("blur", onBlur, { signal: listeners.signal });
     return () => {
-      cancelHold();
-      stage.removeEventListener("contextmenu", onContext, true);
-      stage.removeEventListener("keydown", onKey);
-      stage.removeEventListener("pointerdown", onPress, true);
-      stage.removeEventListener("mousedown", stopTrailingMouse, true);
-      stage.removeEventListener("click", stopTrailingMouse, true);
-      window.removeEventListener("pointerdown", beginPointer, true);
-      window.removeEventListener("pointermove", onMove, true);
-      window.removeEventListener("pointerup", onEnd, true);
-      window.removeEventListener("pointercancel", onEnd, true);
-      window.removeEventListener("blur", cancelHold);
+      cancelPendingHold();
+      listeners.abort();
     };
   }, [active]);
 
   useEffect(() => {
     if (!open) return;
-    focusMenuItem(menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"][aria-current="true"]'));
+    // Let the original contact finish before moving focus off the preview.
+    if (!waitingForTouchEnd) focusMenuItem(menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"][aria-current="true"]'));
     function dismissOutside(event: Event) {
+      if (waitingForTouchEnd && event.type === "focusin" && event.target === restore.current) return;
       if (event.target instanceof Node && !menu.current?.contains(event.target) && !trigger.current?.contains(event.target)) {
         setPoint(null);
       }
@@ -267,7 +329,7 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
       document.removeEventListener("pointerdown", dismissOutside, true);
       document.removeEventListener("focusin", dismissOutside);
     };
-  }, [open]);
+  }, [open, waitingForTouchEnd]);
 
   function closeMenu() {
     setPoint(null);

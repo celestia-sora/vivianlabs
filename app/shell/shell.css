@@ -95,9 +95,9 @@ body { background: var(--vs-bg); }
 
 /* Main rail stays independent of each route's scroll area and composer. */
 .vs-tabs { --vs-tab-width: 76px; --vs-tab-height: 48px; --vs-tab-gap: 14px; --vs-tab-fill: var(--vs-highlight); --vs-tab-active-ink: var(--vs-accent); position: relative; z-index: 6; display: flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: var(--vs-tab-rail); padding: 7px var(--vs-inset-right) calc(7px + env(safe-area-inset-bottom)) var(--vs-inset-left); color: var(--vs-fg); font-family: var(--vs-font); }
-.vs-tab-track { position: relative; display: flex; gap: var(--vs-tab-gap); isolation: isolate; }
+.vs-tab-track { --vs-tab-step-x: calc(var(--vs-tab-sign, 1) * (var(--vs-tab-width) + var(--vs-tab-gap))); --vs-tab-step-y: 0px; position: relative; display: flex; gap: var(--vs-tab-gap); isolation: isolate; }
 .vs-tab-track:dir(rtl) { --vs-tab-sign: -1; }
-.vs-tab-puck { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--vs-tab-width); border-radius: 999px; background: var(--vs-tab-fill); pointer-events: none; transform: translateX(calc(var(--vs-current-tab) * var(--vs-tab-sign, 1) * (var(--vs-tab-width) + var(--vs-tab-gap)))); transition: scale var(--vs-motion-settle) var(--vs-ease-spring); }
+.vs-tab-puck { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--vs-tab-width); border-radius: 999px; background: var(--vs-tab-fill); pointer-events: none; transform: translate3d(calc(var(--vs-current-tab) * var(--vs-tab-step-x)), calc(var(--vs-current-tab) * var(--vs-tab-step-y)), 0px); transition: scale var(--vs-motion-settle) var(--vs-ease-spring); }
 .vs-tab-track:has(.vs-tab.is-active:active) .vs-tab-puck { scale: var(--vs-press-scale); transition-duration: var(--vs-motion-press); }
 .vs-tab { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; width: var(--vs-tab-width); height: var(--vs-tab-height); min-width: 44px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--vs-muted); cursor: pointer; }
 .vs-tab.is-active { color: var(--vs-tab-active-ink); }
