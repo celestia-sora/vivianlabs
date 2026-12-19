@@ -8,14 +8,14 @@ import Shell, { useShell } from "./shell";
 type PanelKey = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "personality";
 type CardKey = PanelKey | "call";
 const CARDS = [
-  { key: "conversations", label: "ประวัติแชต", keywords: "chat history", Icon: History, color: "#6548c3", background: "#eee9ff" },
-  { key: "memories", label: "ความจำ", keywords: "memories", Icon: Brain, color: "#b94378", background: "#ffeaf2" },
-  { key: "character", label: "ตัวละคร", keywords: "character model expression pose", Icon: Shirt, color: "#7944af", background: "#f4eaff" },
-  { key: "scenes", label: "ฉากหลัง", keywords: "scenes background", Icon: ImageIcon, color: "#086dad", background: "#e4f4ff" },
-  { key: "voice", label: "เสียงพูด", keywords: "voice speech language", Icon: Volume2, color: "#90610a", background: "#fff2d7" },
-  { key: "status", label: "สิทธิ์ & พื้นที่", keywords: "plan quota storage", Icon: Cloud, color: "#087c61", background: "#e1f7ef" },
-  { key: "personality", label: "สไตล์การคุย", keywords: "customize personality instructions", Icon: SlidersHorizontal, color: "#7944af", background: "#f4eaff" },
-  { key: "call", label: "โทรหา Vivian", keywords: "call live", Icon: Phone, color: "#0873a5", background: "#dff5ff" },
+  { key: "conversations", label: "ประวัติแชต", keywords: "chat history", Icon: History },
+  { key: "memories", label: "ความจำ", keywords: "memories", Icon: Brain },
+  { key: "character", label: "ตัวละคร", keywords: "character model expression pose", Icon: Shirt },
+  { key: "scenes", label: "ฉากหลัง", keywords: "scenes background", Icon: ImageIcon },
+  { key: "voice", label: "เสียงพูด", keywords: "voice speech language", Icon: Volume2 },
+  { key: "status", label: "สิทธิ์ & พื้นที่", keywords: "plan quota storage", Icon: Cloud },
+  { key: "personality", label: "สไตล์การคุย", keywords: "customize personality instructions", Icon: SlidersHorizontal },
+  { key: "call", label: "โทรหา Vivian", keywords: "call live", Icon: Phone },
 ] as const;
 const PIN_KEY = "vivian-pinned-cards";
 const HOLD_MS = 500;
@@ -84,7 +84,7 @@ function MoreView() {
       <div className="vs-more">
         <h1 className="sr-only">More</h1>
         <div className="vs-cards">
-          {filteredCards.map(({ key, label, Icon, color, background }) => {
+          {filteredCards.map(({ key, label, Icon }) => {
             const isPinned = pinned.includes(key);
             return (
               <button
@@ -117,7 +117,7 @@ function MoreView() {
               >
                 <span className="vs-card-label">{label}</span>
                 {isPinned && <Pin className="vs-card-pin" size={14} aria-label="Pinned" />}
-                <span className="vs-card-icon" style={{ color, backgroundColor: background }}><Icon size={20} strokeWidth={2} aria-hidden="true" /></span>
+                <span className="vs-card-icon"><Icon size={20} strokeWidth={2} aria-hidden="true" /></span>
               </button>
             );
           })}

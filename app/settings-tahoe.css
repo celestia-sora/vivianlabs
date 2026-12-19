@@ -2016,61 +2016,90 @@
   border-top: 1px solid var(--vivian-border-subtle);
 }
 
+/* Map the new app palette onto Preferences, preserving the old editor
+   tokens for Character (including any dialogs opened from that editor). */
+.menu-window.is-rounded-settings,
+.companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet {
+  --vivian-bg: var(--vs-bg);
+  --vivian-surface: var(--vs-surface);
+  --vivian-elevated: var(--vs-surface-2);
+  --vivian-hover: var(--vs-hover);
+  --vivian-text: var(--vs-fg);
+  --vivian-text-secondary: var(--vs-muted);
+  --vivian-accent: var(--vs-accent);
+  --vivian-accent-hover: var(--vs-action-hover);
+  --vivian-purple: var(--vs-action);
+  --vivian-periwinkle: var(--vs-accent);
+  --vivian-border: var(--vs-border);
+  --vivian-border-subtle: var(--vs-border);
+  --vivian-success: #146b4e;
+  --vivian-error: #a22c46;
+  --vivian-warning: #7c5312;
+  --vivian-info: #195d8f;
+  --color-background: var(--vivian-bg);
+  --color-foreground: var(--vivian-text);
+  --color-muted: var(--vivian-elevated);
+  --color-muted-foreground: var(--vivian-text-secondary);
+  --color-primary: var(--vs-action);
+  --color-primary-foreground: var(--vs-on-action);
+  --color-secondary: var(--vivian-elevated);
+  --color-secondary-foreground: var(--vivian-text);
+  --color-brand: var(--vs-action);
+  --color-brand-secondary: var(--vs-accent);
+  --color-on-brand: var(--vs-on-action);
+  --color-border: var(--vivian-border);
+  --color-ring: var(--vivian-accent);
+  color-scheme: var(--vs-scheme);
+}
+
+[data-vivian-theme="dark"] :is(.menu-window.is-rounded-settings, .companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet) {
+  --vivian-success: #8cdbb8;
+  --vivian-error: #ffa6b6;
+  --vivian-warning: #f0ca79;
+  --vivian-info: #9acff7;
+}
+
+.menu-window.is-rounded-settings :is(.tahoe-sidebar, .floating-panel-head) {
+  background: var(--vs-bg);
+}
+
+:is(.menu-window.is-rounded-settings, .companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet) :is(.floating-option.model-import-primary, .tier-badge.is-sorachan) {
+  background: var(--vs-action);
+  border-color: var(--vs-action);
+  color: var(--vs-on-action);
+}
+
+:is(.menu-window.is-rounded-settings, .companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet) .floating-option.model-import-primary:hover:not(:disabled) {
+  background: var(--vs-action-hover);
+  border-color: var(--vs-action-hover);
+}
+
+:is(.menu-window.is-rounded-settings, .companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet)
+:is(.tier-badge.is-selected, .tahoe-overview-icon, .tahoe-nav-item.is-selected, .tahoe-new-chat-btn, .floating-new-chat, .tahoe-account-avatar, .conversation-avatar, .language-options button.is-selected, .onboarding-preset-btn.is-selected, .tahoe-select-option.is-selected, .tier-request-status.is-pending) {
+  background: var(--vs-highlight);
+  border-color: var(--vs-border);
+  color: var(--vs-accent);
+}
+
+.menu-window.is-rounded-settings .scene-grid button.is-selected {
+  border-color: var(--vs-accent);
+}
+
 @media (max-width: 600px), (max-width: 900px) and (max-height: 480px) and (pointer: coarse) {
-  html:not([data-vivian-theme="dark"]) .companion-shell .menu-window.is-rounded-settings,
   .companion-shell .menu-window.is-rounded-settings {
-    --vivian-bg: #f8f8f8;
-    --vivian-surface: #fff;
-    --vivian-elevated: #f0f0f1;
-    --vivian-hover: #e8e8ea;
-    --vivian-text: #1b1c1e;
-    --vivian-text-secondary: #555861;
-    --vivian-accent: #225c8c;
-    --vivian-accent-hover: #164c77;
-    --vivian-border: rgb(23 26 31 / .13);
-    --vivian-border-subtle: rgb(23 26 31 / .09);
     --vivian-radius-input: 17px;
     --vivian-radius-md: 21px;
     --vivian-radius-lg: 24px;
-    --settings-primary-ink: #fff;
-    --settings-switch-on: #222327;
-    --settings-switch-on-thumb: #fff;
-    --settings-switch-off: #d0d1d5;
-    --settings-switch-off-thumb: #fff;
-    --settings-head-glass: rgb(248 248 248 / .86);
-    --color-background: var(--vivian-bg);
-    --color-foreground: var(--vivian-text);
-    --color-muted: var(--vivian-elevated);
-    --color-muted-foreground: var(--vivian-text-secondary);
-    --color-primary: var(--vivian-surface);
-    --color-primary-foreground: var(--vivian-text);
-    --color-secondary: var(--vivian-elevated);
-    --color-secondary-foreground: var(--vivian-text);
-    --color-border: var(--vivian-border);
-    --color-ring: var(--vivian-accent);
-    color-scheme: light;
+    --settings-switch-on: var(--vs-action);
+    --settings-switch-on-thumb: var(--vs-on-action);
+    --settings-switch-off: var(--vs-track);
+    --settings-switch-off-thumb: var(--vs-surface);
+    --settings-head-glass: var(--vs-glass-rail);
   }
 
   [data-vivian-theme="dark"] .companion-shell .menu-window.is-rounded-settings {
-    --vivian-bg: #080809;
-    --vivian-surface: #2c2c2e;
-    --vivian-elevated: #303033;
-    --vivian-hover: #37373b;
-    --vivian-text: #f5f5f6;
-    --vivian-text-secondary: #babac0;
-    --vivian-accent: #b5d9fa;
-    --vivian-accent-hover: #d3e9ff;
-    --vivian-border: rgb(255 255 255 / .16);
-    --vivian-border-subtle: rgb(255 255 255 / .11);
-    --settings-primary-ink: #161618;
-    --settings-switch-on: #f8f8f8;
-    --settings-switch-on-thumb: #242425;
-    --settings-switch-off: #505055;
-    --settings-switch-off-thumb: #e6e6e8;
-    --settings-head-glass: rgb(8 8 9 / .84);
-    color-scheme: dark;
+    --settings-switch-off-thumb: #e8e4e7;
   }
-
   .companion-shell .menu-window.is-rounded-settings { --settings-head-overlap: 0px; }
 
   .companion-shell .menu-window.is-rounded-settings .floating-panel-head {
@@ -2284,8 +2313,6 @@
 
   .menu-window.is-rounded-settings .conversation-row.is-selected { background: var(--vivian-hover); }
 
-  .menu-window.is-rounded-settings .floating-option.model-import-primary { color: var(--settings-primary-ink); }
-
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .companion-shell .menu-window.is-rounded-settings { --settings-head-overlap: 14px; }
 
@@ -2312,14 +2339,14 @@
 .settings-storage-entry { min-width: 0; }
 
 .settings-storage-sheet {
-  --storage-bg: #f7f7f8;
-  --storage-ink: #1a1b1e;
-  --storage-muted: #5a5d66;
-  --storage-row: #fff;
-  --storage-edge: rgb(25 28 34 / .15);
-  --storage-track: #dbdde3;
-  --storage-fill: #24282f;
-  --storage-focus: #1a6199;
+  --storage-bg: var(--vs-bg);
+  --storage-ink: var(--vs-fg);
+  --storage-muted: var(--vs-muted);
+  --storage-row: var(--vs-surface);
+  --storage-edge: var(--vs-border);
+  --storage-track: var(--vs-track);
+  --storage-fill: var(--vs-accent);
+  --storage-focus: var(--vs-accent);
   --storage-warning: #b44b25;
   position: fixed;
   inset: 0;
@@ -2335,22 +2362,14 @@
   font: 15px/1.45 var(--vs-font);
   overflow: hidden;
   overscroll-behavior: contain;
-  color-scheme: light;
+  color-scheme: var(--vs-scheme);
 }
 
 .settings-storage-sheet[open] { display: flex; align-items: flex-end; justify-content: center; }
 
 [data-vivian-theme="dark"] .settings-storage-sheet {
-  --storage-bg: #2c2c2e;
-  --storage-ink: #f9f9fa;
-  --storage-muted: #bebec4;
-  --storage-row: #2c2c2e;
-  --storage-edge: rgb(255 255 255 / .19);
-  --storage-track: #454548;
-  --storage-fill: #f8f8f8;
-  --storage-focus: #b4dbff;
+  --storage-bg: var(--vs-surface);
   --storage-warning: #ffb192;
-  color-scheme: dark;
 }
 
 .settings-storage-sheet::backdrop { background: rgb(0 0 0 / .65); }

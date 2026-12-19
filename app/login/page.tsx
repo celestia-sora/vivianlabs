@@ -174,7 +174,7 @@ export default function LoginPage(): React.JSX.Element {
 
   if (phase === "checking") {
     return (
-      <main style={{ display: "grid", placeItems: "center", minHeight: "100dvh", padding: 24, background: "#e0d6ff", color: "#241329" }}>
+      <main className="vs-auth">
         <p role="status" style={{ fontSize: 16 }}>
           แป๊บนะ กำลังเช็กการล็อกอินให้…
         </p>
@@ -185,23 +185,14 @@ export default function LoginPage(): React.JSX.Element {
   const copy = PHASE_COPY[phase];
 
   return (
-    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 24, background: "#e0d6ff", color: "#241329" }}>
-      <section
-        style={{
-          width: "min(100%, 440px)",
-          padding: 32,
-          borderRadius: 24,
-          background: "#fffaf2",
-          boxShadow: "0 18px 60px #24132920",
-          textAlign: "center",
-        }}
-      >
-        <div aria-hidden="true" style={{ fontSize: 32, marginBottom: 12 }}>
+    <main className="vs-auth">
+      <section className="vs-auth-card">
+        <div aria-hidden="true" className="vs-auth-icon">
           {copy.icon}
         </div>
-        <h1 style={{ margin: "0 0 12px", fontSize: 24 }}>{copy.title}</h1>
-        <p style={{ margin: "0 0 24px", lineHeight: 1.7, color: "#5f5470" }}>{copy.detail}</p>
-        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+        <h1>{copy.title}</h1>
+        <p className="vs-auth-copy">{copy.detail}</p>
+        <div className="vs-auth-actions">
           {copy.showRetry && (
             <button
               type="button"
@@ -230,30 +221,14 @@ export default function LoginPage(): React.JSX.Element {
                   setPhase("auth_unavailable");
                 });
               }}
-              style={{
-                padding: "12px 20px",
-                borderRadius: 14,
-                border: "1px solid #6f4b8b40",
-                background: "transparent",
-                color: "#6f4b8b",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
+              className="vs-auth-action is-secondary"
             >
               ลองตรวจสอบอีกครั้ง
             </button>
           )}
           <a
             href={VIVIANAUTH_LOGIN_URL}
-            style={{
-              display: "inline-block",
-              padding: "12px 20px",
-              borderRadius: 14,
-              background: "#6f4b8b",
-              color: "white",
-              textDecoration: "none",
-              fontWeight: 600,
-            }}
+            className="vs-auth-action"
           >
             {copy.primaryLabel}
           </a>
