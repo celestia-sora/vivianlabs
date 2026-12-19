@@ -84,6 +84,10 @@ function HomeChat() {
         }),
       });
       const { data, ok } = await readChatResponse<ChatPayload>(response, () => {});
+      if (!ok && data?.code === "CHAT_UPSTREAM_BUSY" && data.error) {
+        setError(data.error);
+        return;
+      }
       if (!ok || !data?.text) throw new Error(data?.code ?? data?.error ?? "Chat request failed");
       history.setMessages((current) => [...current, historyMessage("vivian", data.text!, replyId)]);
     } catch (caught) {

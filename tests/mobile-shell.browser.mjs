@@ -21,6 +21,7 @@ const transcript = [{
   ],
 }];
 const screenshots = process.env.VIVIAN_TEST_SCREENSHOTS;
+const busyNotice = "ระบบตอบกลับของ Vivian ติดขีดจำกัดชั่วคราว ลองใหม่ในอีก 12 วินาทีนะ";
 const profile = { displayName: "A55 test", relationship: "close_friend", onboarded: true };
 
 async function fit(page) {
@@ -51,7 +52,14 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
       if (url.pathname === "/api/user-profile") return route.fulfill({ json: { userId: "a55-test", profile } });
       if (url.pathname === "/api/conversations") return route.fulfill({ json: { conversations: [], messages: [], hasMore: false, ok: true } });
       if (url.pathname === "/api/chat") {
-        calls.push(route.request().postDataJSON());
+        const payload = route.request().postDataJSON();
+        calls.push(payload);
+        if (payload.messages.at(-1).content === "...") {
+          return route.fulfill({
+            contentType: "application/x-ndjson",
+            body: JSON.stringify({ event: "reply", status: 503, data: { code: "CHAT_UPSTREAM_BUSY", error: busyNotice, retryAfterSeconds: 12 } }) + "\n",
+          });
+        }
         return route.fulfill({ json: { text: "ตอบจากพรีวิวทดสอบเท่านั้น" } });
       }
       if (url.pathname === "/api/voice/preferences") return route.fulfill({ json: { speechLanguage: "th" } });
@@ -89,10 +97,18 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
     await snap(page, "vivian-a55-empty-chat");
 
     const input = page.locator(".vs-composer input:not([type=file]), .vs-composer textarea").last();
+    await input.fill("...");
+    await page.locator(".vs-composer form button[type=submit]").click();
+    await page.getByRole("alert").filter({ hasText: busyNotice }).waitFor();
+    assert.equal(await page.getByRole("log").getByText("...", { exact: true }).count(), 1);
+    assert.equal(calls.length, 1);
+    await snap(page, "vivian-a55-chat-upstream-busy");
+
     await input.fill("ทดสอบส่งข้อความจากจอ A55");
     await page.getByRole("button", { name: "ส่งข้อความ", exact: true }).click();
     await page.getByText("ตอบจากพรีวิวทดสอบเท่านั้น", { exact: true }).waitFor();
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
+    await page.getByRole("alert").filter({ hasText: busyNotice }).waitFor({ state: "hidden" });
 
     await nav.getByRole("button", { name: "More", exact: true }).click();
     await page.waitForURL("**/more");

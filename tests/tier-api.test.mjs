@@ -1336,6 +1336,135 @@ test("chat falls back immediately on a long upstream Retry-After", async () => {
   assert.deepEqual(calls, ["groq", "gemini"]);
 });
 
+test("provider Retry-After honors its advertised delay and the chat deadline", () => {
+  const { chatRetryAt, chatRetryDelayMs } = load("../lib/chat-deadline.ts");
+  const now = Date.UTC(2026, 11, 19, 12, 25, 0);
+  assert.equal(chatRetryAt("18", now), now + 18_000);
+  assert.equal(chatRetryAt(new Date(now + 3_000).toUTCString(), now), now + 3_000);
+  assert.equal(chatRetryAt(new Date(now - 3_000).toUTCString(), now), now);
+  for (const invalid of [null, "", "-1", "1e3", "reset", "9999999999999999"]) {
+    assert.equal(chatRetryAt(invalid, now), undefined);
+  }
+  assert.equal(chatRetryDelayMs(now + 18_000, now + 43_000, now), 18_000);
+  assert.equal(chatRetryDelayMs(now + 18_000, now + 43_000, now + 12_000), 6_000);
+  assert.equal(chatRetryDelayMs(now + 18_000, now + 43_000, now + 22_000), 0);
+  assert.equal(chatRetryDelayMs(now + 21_000, now + 43_000, now), null);
+  assert.equal(chatRetryDelayMs(now + 18_000, now + 25_000, now), null);
+  assert.equal(chatRetryDelayMs(undefined, now + 43_000, now), null);
+});
+
+test("a punctuation-only turn survives a Groq 429 when the configured fallback fails", async () => {
+  const calls = [];
+  const groqTimestamps = [];
+  const h = createHarness({
+    env: { GEMINI_API_KEY: "fixture-gemini" }, initialUser: { id: "u-retry", email: "retry@example.test" },
+    fetch: async (url, init) => {
+      if (String(url).includes("groq.com")) {
+        calls.push("groq");
+        groqTimestamps.push(performance.now());
+        const messages = JSON.parse(init.body).messages;
+        assert.equal(messages.at(-1).content, "...");
+        if (groqTimestamps.length === 1) {
+          return Response.json({ error: "fixture TPM" }, { status: 429, headers: {
+            "retry-after": "1", "x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "1741",
+          } });
+        }
+        return Response.json({ choices: [{ message: { content: "fixture reply" } }] });
+      }
+      if (String(url).includes(":streamGenerateContent")) {
+        calls.push("gemini");
+        return Response.json({ error: "fixture fallback cannot reply" }, { status: 503 });
+      }
+      throw new Error("Unexpected provider fixture");
+    },
+  });
+  const response = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    body: JSON.stringify({ messages: [{ role: "user", content: "..." }] }),
+  }));
+  const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+  const reply = events.find((event) => event.event === "reply");
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.text, "fixture reply");
+  assert.equal(reply.data.chatQuota.used, 1);
+  assert.equal(calls[0], "groq");
+  assert.ok(calls.slice(1, -1).length > 0 && calls.slice(1, -1).every((entry) => entry === "gemini"));
+  assert.equal(calls.at(-1), "groq");
+  assert.equal(groqTimestamps.length, 2);
+  assert.ok(groqTimestamps[1] - groqTimestamps[0] >= 950);
+});
+
+test("when Groq remains rate-limited, chat reports upstream wait in NDJSON and refunds the turn", async () => {
+  let groqCalls = 0;
+  const h = createHarness({
+    initialUser: { id: "u-busy", email: "busy@example.test" },
+    fetch: async () => {
+      groqCalls += 1;
+      return Response.json({ error: "fixture TPM" }, { status: 429, headers: { "retry-after": groqCalls === 1 ? "0" : "38" } });
+    },
+  });
+  const response = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    body: JSON.stringify({ language: "th", messages: [{ role: "user", content: "..." }] }),
+  }));
+  const [{ status, data }] = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(status, 503);
+  assert.equal(data.code, "CHAT_UPSTREAM_BUSY");
+  assert.ok(data.retryAfterSeconds > 0 && data.retryAfterSeconds <= 38);
+  assert.match(data.error, /ติดขีดจำกัดชั่วคราว/);
+  assert.equal(groqCalls, 2);
+  const account = await h.routes.account.GET(new Request("https://vivian.example/api/account"));
+  assert.equal((await account.json()).chatQuota.used, 0);
+});
+
+test("chat does not retry an oversized wait or missing Retry-After", async () => {
+  let groqCalls = 0;
+  let retryAfter = "38";
+  const h = createHarness({
+    initialUser: { id: "u-wait-cap", email: "wait-cap@example.test" },
+    fetch: async () => {
+      groqCalls += 1;
+      return Response.json({ error: "fixture TPM" }, { status: 429, headers: retryAfter ? { "retry-after": retryAfter } : {} });
+    },
+  });
+  const req = () => new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ language: "en", messages: [{ role: "user", content: "..." }] }),
+  });
+  const first = await h.routes.chat.POST(req());
+  assert.equal(first.status, 503);
+  assert.equal((await first.json()).code, "CHAT_UPSTREAM_BUSY");
+  assert.ok(Number(first.headers.get("Retry-After")) > 0);
+  assert.equal(groqCalls, 1);
+  retryAfter = "";
+  const second = await h.routes.chat.POST(req());
+  assert.equal(second.status, 503);
+  assert.equal(second.headers.get("Retry-After"), null);
+  assert.equal((await second.json()).retryAfterSeconds, undefined);
+  assert.equal(groqCalls, 2);
+});
+
+test("cancelling chat stops a scheduled rate-limit retry", async () => {
+  const abort = new AbortController();
+  let groqCalls = 0;
+  const h = createHarness({
+    initialUser: { id: "u-stop-retry", email: "stop-retry@example.test" },
+    fetch: async () => {
+      groqCalls += 1;
+      setTimeout(() => abort.abort(), 40);
+      return Response.json({ error: "fixture TPM" }, { status: 429, headers: { "retry-after": "3" } });
+    },
+  });
+  const response = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: abort.signal,
+    body: JSON.stringify({ messages: [{ role: "user", content: "..." }] }),
+  }));
+  assert.equal(response.status, 499);
+  assert.equal(groqCalls, 1);
+  const account = await h.routes.account.GET(new Request("https://vivian.example/api/account"));
+  assert.equal((await account.json()).chatQuota.used, 0);
+});
+
 test("chat reports a provider timeout and refunds an unanswered turn", async () => {
   const h = createHarness({
     initialUser: { id: "u-timeout", email: "timeout@example.test" },

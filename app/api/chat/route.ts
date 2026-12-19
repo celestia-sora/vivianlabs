@@ -1,4 +1,5 @@
-import { CHAT_SERVER_DEADLINE_MS } from "@/lib/chat-deadline";
+import { setTimeout as wait } from "node:timers/promises";
+import { CHAT_SERVER_DEADLINE_MS, chatRetryAt, chatRetryDelayMs } from "@/lib/chat-deadline";
 import { readProviderStream, timedChatResponse, type ChatStreamControl, type TokenTiming } from "@/lib/chat-stream";
 import { historyUuid } from "@/lib/chat-history";
 import { saveHistory } from "@/lib/chat-history-store";
@@ -131,7 +132,7 @@ async function callGroq(
   apiKey: string,
   messages: GroqMessage[],
   model = groqModelName(),
-  options: { timeoutMs?: number; signal?: AbortSignal; json?: boolean; jsonSchema?: { name: string; schema: object }; maxTokens?: number; firstToken?: () => void; onDelta?: (delta: string) => void } = {}
+  options: { timeoutMs?: number; signal?: AbortSignal; singleAttempt?: boolean; json?: boolean; jsonSchema?: { name: string; schema: object }; maxTokens?: number; firstToken?: () => void; onDelta?: (delta: string) => void } = {}
 ) {
   const normalizedModel = model.trim().toLowerCase();
   const isGptOss = normalizedModel.startsWith("openai/gpt-oss");
@@ -179,7 +180,7 @@ async function callGroq(
       signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       body: JSON.stringify(activePayload),
     });
-    if (response.status !== 429 || attempt === 1) {
+    if (response.status !== 429 || attempt === 1 || options.singleAttempt) {
       return options.firstToken ? readProviderStream(response, "openai", options.firstToken, options.onDelta) : response;
     }
     const limitTokensRaw = response.headers.get("x-ratelimit-limit-tokens");
@@ -906,61 +907,60 @@ async function chatReply(
     }
   }
 
-  if (!generatedData && groqApiKey && plan.modelRoute === "text") {
-    const groqCandidates = [groqModelName()];
-
-    for (const gModel of groqCandidates) {
-      if (!hasProviderTime()) break;
-      let tts: TtsSessionLike | null = null;
-      try {
-        const msgs = [{ role: "system" as const, content: systemPrompt }, ...promptContents];
-        providerStarted = Date.now();
-        tts = startTtsAttempt();
-        activeTtsSession = tts;
-        const onDelta = tts ? (delta: string) => { sawDeltaForActiveAttempt = true; tts!.pushDelta(delta); } : undefined;
-        let initialRes = await callGroq(groqApiKey, msgs, gModel, { timeoutMs: geminiApiKey ? primaryProviderTimeoutMs : providerTimeoutMs, signal: interactiveSignal, maxTokens: responseTokenLimit, firstToken: observeToken("groq"), onDelta });
-        if (initialRes.status === 413 && hasProviderTime()) {
-          const errorBody = await initialRes.clone().json().catch(() => null) as { error?: { message?: string; type?: string; code?: string } } | null;
-          console.warn(`Groq (${gModel}) returned 413; retrying once with compact context`, {
-            errorType: errorBody?.error?.type?.slice(0, 80),
-            errorCode: String(errorBody?.error?.code ?? "").slice(0, 80),
-            errorMessage: errorBody?.error?.message?.slice(0, 240),
-            originalMessages: msgs.length,
-            originalChars: msgs.reduce((total, message) => total + message.content.length, 0),
-          });
-          const compactMessages = compactGroqMessages(msgs);
-          initialRes = await callGroq(groqApiKey, compactMessages, gModel, {
-            timeoutMs: fallbackProviderTimeoutMs,
-            signal: interactiveSignal,
-            maxTokens: Math.min(responseTokenLimit, 1000),
-            firstToken: observeToken("groq"),
-            onDelta,
-          });
-        }
-        if (initialRes.ok) {
-          const initialData = await initialRes.json();
-          generatedData = initialData;
-          provider = "groq";
-          break;
-        }
-        abortTtsAttempt(tts);
-        console.warn(`Groq (${gModel}) returned ${initialRes.status}`, {
-          mode: "chat",
-          limitTokens: initialRes.headers.get("x-ratelimit-limit-tokens"),
-          remainingTokens: initialRes.headers.get("x-ratelimit-remaining-tokens"),
-          limitRequests: initialRes.headers.get("x-ratelimit-limit-requests"),
-          remainingRequests: initialRes.headers.get("x-ratelimit-remaining-requests"),
-          resetTokens: initialRes.headers.get("x-ratelimit-reset-tokens"),
-          resetRequests: initialRes.headers.get("x-ratelimit-reset-requests"),
-          retryAfter: initialRes.headers.get("retry-after"),
-        });
-      } catch (err) {
-        abortTtsAttempt(tts);
-        recordFailure("groq", err);
+  const tryGroqText = async (apiKey: string, messages: GroqMessage[], rateRetry = false) => {
+    const model = groqModelName();
+    let tts: TtsSessionLike | null = null;
+    try {
+      const run = (input: GroqMessage[], timeoutMs: number, maxTokens = responseTokenLimit) => callGroq(apiKey, input, model, {
+        timeoutMs, signal: interactiveSignal, maxTokens, singleAttempt: true, firstToken: observeToken("groq"),
+        onDelta: tts ? (delta) => { sawDeltaForActiveAttempt = true; tts!.pushDelta(delta); } : undefined,
+      });
+      providerStarted = Date.now();
+      tts = startTtsAttempt();
+      activeTtsSession = tts;
+      const timeoutMs = rateRetry ? fallbackProviderTimeoutMs : geminiApiKey ? primaryProviderTimeoutMs : providerTimeoutMs;
+      let response = await run(messages, timeoutMs);
+      if (response.status === 413 && !rateRetry && hasProviderTime()) {
+        console.warn("Groq text needs compact context", { status: response.status, originalMessages: messages.length });
+        await response.body?.cancel().catch(() => {});
+        messages = compactGroqMessages(messages);
+        response = await run(messages, fallbackProviderTimeoutMs, Math.min(responseTokenLimit, 1000));
       }
+      if (response.ok) return { data: await response.json() as GeneratedResponse, status: response.status, messages };
+      abortTtsAttempt(tts);
+      const retryAfter = response.status === 429 ? chatRetryAt(response.headers.get("retry-after"), Date.now()) : undefined;
+      const limitTokens = Number(response.headers.get("x-ratelimit-limit-tokens"));
+      const remainingTokens = Number(response.headers.get("x-ratelimit-remaining-tokens"));
+      // Keep the existing oversize heuristic without retrying early in a depleted token window.
+      if (response.status === 429 && limitTokens > 0 && remainingTokens >= limitTokens * 0.9) {
+        messages = compactGroqMessages(messages);
+      }
+      console.warn("Groq text unavailable", {
+        model, status: response.status, rateRetry,
+        retryAfterSeconds: retryAfter === undefined ? undefined : Math.max(0, Math.ceil((retryAfter - Date.now()) / 1000)),
+        limitTokens: Number.isFinite(limitTokens) && limitTokens > 0 ? limitTokens : undefined,
+        remainingTokens: response.headers.has("x-ratelimit-remaining-tokens") && Number.isFinite(remainingTokens) ? remainingTokens : undefined,
+      });
+      await response.body?.cancel().catch(() => {});
+      return { status: response.status, retryAfter, messages };
+    } catch (err) {
+      abortTtsAttempt(tts);
+      recordFailure("groq", err);
+      return { messages };
+    }
+  };
+
+  let groqOutcome: Awaited<ReturnType<typeof tryGroqText>> | undefined;
+  if (!generatedData && groqApiKey && plan.modelRoute === "text" && hasProviderTime()) {
+    groqOutcome = await tryGroqText(groqApiKey, [{ role: "system", content: systemPrompt }, ...promptContents]);
+    if (groqOutcome.data) {
+      generatedData = groqOutcome.data;
+      provider = "groq";
     }
   }
 
+  let geminiAttempts = 0;
+  let geminiLastOutcome: number | "timeout" | "error" | undefined;
   if (!generatedData && geminiApiKey && plan.modelRoute !== "vision") {
     const geminiCandidates = Array.from(new Set([
       geminiPrimaryModel(),
@@ -978,12 +978,14 @@ async function chatReply(
         providerStarted = Date.now();
         tts = startTtsAttempt();
         activeTtsSession = tts;
+        geminiAttempts += 1;
         const res = await callGemini(geminiApiKey, payload, model, {
           timeoutMs: fallbackProviderTimeoutMs,
           signal: interactiveSignal,
           firstToken: observeToken("gemini"),
           onDelta: tts ? (delta) => { sawDeltaForActiveAttempt = true; tts!.pushDelta(delta); } : undefined,
         });
+        geminiLastOutcome = res.status;
         if (res.ok) {
           generatedData = await res.json();
           provider = "gemini";
@@ -991,9 +993,29 @@ async function chatReply(
         }
         abortTtsAttempt(tts);
         console.warn(`Gemini (${model}) returned ${res.status}`);
+        await res.body?.cancel().catch(() => {});
       } catch (err) {
         abortTtsAttempt(tts);
+        geminiLastOutcome = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "error";
         recordFailure("gemini", err);
+      }
+    }
+  }
+
+  // Try configured fallbacks first. A real Retry-After may justify one more Groq text request.
+  let groqRetried = false;
+  if (!generatedData && groqApiKey && groqOutcome?.status === 429 && !interactiveSignal.aborted) {
+    const retryAt = groqOutcome.retryAfter;
+    const delay = chatRetryDelayMs(retryAt, deadlineAt, Date.now());
+    if (delay !== null) {
+      const ready = await wait(delay, true, { signal: interactiveSignal }).catch(() => false);
+      if (ready && !interactiveSignal.aborted && chatRetryDelayMs(retryAt, deadlineAt, Date.now()) !== null) {
+        groqRetried = true;
+        groqOutcome = await tryGroqText(groqApiKey, groqOutcome.messages, true);
+        if (groqOutcome.data) {
+          generatedData = groqOutcome.data;
+          provider = "groq";
+        }
       }
     }
   }
@@ -1003,8 +1025,23 @@ async function chatReply(
     await refundIfNeeded();
     if (request.signal.aborted) return new Response(null, { status: 499 });
     const timedOut = deadline.aborted || providerTimedOut || !hasProviderTime();
-    const code = timedOut ? "CHAT_TIMEOUT" : "CHAT_UNAVAILABLE";
-    console.warn("All chat providers failed", { code, elapsedMs: Date.now() - requestStarted });
+    const upstreamBusy = !timedOut && groqOutcome?.status === 429;
+    const code = timedOut ? "CHAT_TIMEOUT" : upstreamBusy ? "CHAT_UPSTREAM_BUSY" : "CHAT_UNAVAILABLE";
+    console.warn("All chat providers failed", {
+      code, elapsedMs: Date.now() - requestStarted, modelRoute: plan.modelRoute,
+      groqStatus: groqOutcome?.status, groqRetried, geminiConfigured: Boolean(geminiApiKey), geminiAttempts, geminiLastOutcome,
+    });
+    if (upstreamBusy) {
+      const seconds = Math.ceil(((groqOutcome?.retryAfter ?? 0) - Date.now()) / 1000);
+      const retryAfterSeconds = seconds > 0 && seconds <= 60 ? seconds : undefined;
+      const thai = language === "th" || language === "global";
+      const error = thai
+        ? retryAfterSeconds ? `ระบบตอบกลับของ Vivian ติดขีดจำกัดชั่วคราว ลองใหม่ในอีก ${retryAfterSeconds} วินาทีนะ` : "ระบบตอบกลับของ Vivian ติดขีดจำกัดชั่วคราว รอสักครู่แล้วลองใหม่นะ"
+        : retryAfterSeconds ? `Vivian is temporarily rate-limited. Try again in ${retryAfterSeconds} seconds.` : "Vivian is temporarily rate-limited. Please try again in a moment.";
+      return NextResponse.json({ error, code, retryAfterSeconds }, {
+        status: 503, headers: retryAfterSeconds ? { "Retry-After": String(retryAfterSeconds) } : undefined,
+      });
+    }
     return NextResponse.json({ error: timedOut ? "Vivian ตอบไม่ทัน ลองส่งอีกครั้งนะ" : "Vivian ยังตอบไม่ได้ตอนนี้ ลองอีกครั้งสักพักนะ", code }, { status: timedOut ? 504 : 503 });
   }
 
