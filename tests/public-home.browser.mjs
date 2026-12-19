@@ -1,26 +1,50 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { test } from "node:test";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 
-const base = new URL(process.env.VIVIAN_TEST_BASE);
+const rawBase = process.env.VIVIAN_TEST_BASE;
+assert.ok(rawBase, "Set VIVIAN_TEST_BASE to a running local Vivian server.");
+const base = new URL(rawBase);
 assert.equal(base.protocol, "http:");
 assert.equal(base.hostname, "127.0.0.1");
 
-test("shared landing loads without an app session and keeps original sections and assets", async () => {
+const url = (path) => new URL(path, base).toString();
+let browser;
+
+before(async () => {
   const executablePath = process.env.VIVIAN_TEST_BROWSER;
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     headless: true,
     ...(executablePath ? { executablePath } : existsSync(chromium.executablePath()) ? {} : { channel: "chrome" }),
   });
-  try {
+});
+after(async () => browser?.close());
+
+for (const { name, width, height, mobile } of [
+  { name: "desktop", width: 1440, height: 900, mobile: false },
+  { name: "a55", width: 384, height: 832, mobile: true },
+  { name: "small-phone", width: 320, height: 680, mobile: true },
+]) {
+  test(`public landing is usable without a session on ${name}`, async (t) => {
     const context = await browser.newContext({
-      viewport: { width: 384, height: 832 },
-      isMobile: true,
-      hasTouch: true,
+      viewport: { width, height },
+      isMobile: mobile,
+      hasTouch: mobile,
       reducedMotion: "reduce",
+      serviceWorkers: "block",
     });
-    await context.route("**/api/**", (route) => route.abort());
+    t.after(() => context.close());
+
+    const blocked = [];
+    await context.route("**/*", (route) => {
+      const request = new URL(route.request().url());
+      if (request.origin === base.origin && !request.pathname.startsWith("/api/")) return route.continue();
+      blocked.push(request.href);
+      return route.abort();
+    });
+
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -30,41 +54,70 @@ test("shared landing loads without an app session and keeps original sections an
         window.__landingViolations.push(event.violatedDirective);
       });
     });
-    const response = await page.goto(new URL("/home", base).toString(), { waitUntil: "load" });
+
+    const response = await page.goto(url("/home"), { waitUntil: "load" });
     assert.equal(response.status(), 200);
-    assert.match(response.headers()["content-security-policy"], /script-src 'self'/);
     assert.equal(new URL(page.url()).pathname, "/home");
-    await page.locator("h1.hero__title").waitFor();
-    for (const id of ["studioIntro", "family-grid", "release-300", "live-poke", "showcase", "cta"]) {
-      assert.equal(await page.locator("#" + id).count(), 1, "Original section: " + id);
-    }
+    const policy = response.headers()["content-security-policy"];
+    assert.match(policy, /script-src 'self'(?:;|$)/);
+    assert.match(policy, /connect-src 'none'(?:;|$)/);
+    assert.match(policy, /frame-ancestors 'none'(?:;|$)/);
+    const publicFile = await context.request.get(url("/vivian-home/index.html"));
+    assert.equal(publicFile.headers()["content-security-policy"], policy);
+
+    assert.equal(await page.locator("html").getAttribute("lang"), "th");
+    assert.equal(await page.getByRole("heading", { level: 1, name: "พบกับ Vivian" }).isVisible(), true);
     assert.equal(await page.getByRole("navigation", { name: "Main", exact: true }).count(), 0);
-    assert.ok(await page.locator('a[href="/chat"]').count() > 0);
-    assert.equal(await page.evaluate(() => Boolean(window.Lenis)), true);
-    assert.equal(await page.evaluate(() => Boolean(localStorage.getItem("vivian_auth_token"))), false);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-    const scene = page.locator("#pokeSceneBg");
-    await page.locator('[data-scene="night"]').click();
-    assert.match(await scene.getAttribute("src"), /night-4x3/);
-    await page.locator('[data-scene="day"]').click();
-    assert.match(await scene.getAttribute("src"), /day-4x3/);
-    await page.locator("#pokeOrb").click();
-    assert.equal(await page.locator("#live-poke").getByText("[slightly flustered]", { exact: true }).count(), 1);
-    const demo = page.locator("#quickChatForm");
-    await demo.locator("input").fill("วันนี้เหนื่อยจัง");
-    await demo.locator('button[type="submit"]').click();
-    assert.ok((await demo.locator("#quickChatOutput").textContent()).trim().length > 0);
-    assert.equal(new URL(page.url()).pathname, "/home");
-    assert.deepEqual(await page.evaluate(() => window.__landingViolations), []);
-    assert.deepEqual(errors, []);
-    const css = await context.request.get(new URL("/vivian-home/styles.css", base).toString());
-    assert.equal(css.status(), 200);
-    for (const asset of ["vivian-live-preview.jpg", "christmas-day-4x3.jpg", "christmas-night-4x3.jpg"]) {
-      const image = await context.request.get(new URL("/vivian-home/assets/" + asset, base).toString());
-      assert.equal(image.status(), 200);
-      assert.match(image.headers()["content-type"], /image\/jpeg/);
+    assert.equal(await page.locator("script, iframe, form, dialog").count(), 0);
+    assert.equal(await page.getByText(/ไม่มีโมเดลแถม/).isVisible(), true);
+    for (const id of ["top", "main", "family-grid", "release-300", "showcase", "work", "cta"]) {
+      assert.equal(await page.locator("#" + id).count(), 1, "Existing fragment #" + id);
     }
-  } finally {
-    await browser.close();
-  }
+
+    const chat = page.getByRole("link", { name: "เริ่มคุยกับ Vivian", exact: true });
+    assert.equal(await page.locator('a[href="/chat"]').count(), 1);
+    assert.equal(await chat.getAttribute("href"), "/chat");
+    assert.equal(await chat.getAttribute("target"), null);
+    const bounds = await chat.boundingBox();
+    assert.ok(bounds.height >= 44 && bounds.y < height, "The chat link is large enough and above the fold");
+
+    const hero = page.getByRole("img");
+    assert.equal(await hero.count(), 1);
+    assert.match(await hero.getAttribute("src"), /\/vivian-live-preview\.jpg$/);
+    assert.equal(await hero.evaluate((img) => img.complete && img.naturalWidth > 0), true);
+    assert.equal(await hero.evaluate((img) => getComputedStyle(img.closest("figure")).animationName), "none");
+
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    assert.deepEqual(await context.storageState(), { cookies: [], origins: [] });
+    assert.deepEqual(await page.evaluate(() => window.__landingViolations), []);
+    assert.deepEqual(blocked, []);
+    assert.deepEqual(errors, []);
+
+    if (!mobile) {
+      await page.keyboard.press("Tab");
+      assert.equal(await chat.evaluate((link) => document.activeElement === link), true);
+      assert.equal(await chat.evaluate((link) => getComputedStyle(link).outlineStyle), "solid");
+    }
+
+    const screenshots = process.env.VIVIAN_TEST_SCREENSHOTS;
+    if (screenshots) {
+      await page.mouse.move(0, 0);
+      await page.locator("body").click({ position: { x: 2, y: 2 } });
+      await page.screenshot({ path: join(screenshots, `vivian-home-${name}.png`), fullPage: true });
+    }
+  });
+}
+
+test("the chat link opens the real same-origin route in the same tab with JavaScript off", async (t) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(url("/home"), { waitUntil: "load" });
+  const [chatResponse] = await Promise.all([
+    page.waitForResponse((response) => response.url() === url("/chat") && response.request().isNavigationRequest()),
+    page.getByRole("link", { name: "เริ่มคุยกับ Vivian", exact: true }).click(),
+  ]);
+  assert.equal(chatResponse.status(), 200);
+  assert.equal(new URL(page.url()).pathname, "/chat");
+  assert.equal(context.pages().length, 1);
 });

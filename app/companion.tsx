@@ -89,6 +89,7 @@ import { createVoiceActivity, updateVoiceActivity, type VoiceActivityState } fro
 import type { SceneDecision } from "@/lib/scenes";
 import { useMotionValue } from "motion/react";
 import CallScreen from "./shell/call-screen";
+import roomMotion from "./shell/conversation-motion.module.css";
 import { BottomTabs, Sidebar, SidebarButton, useChatDestination } from "./shell/shell";
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
@@ -3102,7 +3103,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   if (callOnly) return callOverlay;
 
   return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}`}>
-    {!isSettings && <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
+    {!isSettings && <section className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
       <SceneBackground key={accountId} source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
         ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={canvas3dRef} />

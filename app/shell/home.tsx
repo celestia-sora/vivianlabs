@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Loader2, Mic, Square } from "lucide-react";
 import Shell, { useShell } from "./shell";
+import roomMotion from "./conversation-motion.module.css";
 import AIMessage from "@/components/ui/smoothui/ai-message";
 import { InlineLoading } from "@/app/components/loading-indicators";
 import AIArtifact from "@/components/ui/smoothui/ai-artifact";
@@ -125,7 +126,7 @@ function HomeChat() {
   const typing = thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…";
   return (
     <>
-      <div className={`vs-chat ${empty ? "is-empty" : ""}`} role="log" aria-live="polite">
+      <div className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">
         {empty && !history.ready ? <InlineLoading label={thai ? "กำลังเปิดประวัติแชต…" : "Opening chat history…"} /> : empty ? (
           <div className="vs-greeting"><h1>{greeting}</h1><p>{prompt}</p></div>
         ) : (
@@ -142,7 +143,7 @@ function HomeChat() {
         <div ref={endRef} />
       </div>
       <p className="sr-only" role="status">{sending ? typing : ""}</p>
-      <div className="vs-composer">
+      <div className={`vs-composer ${roomMotion.chatComposer}`}>
         <HomeComposer
           placeholder={placeholder}
           language={language}

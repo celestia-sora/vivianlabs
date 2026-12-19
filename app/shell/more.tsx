@@ -81,8 +81,17 @@ function MoreView() {
 
   return (
     <>
+      <div className="vs-more-search-rail">
+        <div className="vs-more-search" role="search">
+          <Search size={22} aria-hidden="true" />
+          <input ref={searchRef} type="search" enterKeyHint="search" aria-label="ค้นหาเมนู" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
+          {query
+            ? <button type="button" aria-label="ล้างการค้นหา" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={21} aria-hidden="true" /></button>
+            : <span aria-hidden="true" />}
+        </div>
+      </div>
       <div className="vs-more">
-        <h1 className="sr-only">More</h1>
+        <h1 className="sr-only">เครื่องมือ Vivian</h1>
         <div className="vs-cards">
           {filteredCards.map(({ key, label, Icon }) => {
             const isPinned = pinned.includes(key);
@@ -124,20 +133,11 @@ function MoreView() {
         </div>
         {!filteredCards.length && <p className="vs-more-empty" role="status">ไม่พบเมนูที่ตรงกับคำค้น</p>}
       </div>
-      <div className="vs-more-search-rail">
-        <div className="vs-more-search" role="search">
-          <Search size={22} aria-hidden="true" />
-          <input ref={searchRef} type="search" enterKeyHint="search" aria-label="ค้นหาเมนู" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
-          {query
-            ? <button type="button" aria-label="ล้างการค้นหา" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={21} aria-hidden="true" /></button>
-            : <span aria-hidden="true" />}
-        </div>
-      </div>
     </>
   );
 }
 
 export default function MorePage() {
   const router = useRouter();
-  return <Shell title="Hold to pin" right={<button type="button" className="vs-round" aria-label="Settings" onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView /></Shell>;
+  return <Shell title={<><span className="vs-more-title-mobile">Hold to pin</span><span className="vs-more-title-wide">เครื่องมือ</span></>} right={<button type="button" className="vs-round" aria-label="Settings" onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView /></Shell>;
 }

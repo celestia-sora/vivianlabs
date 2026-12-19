@@ -1,0 +1,181 @@
+.chatTimeline,
+.chatComposer,
+.companionStage {
+  --room-arrive: cubic-bezier(.17, .84, .25, 1);
+  --room-release: cubic-bezier(.2, .88, .25, 1);
+  --room-surface-time: 300ms;
+  --room-control-time: 210ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep old threads still. Only a newly submitted turn or its reply has this marker. */
+  .chatTimeline :global(.vs-messages) > [data-fresh-chat-message] :global(.ai-message-root) > div > :first-child {
+    --room-bubble-inline: -8px;
+    transform-origin: 14% 78%;
+    animation: bubbleSettle 340ms var(--room-release) both;
+  }
+
+  .chatTimeline :global(.vs-messages) > [data-fresh-chat-message] :global(.vs-message-user) > div > :first-child {
+    --room-bubble-inline: 8px;
+    transform-origin: 86% 78%;
+  }
+
+  .chatTimeline:global(.vs-chat.is-empty) :global(.vs-greeting) {
+    animation: none;
+  }
+
+  .chatTimeline :global(.vs-greeting) > h1,
+  .chatTimeline :global(.vs-greeting) > p {
+    animation: liftIn 320ms var(--room-arrive) both;
+  }
+
+  .chatTimeline :global(.vs-greeting) > p {
+    animation-delay: 46ms;
+  }
+
+  .chatTimeline > :global(.vivian-inline-loading),
+  .chatTimeline :global(.vivian-chat-typing),
+  .chatTimeline :global(.vs-error),
+  .chatComposer :global(.vs-mic-error),
+  .companionStage :global(.vivian-model-loading),
+  .companionStage :global(.error-notice),
+  .companionStage :global(.attachment-preview) {
+    animation: cueSettle var(--room-surface-time) var(--room-release) both;
+  }
+
+  .chatTimeline :global(.vivian-chat-typing) {
+    transform-origin: 12% 80%;
+  }
+
+  .chatTimeline :global(.vivian-chat-typing .vivian-loading-dots) > i,
+  .companionStage :global(.thinking-dots) > i {
+    animation-name: signalBreathe;
+    animation-duration: 1.04s;
+    animation-delay: 0s;
+    animation-timing-function: ease-in-out;
+  }
+
+  .chatTimeline :global(.vivian-chat-typing .vivian-loading-dots) > i:nth-child(2),
+  .companionStage :global(.thinking-dots) > i:nth-child(2) {
+    animation-delay: 115ms;
+  }
+
+  .chatTimeline :global(.vivian-chat-typing .vivian-loading-dots) > i:nth-child(3),
+  .companionStage :global(.thinking-dots) > i:nth-child(3) {
+    animation-delay: 230ms;
+  }
+
+  .chatComposer :global(.composer-pill),
+  .companionStage :global(.companion-conversation .composer-pill) {
+    transition:
+      background-color var(--room-control-time) ease-out,
+      border-color var(--room-control-time) ease-out,
+      box-shadow var(--room-surface-time) var(--room-arrive);
+  }
+
+  .chatComposer :global(.send-text):not([hidden]) > svg,
+  .companionStage :global(.composer-pill .send-text):not([hidden]) > svg,
+  .chatComposer :global(.circle-control):not(:global(.is-transcribing)) > svg,
+  .companionStage :global(.composer-pill .circle-control.is-recording) > :global(.app-icon),
+  .companionStage :global(.companion-call)[aria-pressed="true"] > svg {
+    animation: glyphArrive var(--room-control-time) var(--room-release) both;
+  }
+
+  .chatComposer :global(.composer-pill) > button > svg,
+  .companionStage :global(.composer-pill) > button > :is(svg, :global(.app-icon)),
+  .companionStage :is(:global(.companion-menu-button), :global(.companion-call)) > svg,
+  .chatTimeline :global(.ai-message-action) > svg {
+    transition: scale var(--room-control-time) var(--room-release);
+  }
+
+  .chatComposer :global(.composer-pill) > button:active:not(:disabled) > svg,
+  .companionStage :global(.composer-pill) > button:active:not(:disabled) > :is(svg, :global(.app-icon)),
+  .companionStage :is(:global(.companion-menu-button), :global(.companion-call)):active:not(:disabled) > svg,
+  .chatTimeline :global(.ai-message-action):active > svg {
+    scale: .92;
+  }
+
+  /* Chrome moves, not the scene, the avatar canvas or an active call. */
+  .companionStage :global(.companion-brand) > button,
+  .companionStage :global(.companion-top-actions) > button {
+    animation: chromeArrive 300ms var(--room-arrive) backwards;
+  }
+
+  .companionStage :global(.companion-top-actions) > button:first-child {
+    animation-delay: 42ms;
+  }
+
+  .companionStage :global(.companion-top-actions) > button:nth-child(2) {
+    animation-delay: 84ms;
+  }
+
+  .companionStage :global(.speech-transition):not(:empty),
+  .companionStage :global(.speech-preview) {
+    animation: cueSettle 345ms var(--room-release) both;
+  }
+
+  .companionStage :global(.camera-pip) {
+    transform-origin: 16% 12%;
+    animation: previewArrive 310ms var(--room-arrive) both;
+  }
+
+  .companionStage > :global(.scene-background.scene-entering) {
+    animation: sceneReveal 390ms var(--room-arrive) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chatComposer :global(.composer-pill),
+  .companionStage :global(.companion-conversation .composer-pill) {
+    transition: none;
+  }
+
+  .chatComposer :global(.circle-control.is-transcribing .animate-spin),
+  .companionStage :global(.camera-pip),
+  .companionStage :global(.live-dot) {
+    animation: none;
+  }
+}
+
+@keyframes bubbleSettle {
+  from { opacity: .5; translate: var(--room-bubble-inline) 9px; scale: .966; }
+  68% { opacity: 1; translate: 0 -1px; scale: 1.01; }
+  to { opacity: 1; translate: none; scale: none; }
+}
+
+@keyframes liftIn {
+  from { opacity: .68; translate: 0 8px; }
+  to { opacity: 1; translate: none; }
+}
+
+@keyframes cueSettle {
+  from { opacity: .54; translate: 0 7px; scale: .976; }
+  68% { opacity: 1; translate: 0 -1px; }
+  to { opacity: 1; translate: none; scale: none; }
+}
+
+@keyframes signalBreathe {
+  0%, 64%, 100% { opacity: .55; translate: none; scale: .83; }
+  31% { opacity: 1; translate: 0 -3px; scale: 1.06; }
+}
+
+@keyframes glyphArrive {
+  from { opacity: .58; translate: 0 2px; transform: scale(.84); }
+  67% { opacity: 1; translate: none; transform: scale(1.06); }
+  to { opacity: 1; translate: none; transform: none; }
+}
+
+@keyframes chromeArrive {
+  from { opacity: .65; translate: 0 -5px; scale: .94; }
+  to { opacity: 1; translate: none; scale: none; }
+}
+
+@keyframes previewArrive {
+  from { opacity: .64; translate: 0 -7px; scale: .95; }
+  to { opacity: 1; translate: none; scale: none; }
+}
+
+@keyframes sceneReveal {
+  from { opacity: 0; scale: 1.008; }
+  to { opacity: 1; scale: none; }
+}

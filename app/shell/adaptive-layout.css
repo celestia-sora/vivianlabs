@@ -1,0 +1,131 @@
+.vs-more-title-wide { display: none; }
+.vs-more-search-rail { order: 1; }
+/* Three app layouts, one history and one composer. Coarse-pointer wide devices
+   keep the tablet navigation even in landscape; short phone landscape never enters it. */
+@media (min-width: 740px) and (min-height: 540px), (min-width: 1120px) and (pointer: fine) {
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) { --vivian-side: 84px; --vs-tab-rail: 0px; }
+
+  .vs-page { padding-inline-start: var(--vivian-side); }
+  .companion-shell:not(.is-settings-surface) > .companion-stage {
+    inset-inline-start: var(--vivian-side);
+    inline-size: calc(100% - var(--vivian-side));
+  }
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs {
+    position: absolute;
+    inset: 0 auto 0 0;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    inline-size: var(--vivian-side);
+    padding: max(23px, env(safe-area-inset-top)) 0 max(16px, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    background: var(--vs-bg);
+    border-inline-end: 1px solid var(--vs-border);
+    pointer-events: auto;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs::before { content: none; }
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-track { flex-direction: column; --vs-tab-width: 62px; --vs-tab-height: 58px; --vs-tab-gap: 8px; }
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-puck {
+    inset-block: 0 auto;
+    block-size: var(--vs-tab-height);
+    border-radius: 16px;
+    transform: translateY(calc(var(--vs-current-tab) * (var(--vs-tab-height) + var(--vs-tab-gap))));
+  }
+  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab { border-radius: 16px; }
+  .vs-page .vs-more .vs-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .companion-shell:not(.is-settings-surface) .companion-stage .orb-dock { bottom: max(18px, env(safe-area-inset-bottom)); }
+  .companion-shell:not(.is-settings-surface) .companion-stage:has(.composer-pill.is-open) .speech-stack {
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 68px);
+    width: min(680px, calc(100% - 42px));
+  }
+  .companion-shell:not(.is-settings-surface) .companion-stage:has(.composer-pill.is-open) .attachment-preview { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 68px); }
+}
+
+@media (min-width: 1120px) and (pointer: fine) {
+  .vs-page { --vivian-side: clamp(236px, 21vw, 304px); }
+  .vs-page > .vs-tabs, .vs-page > .vs-header > .vs-round:first-child { display: none; }
+  .vs-page > .vs-header {
+    grid-template-columns: minmax(0, 1fr) 48px;
+    align-items: center;
+    min-block-size: 72px;
+    border-block-end: 1px solid var(--vs-border);
+  }
+  .vs-page > .vs-header > :is(.vs-title, .vs-chat-identity) { justify-self: start; }
+  .vs-page > .vs-header .vs-chat-identity { flex-direction: row; gap: 10px; }
+  .vs-page > .vs-header > .vs-round:last-child { grid-column: 2; }
+  .vs-page:has(.vs-more) > .vs-header > .vs-round:last-child { display: none; }
+  .vs-page .vs-more .vs-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); max-inline-size: 1000px; }
+  .vs-page .vs-card { min-block-size: 128px; }
+  .vs-page .vs-drawer.is-persistent {
+    position: absolute;
+    inset: 0 auto 0 0;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    inline-size: var(--vivian-side);
+    pointer-events: auto;
+  }
+  .vs-page .vs-drawer.is-persistent .vs-drawer-panel {
+    position: relative;
+    inset: auto;
+    inline-size: 100%;
+    block-size: 100%;
+    padding: max(22px, env(safe-area-inset-top)) 14px 14px;
+    border-inline-end: 1px solid var(--vs-border);
+    border-radius: 0;
+    background: var(--vs-surface);
+    box-shadow: none;
+    transform: none;
+    transition: none;
+    animation: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .vs-page .vs-drawer.is-persistent :is(.vs-drawer-nav button, .vs-chat-item) { border-radius: 12px; font-size: 15px; }
+  .vs-page .vs-drawer .vs-desktop-brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 17px; font-size: 16px; font-weight: 680; }
+  .vs-page .vs-desktop-brand img { border-radius: 7px; }
+
+  .companion-shell:not(.is-settings-surface) { --vivian-side: 104px; }
+  .companion-shell:not(.is-settings-surface) .companion-stage {
+    --vivian-tools-column: clamp(300px, 30vw, 460px);
+    --vivian-dock-edge: max(26px, env(safe-area-inset-right));
+  }
+  .companion-shell:not(.is-settings-surface) .companion-stage :is(.orb-dock, .speech-stack) {
+    inset-inline-start: auto;
+    inset-inline-end: var(--vivian-dock-edge);
+    transform: none;
+    inline-size: var(--vivian-tools-column);
+  }
+  .companion-shell:not(.is-settings-surface) .companion-stage:has(.composer-pill.is-open) .speech-stack {
+    inline-size: var(--vivian-tools-column);
+    align-items: stretch;
+  }
+  .companion-shell:not(.is-settings-surface) .companion-stage .speech-stack .vivian-speech { text-align: start; }
+}
+
+/* The wider settings app already has its own section navigation. Do not
+   replace, resize, or animate the Character editor with the outer shell. */
+
+@media (min-width: 740px) and (min-height: 540px), (min-width: 1120px) and (pointer: fine) {
+  .vs-page:has(.vs-more) .vs-more-title-wide { display: inline; color: var(--vs-fg); font-size: 18px; font-weight: 650; }
+  .vs-page:has(.vs-more) .vs-more-title-mobile { display: none; }
+  .vs-page:has(.vs-more) .vs-more-search-rail {
+    order: 0;
+    max-inline-size: 800px;
+    margin-block: 14px 0;
+    padding-block: 0;
+  }
+  .vs-page:has(.vs-more) .vs-more-search {
+    width: min(100%, 300px);
+    min-block-size: 44px;
+    margin-inline: 0 auto;
+  }
+  .vs-page:has(.vs-more) .vs-more-search input { text-align: start; }
+}
+@media (min-width: 1120px) and (pointer: fine) {
+  .vs-page:has(.vs-more) .vs-more-search-rail {
+    max-inline-size: calc(1000px + var(--vs-inset-left) + var(--vs-inset-right));
+  }
+}

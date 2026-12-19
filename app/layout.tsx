@@ -4,6 +4,7 @@ import "./globals.css";
 import "./settings-tahoe.css";
 import "./shell/shell.css";
 import "./shell/loading-indicators.css";
+import "./shell/expressive-motion.css";
 import { VivianThemeSync } from "./shell/theme";
 
 export const metadata: Metadata = {

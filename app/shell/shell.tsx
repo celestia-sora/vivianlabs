@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -9,6 +9,16 @@ import { getAuthToken } from "@/lib/auth/fetch";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { HISTORY_ACTIVE_KEY } from "@/lib/chat-history";
 import { InlineLoading, LoadingPage } from "../components/loading-indicators";
+import "./adaptive-layout.css";
+
+const wideWorkspaceQuery = "(min-width: 1120px) and (pointer: fine)";
+const getWideWorkspace = () => window.matchMedia(wideWorkspaceQuery).matches;
+const getCompactWorkspace = () => false;
+function subscribeWorkspace(change: () => void) {
+  const query = window.matchMedia(wideWorkspaceQuery);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
 
 type History = ReturnType<typeof useConversationHistory>;
 interface ShellValue {
@@ -65,14 +75,30 @@ export function BottomTabs({ className = "", inert }: { className?: string; iner
     }
     if (movement.from === activeIndex || window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof puck.animate !== "function") return;
     const tokens = getComputedStyle(puck);
-    const timing = tokens.getPropertyValue("--vs-motion-settle").trim();
+    const timing = (tokens.getPropertyValue("--vx-tab-travel") || tokens.getPropertyValue("--vs-motion-settle")).trim();
     const duration = Number.parseFloat(timing) * (timing.endsWith("ms") ? 1 : 1000);
     if (!(duration > 0)) return;
-    const shift = (slot: number) => "translateX(calc(" + slot + " * var(--vs-tab-sign, 1) * (var(--vs-tab-width) + var(--vs-tab-gap))))";
-    const animation = puck.animate(
-      [{ transform: shift(movement.from) }, { transform: shift(activeIndex) }],
-      { duration, easing: tokens.getPropertyValue("--vs-ease-arrive").trim() },
-    );
+    const tabs = puck.parentElement?.querySelectorAll<HTMLElement>(".vs-tab");
+    const from = tabs?.[movement.from]?.getBoundingClientRect();
+    const to = tabs?.[activeIndex]?.getBoundingClientRect();
+    if (!from?.width || !to?.width) return;
+    const dx = from.x + from.width / 2 - to.x - to.width / 2;
+    const dy = from.y + from.height / 2 - to.y - to.height / 2;
+    if (Math.hypot(dx, dy) < 2) return;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const settled = tokens.transform === "none" ? "" : tokens.transform;
+    const frame = (fraction: number, stretch: number, squash: number, offset: number, easing?: string) => ({
+      offset, easing,
+      transform: "translate(" + (dx * fraction) + "px," + (dy * fraction) + "px) " + settled
+        + " scale(" + (horizontal ? stretch : squash) + "," + (horizontal ? squash : stretch) + ")",
+    });
+    const animation = puck.animate([
+      frame(1, 1, 1, 0, "cubic-bezier(.18,.78,.35,1)"),
+      frame(.41, 1.34, .88, .37, "cubic-bezier(.23,.74,.26,1)"),
+      frame(-.036, .96, 1.075, .72, "ease-out"),
+      frame(.008, 1.025, .982, .88, "ease-out"),
+      frame(0, 1, 1, 1),
+    ], { duration });
     return () => animation.cancel();
   }, [activeIndex, pathname]);
 
@@ -144,6 +170,7 @@ export function useChatDestination(history: History, busy: boolean, consumePendi
 
 interface SidebarProps {
   open: boolean;
+  persistent?: boolean;
   onClose: () => void;
   history: Pick<History, "conversations" | "activeConversationId" | "ready">;
   historyBusy: boolean;
@@ -151,7 +178,7 @@ interface SidebarProps {
   onOpenChat: (id: string) => void;
 }
 
-export function Sidebar({ open, onClose, history, historyBusy, onNewChat, onOpenChat }: SidebarProps) {
+export function Sidebar({ open, persistent = false, onClose, history, historyBusy, onNewChat, onOpenChat }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState("");
@@ -166,7 +193,7 @@ export function Sidebar({ open, onClose, history, historyBusy, onNewChat, onOpen
     } catch { /* optional storage */ }
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || persistent) return;
     const trigger = document.querySelector<HTMLElement>("[aria-controls='vivian-navigation']");
     const panel = panelRef.current;
     const initial = panel?.querySelector<HTMLElement>(".vs-drawer-nav button[aria-current='page']")
@@ -175,7 +202,7 @@ export function Sidebar({ open, onClose, history, historyBusy, onNewChat, onOpen
     return () => {
       if (trigger?.isConnected) window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
     };
-  }, [open]);
+  }, [open, persistent]);
 
   const items = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -197,6 +224,7 @@ export function Sidebar({ open, onClose, history, historyBusy, onNewChat, onOpen
   }
 
   function onDrawerKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (persistent) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -234,9 +262,10 @@ export function Sidebar({ open, onClose, history, historyBusy, onNewChat, onOpen
   const canChangeChat = history.ready && !historyBusy;
 
   return (
-    <div className={`vs-drawer ${open ? "is-open" : ""}`} aria-hidden={!open} inert={!open}>
-      <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label="Close menu" onClick={dismiss} />
-      <aside ref={panelRef} id="vivian-navigation" className="vs-drawer-panel" role="dialog" aria-modal="true" aria-label="Menu" onKeyDown={onDrawerKeyDown}>
+    <div className={`vs-drawer ${persistent ? "is-persistent" : open ? "is-open" : ""}`} aria-hidden={(!open && !persistent) || undefined} inert={!open && !persistent}>
+      {!persistent && <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label="Close menu" onClick={dismiss} />}
+      <aside ref={panelRef} id="vivian-navigation" className="vs-drawer-panel" role={persistent ? undefined : "dialog"} aria-modal={persistent ? undefined : true} aria-label={persistent ? "Vivian workspace" : "Menu"} onKeyDown={onDrawerKeyDown}>
+        {persistent && <div className="vs-desktop-brand"><Image src="/favicon.png" alt="" width={23} height={23} unoptimized />Vivian</div>}
         <ul className="vs-drawer-nav">
           {TABS.map(({ href, label, Icon }) => {
             const active = isCurrentTab(pathname, href);
@@ -292,7 +321,7 @@ export function SidebarButton({ open, onClick, className = "" }: { open: boolean
 
 export interface ShellProps {
   children: ReactNode;
-  title?: string;
+  title?: ReactNode;
   right?: ReactNode;
   hideTabs?: boolean;
 }
@@ -307,7 +336,12 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
   const callButtonRef = useRef<HTMLButtonElement>(null);
   const callOriginRef = useRef<HTMLElement | null>(null);
   const [authed, setAuthed] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [drawerOpen, setOpen] = useState(false);
+  const desktop = useSyncExternalStore(subscribeWorkspace, getWideWorkspace, getCompactWorkspace);
+  const open = drawerOpen && !desktop;
+  useEffect(() => {
+    if (desktop && drawerOpen) queueMicrotask(() => setOpen(false));
+  }, [desktop, drawerOpen]);
   useEffect(() => {
     if (!getAuthToken()) { window.location.replace("/login"); return; }
     queueMicrotask(() => setAuthed(true));
@@ -346,7 +380,7 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
           {children}
         </div>
         {!hideTabs && <BottomTabs inert={open} />}
-        <Sidebar open={open} onClose={() => setOpen(false)} history={history} historyBusy={busy || micBusy} onNewChat={newChat} onOpenChat={openChat} />
+        <Sidebar open={open} persistent={desktop} onClose={() => setOpen(false)} history={history} historyBusy={busy || micBusy} onNewChat={newChat} onOpenChat={openChat} />
       </main>
       {calling && <EmbeddedCall accountEmail="" accountId="web" view="call" onCloseCall={endCall} onCallReady={showCall} />}
     </ShellContext.Provider>

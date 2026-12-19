@@ -181,6 +181,13 @@ function StorageStatus({ account, onRequestSelected }: { account?: AccountSummar
   );
 }
 
+function sheetMotionMs(element: HTMLElement, property: string) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof element.animate !== "function") return 0;
+  const timing = getComputedStyle(element).getPropertyValue(property).trim();
+  const duration = Number.parseFloat(timing) * (timing.endsWith("ms") ? 1 : 1000);
+  return duration > 0 ? duration : 0;
+}
+
 export function StorageSettings({
   account,
   onRequestSelected,
@@ -196,7 +203,11 @@ export function StorageSettings({
   const openerRef = useRef<HTMLElement | null>(null);
   const fallbackRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<{ element: HTMLElement; top: number } | null>(null);
-  const startY = useRef<number | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const grip = useRef<{ pointerId: number; y: number } | null>(null);
+  const entrance = useRef<Animation | null>(null);
+  const exit = useRef<Animation | null>(null);
+  const exitTimer = useRef<number | undefined>(undefined);
   const backdropDown = useRef(false);
   const restoreFocus = useRef(true);
   const [open, setOpen] = useState(false);
@@ -212,6 +223,18 @@ export function StorageSettings({
     restoreFocus.current = true;
     dialog.showModal();
     setOpen(true);
+    const panel = panelRef.current;
+    const duration = panel ? sheetMotionMs(panel, "--vx-sheet-in") : 0;
+    if (panel && duration) {
+      entrance.current?.cancel();
+      const distance = Math.min(176, Math.round(window.innerHeight * .23));
+      entrance.current = panel.animate([
+        { transform: "translateY(" + distance + "px) scale(.974)", opacity: .55, offset: 0, easing: "cubic-bezier(.14,.82,.3,1)" },
+        { transform: "translateY(6px) scale(.995)", opacity: 1, offset: .63, easing: "ease-out" },
+        { transform: "translateY(-3px) scale(1.003)", opacity: 1, offset: .84, easing: "ease-out" },
+        { transform: "none", opacity: 1, offset: 1 },
+      ], { duration });
+    }
     closeRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -228,11 +251,66 @@ export function StorageSettings({
     return () => { document.body.style.overflow = overflow; };
   }, [open]);
 
-  function close() {
+  useEffect(() => () => {
+    if (exitTimer.current !== undefined) window.clearTimeout(exitTimer.current);
+    entrance.current?.cancel();
+    exit.current?.cancel();
+  }, []);
+
+  function resetGrip() {
+    grip.current = null;
+    const panel = panelRef.current;
+    if (panel) {
+      delete panel.dataset.vxGrabbed;
+      panel.style.removeProperty("--vx-storage-drag");
+    }
+  }
+
+  function finishClosing() {
+    if (exitTimer.current !== undefined) window.clearTimeout(exitTimer.current);
+    exitTimer.current = undefined;
+    const closing = exit.current;
+    exit.current = null;
     dialogRef.current?.close();
+    closing?.cancel();
+  }
+
+  function close(instant = false) {
+    const dialog = dialogRef.current;
+    const panel = panelRef.current;
+    if (!dialog?.open || (!instant && exit.current)) return;
+    const duration = !instant && panel ? sheetMotionMs(panel, "--vx-sheet-out") : 0;
+    if (!panel || !duration) {
+      resetGrip();
+      finishClosing();
+      return;
+    }
+    // Continue from the current frame, even if Escape or a swipe interrupts entry.
+    const rendered = getComputedStyle(panel);
+    const transform = rendered.transform;
+    const opacity = rendered.opacity;
+    entrance.current?.cancel();
+    dialog.dataset.vxLeaving = "";
+    const closing = panel.animate([
+      { transform, opacity },
+      { transform: "translateY(230px) scale(.974)", opacity: 0 },
+    ], { duration, easing: "cubic-bezier(.43,.04,.8,.35)", fill: "forwards" });
+    exit.current = closing;
+    resetGrip();
+    const finish = () => { if (exit.current === closing) finishClosing(); };
+    void closing.finished.then(finish, () => {});
+    exitTimer.current = window.setTimeout(finish, duration + 50);
   }
 
   function onClose() {
+    entrance.current?.cancel();
+    entrance.current = null;
+    exit.current?.cancel();
+    exit.current = null;
+    if (exitTimer.current !== undefined) window.clearTimeout(exitTimer.current);
+    exitTimer.current = undefined;
+    resetGrip();
+    if (dialogRef.current) delete dialogRef.current.dataset.vxLeaving;
     setOpen(false);
     const opener = openerRef.current ?? fallbackRef.current?.querySelector("button");
     const scroll = scrollRef.current;
@@ -268,22 +346,43 @@ export function StorageSettings({
           backdropDown.current = false;
         }}
       >
-        <section className="settings-storage-sheet-panel">
+        <section className="settings-storage-sheet-panel" ref={panelRef}>
           <div
             className="settings-storage-grip-area"
             aria-hidden="true"
-            onPointerDown={(event) => { if (event.button === 0) { startY.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); } }}
-            onPointerUp={(event) => { if (startY.current !== null && event.clientY - startY.current >= 45) close(); startY.current = null; }}
-            onPointerCancel={() => { startY.current = null; }}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || grip.current || exit.current) return;
+              grip.current = { pointerId: event.pointerId, y: event.clientY };
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const panel = panelRef.current;
+              if (panel && sheetMotionMs(panel, "--vx-sheet-in")) {
+                entrance.current?.cancel();
+                panel.dataset.vxGrabbed = "";
+              }
+            }}
+            onPointerMove={(event) => {
+              const active = grip.current;
+              const panel = panelRef.current;
+              if (active?.pointerId !== event.pointerId || !panel?.hasAttribute("data-vx-grabbed")) return;
+              panel.style.setProperty("--vx-storage-drag", Math.max(0, Math.min(165, event.clientY - active.y)) + "px");
+            }}
+            onPointerUp={(event) => {
+              const active = grip.current;
+              if (active?.pointerId !== event.pointerId) return;
+              if (event.clientY - active.y >= 45) close();
+              resetGrip();
+            }}
+            onPointerCancel={resetGrip}
+            onLostPointerCapture={resetGrip}
           ><span /></div>
           <header className="settings-storage-sheet-head">
             <h2 id={titleId}>พื้นที่จัดเก็บ</h2>
-            <button type="button" ref={closeRef} aria-label="ปิดพื้นที่จัดเก็บ" onClick={close}><X size={19} aria-hidden="true" /></button>
+            <button type="button" ref={closeRef} aria-label="ปิดพื้นที่จัดเก็บ" onClick={() => close()}><X size={19} aria-hidden="true" /></button>
           </header>
           <div className="settings-storage-sheet-body">
             {open && <StorageStatus account={account} onRequestSelected={onRequestSelected ? () => {
               restoreFocus.current = false;
-              close();
+              close(true);
               onRequestSelected();
             } : undefined} />}
           </div>

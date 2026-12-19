@@ -1,0 +1,156 @@
+/* Shared expressive motion. No route snapshots, layout animation, or stage filters. */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --vx-tab-travel: 420ms;
+    --vx-sheet-in: 480ms;
+    --vx-sheet-out: 250ms;
+    --vx-press: 105ms;
+    --vx-settle: 350ms;
+    --vx-spring: cubic-bezier(.22, 1.42, .42, 1);
+    --vx-arrive: cubic-bezier(.17, .84, .26, 1);
+    --vx-leave: cubic-bezier(.42, 0, .84, .38);
+  }
+
+  .vs-tab { transition: transform var(--vx-settle) var(--vx-spring), color 160ms ease-out; }
+  .vs-tab:active:not(:disabled) { transform: scale(.91); transition-duration: var(--vx-press); }
+  .vs-tab-puck { transition: scale var(--vx-settle) var(--vx-spring); }
+  .vs-tab-track:has(.vs-tab.is-active:active) .vs-tab-puck { scale: .92 .88; transition-duration: var(--vx-press); }
+  .vs-tab.is-active > svg { animation: vx-icon-arrive 440ms both; }
+  .vs-page > .vs-header > :is(.vs-title, .vs-chat-identity) {
+    animation: vx-row-arrive 380ms var(--vx-arrive) backwards;
+  }
+
+  .vs-page > .vs-header .vs-round,
+  .menu-window.is-rounded-settings .floating-panel-head > :is(.settings-route-back, .settings-back, .settings-menu-button),
+  .settings-storage-sheet-head button {
+    transition: transform var(--vx-settle) var(--vx-spring), background-color 170ms ease-out;
+  }
+  .vs-page > .vs-header .vs-round:active:not(:disabled),
+  .menu-window.is-rounded-settings .floating-panel-head > :is(.settings-route-back, .settings-back, .settings-menu-button):active:not(:disabled),
+  .settings-storage-sheet-head button:active:not(:disabled) {
+    transform: scale(.91);
+    transition-duration: var(--vx-press);
+  }
+
+  .vs-drawer-panel {
+    transform-origin: left center;
+    transform: translateX(-104%) scaleX(.97);
+    transition: transform 270ms var(--vx-leave);
+  }
+  .vs-drawer.is-open .vs-drawer-panel {
+    transform: translateX(0) scaleX(1);
+    transition: transform 405ms var(--vx-arrive);
+  }
+  .vs-drawer-scrim { transition: opacity 240ms ease-out; }
+  .vs-drawer.is-open :is(.vs-drawer-nav > li, .vs-drawer-heading, .vs-drawer-search, .vs-thread-row:nth-child(-n+4), .vs-drawer-footer) {
+    animation: vx-drawer-item 360ms var(--vx-arrive) var(--vx-drawer-delay, 85ms) backwards;
+  }
+  .vs-drawer-nav > :nth-child(2) { --vx-drawer-delay: 115ms; }
+  .vs-drawer-nav > :nth-child(3) { --vx-drawer-delay: 145ms; }
+  .vs-drawer-heading, .vs-drawer-search { --vx-drawer-delay: 165ms; }
+  .vs-thread-row:nth-child(1) { --vx-drawer-delay: 195ms; }
+  .vs-thread-row:nth-child(2) { --vx-drawer-delay: 220ms; }
+  .vs-thread-row:nth-child(3) { --vx-drawer-delay: 245ms; }
+  .vs-thread-row:nth-child(4) { --vx-drawer-delay: 270ms; }
+  .vs-drawer-footer { --vx-drawer-delay: 100ms; }
+  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button, .vs-chat-item, .vs-thread-pin) {
+    transition: transform var(--vx-settle) var(--vx-spring), color 130ms ease-out, background-color 150ms ease-out;
+  }
+  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button, .vs-chat-item, .vs-thread-pin):active:not(:disabled) {
+    transform: scale(.94);
+    transition-duration: var(--vx-press);
+  }
+
+  /* Reveal only the shortcut cards, not the scrolling list or the whole screen. */
+  .vs-more .vs-cards { animation: none; }
+  .vs-more .vs-card {
+    animation: vx-tile-arrive 420ms var(--vx-arrive) var(--vx-tile-delay, 0ms) backwards;
+    transition: transform var(--vx-settle) var(--vx-spring), box-shadow 220ms ease-out, border-color 170ms ease-out;
+  }
+  .vs-more .vs-card:nth-child(2) { --vx-tile-delay: 30ms; }
+  .vs-more .vs-card:nth-child(3) { --vx-tile-delay: 62ms; }
+  .vs-more .vs-card:nth-child(4) { --vx-tile-delay: 92ms; }
+  .vs-more .vs-card:nth-child(5) { --vx-tile-delay: 123ms; }
+  .vs-more .vs-card:nth-child(6) { --vx-tile-delay: 152ms; }
+  .vs-more .vs-card:nth-child(7) { --vx-tile-delay: 181ms; }
+  .vs-more .vs-card:nth-child(n+8) { --vx-tile-delay: 205ms; }
+  .vs-more .vs-card-icon { transition: transform var(--vx-settle) var(--vx-spring); }
+  .vs-more .vs-card-pin { animation: vx-pin-pop 385ms var(--vx-spring) both; }
+  .vs-page:has(.vs-more) .vs-more-search { transition: box-shadow 220ms ease-out; }
+  .vs-page:has(.vs-more) .vs-more-search:focus-within { box-shadow: 0 5px 22px color-mix(in srgb, var(--vs-accent) 13%, transparent); }
+  @media (hover: hover) and (pointer: fine) {
+    .vs-more .vs-card:hover:not(:disabled) { transform: translateY(-3px); box-shadow: 0 8px 24px color-mix(in srgb, var(--vs-accent) 12%, transparent); }
+    .vs-more .vs-card:hover:not(:disabled) .vs-card-icon { transform: translateY(-2px) rotate(-8deg) scale(1.08); }
+    .vs-tab:hover:not(.is-active, :disabled) > svg { transform: translateY(-1px); }
+  }
+  .vs-more .vs-card:active:not(:disabled) { transform: translateY(1px) scale(.956); transition-duration: var(--vx-press); }
+  .vs-more .vs-card:active:not(:disabled) .vs-card-icon { transform: rotate(7deg) scale(.84); transition-duration: var(--vx-press); }
+
+  /* This skin is absent from the Character editor, including its preview. */
+  .is-settings-surface .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-content-inner { animation: none; }
+  .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-head-title {
+    animation: vx-row-arrive 370ms var(--vx-arrive) backwards;
+  }
+  .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-content-inner >
+  :is(.tahoe-section, .custom-instructions, .account-settings, .tahoe-desktop-overview, .tahoe-mobile-hub) {
+    animation: vx-row-arrive 420ms var(--vx-arrive) 35ms backwards;
+  }
+  .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-content-inner > :nth-child(2) { animation-delay: 70ms; }
+  .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-content-inner > :nth-child(n+3) { animation-delay: 105ms; }
+  .menu-window.is-rounded-settings .tahoe-toggle-thumb {
+    transition: transform var(--vx-settle) var(--vx-spring), scale var(--vx-settle) var(--vx-spring), background-color 160ms ease-out;
+  }
+  .menu-window.is-rounded-settings .tahoe-toggle:active:not(:disabled) .tahoe-toggle-thumb { scale: 1.14 .84; transition-duration: var(--vx-press); }
+  .menu-window.is-rounded-settings .tahoe-row.is-interactive .tahoe-row-control > svg { transition: transform 250ms var(--vx-spring); }
+  @media (hover: hover) and (pointer: fine) {
+    .menu-window.is-rounded-settings .tahoe-row.is-interactive:hover:not(:disabled) .tahoe-row-control > svg { transform: translateX(4px); }
+  }
+
+  /* The sheet itself is interruptible and follows the grip. Native focus and
+     dismissal continue to own modality and trigger restoration. */
+  .settings-storage-sheet[open] .settings-storage-sheet-panel {
+    animation: none;
+    transform: translateY(var(--vx-storage-drag, 0px));
+    transform-origin: center bottom;
+    transition: transform var(--vx-settle) var(--vx-spring);
+  }
+  .settings-storage-sheet[open] .settings-storage-sheet-panel[data-vx-grabbed] { transition: none; }
+  .settings-storage-sheet[data-vx-leaving] .settings-storage-sheet-panel { pointer-events: none; }
+  .settings-storage-sheet[open]::backdrop { animation: vx-scrim-in 290ms ease-out backwards; }
+  .settings-storage-sheet[open][data-vx-leaving]::backdrop { animation: vx-scrim-out var(--vx-sheet-out) ease-out forwards; }
+  .settings-storage-sheet[open] :is(.settings-storage-sheet-head h2, .settings-storage-grip-area > span) {
+    animation: vx-row-arrive 360ms var(--vx-arrive) 75ms backwards;
+  }
+  .settings-storage-sheet[open] .settings-storage-sheet-body {
+    animation: vx-row-arrive 380ms var(--vx-arrive) 110ms backwards;
+  }
+  .settings-storage-grip-area > span { transition: transform 170ms var(--vx-arrive), background-color 150ms ease-out; }
+  .settings-storage-sheet-panel[data-vx-grabbed] .settings-storage-grip-area > span { transform: scaleX(1.33); background-color: var(--storage-focus); }
+}
+
+@keyframes vx-tile-arrive {
+  from { opacity: .38; translate: 0 20px; scale: .962; }
+  68% { opacity: 1; translate: 0 -2px; scale: 1.005; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes vx-icon-arrive {
+  from { translate: 0 4px; scale: .83 .92; }
+  51% { translate: 0 -2px; scale: 1.14 .99; }
+  78% { translate: 0 0; scale: .97 1.04; }
+  to { translate: 0 0; scale: 1; }
+}
+@keyframes vx-drawer-item {
+  from { opacity: .32; translate: -15px 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes vx-row-arrive {
+  from { opacity: .45; translate: 0 9px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes vx-pin-pop {
+  from { opacity: .34; scale: .52; rotate: -19deg; }
+  63% { opacity: 1; scale: 1.15; rotate: 6deg; }
+  to { opacity: 1; scale: 1; rotate: 0deg; }
+}
+@keyframes vx-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vx-scrim-out { from { opacity: 1; } to { opacity: 0; } }
