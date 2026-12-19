@@ -10,7 +10,10 @@ assert.equal(base.hostname, "127.0.0.1");
 const profile = { displayName: "Layout fixture", relationship: "close_friend", onboarded: true };
 const avatar = { id: "adaptive-fixture-model", byteSize: 128, manifests: [{ path: "test.model3.json", name: "Layout fixture" }] };
 const variants = [
-  { name: "phone", viewport: { width: 384, height: 832 }, isMobile: true, hasTouch: true },
+  {
+    name: "phone", viewport: { width: 384, height: 832 }, isMobile: true, hasTouch: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 15; SAMSUNG SM-A556E) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36",
+  },
   { name: "tablet", viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true },
   { name: "tablet-landscape", viewport: { width: 1366, height: 1024 }, isMobile: true, hasTouch: true },
   { name: "desktop", viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
@@ -31,7 +34,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
           if (url.origin !== base.origin) return route.abort();
           if (!url.pathname.startsWith("/api/")) return route.continue();
           const payloads = {
-            "/api/account": { user: { id: "layout-test", email: "layout@example.test" }, userProfile: profile },
+            "/api/account": { user: { id: "layout-test", email: "layout@example.test" }, userProfile: profile, capabilities: { canUseCloudScenes: false } },
             "/api/user-profile": { userId: "layout-test", profile },
             "/api/conversations": { conversations: [], messages: [], hasMore: false, ok: true },
             "/api/voice/preferences": { speechLanguage: "th" },
@@ -84,7 +87,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
           await page.keyboard.press("Escape");
           await menu.waitFor({ state: "hidden" });
         }
-        await nav.getByRole("button", { name: "More", exact: true }).click();
+        await nav.getByRole(desktop ? "button" : "link", { name: "More", exact: true }).click();
         await page.waitForURL("**/more");
         const cards = page.locator(".vs-cards");
         await cards.locator(".vs-card").first().waitFor();
@@ -102,7 +105,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         if (process.env.VIVIAN_TEST_SCREENSHOTS) await page.screenshot({
           path: join(process.env.VIVIAN_TEST_SCREENSHOTS, name + "-more.png"), animations: "disabled",
         });
-        await nav.getByRole("button", { name: "Companion", exact: true }).click();
+        await nav.getByRole(desktop ? "button" : "link", { name: "Companion", exact: true }).click();
         await page.waitForURL("**/companion");
         const stage = page.locator(".companion-stage");
         await stage.waitFor();
@@ -110,6 +113,35 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         assert.ok(stageBounds);
         assert.ok(Math.abs(stageBounds.x - (desktop ? 104 : name === "phone" ? 0 : 84)) < 2, name);
         assert.equal(await stage.locator(".composer-pill").count(), 1);
+        if (name === "phone") {
+          await page.goto(new URL("/companion?panel=scenes", base).toString());
+          const overlay = page.locator(".floating-overlay.is-visible");
+          await overlay.waitFor();
+          const more = page.getByRole("navigation", { name: "Main", exact: true })
+            .getByRole("link", { name: "More", exact: true });
+          // A real touch checks hit testing, not merely that the button exists.
+          await more.tap({ timeout: 6_000 });
+          await page.waitForURL("**/more");
+          await overlay.waitFor({ state: "hidden" });
+          const link = (label) => page.getByRole("navigation", { name: "Main", exact: true })
+            .getByRole("link", { name: label, exact: true });
+          await link("Chat").tap({ timeout: 6_000 });
+          await page.waitForURL("**/chat");
+          await link("Companion").tap({ timeout: 6_000 });
+          await page.waitForURL("**/companion");
+          await page.goto(new URL("/setting?panel=voice", base).toString());
+          await link("More").tap({ timeout: 6_000 });
+          await page.waitForURL("**/more");
+          await page.evaluate(() => sessionStorage.setItem("vivian-open-panel", "voice"));
+          await page.goto(new URL("/companion", base).toString());
+          await link("More").tap({ timeout: 6_000 });
+          await page.waitForURL("**/more");
+          await page.goto(new URL("/companion?panel=scenes", base).toString());
+          await overlay.waitFor();
+          await link("Companion").tap({ timeout: 6_000 });
+          await page.waitForURL((url) => url.pathname === "/companion" && !url.searchParams.has("panel"));
+          await overlay.waitFor({ state: "hidden" });
+        }
         assert.deepEqual(errors, [], name);
       } finally {
         await context.close();

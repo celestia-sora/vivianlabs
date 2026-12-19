@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import Image from "next/image";
 import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Pin, Search, Settings, SquarePen, X } from "lucide-react";
 import { getAuthToken } from "@/lib/auth/fetch";
@@ -57,9 +58,8 @@ function isCurrentTab(pathname: string, href: (typeof TABS)[number]["href"]): bo
 // for the next click, not a page snapshot or any persistent navigation state.
 let pendingTabGlide: { from: number; to: (typeof TABS)[number]["href"]; startedAt: number; keyboard: boolean } | undefined;
 
-export function BottomTabs({ className = "", inert }: { className?: string; inert?: boolean }) {
+export function BottomTabs({ className = "", inert, onReselect }: { className?: string; inert?: boolean; onReselect?: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
   const activeIndex = TABS.findIndex(({ href }) => isCurrentTab(pathname, href));
   const puckRef = useRef<HTMLSpanElement>(null);
 
@@ -71,7 +71,7 @@ export function BottomTabs({ className = "", inert }: { className?: string; iner
     if (!puck || activeIndex < 0 || performance.now() - movement.startedAt > 2500) return;
     // Route mount must not strand a keyboard user or take focus from an open dialog.
     if (movement.keyboard && document.activeElement === document.body) {
-      puck.parentElement?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+      puck.parentElement?.querySelector<HTMLAnchorElement>('[aria-current="page"]')?.focus({ preventScroll: true });
     }
     if (movement.from === activeIndex || window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof puck.animate !== "function") return;
     const tokens = getComputedStyle(puck);
@@ -109,15 +109,15 @@ export function BottomTabs({ className = "", inert }: { className?: string; iner
         {TABS.map(({ href, label, Icon }, index) => {
           const active = activeIndex === index;
           return (
-            <button key={href} type="button" className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={(event) => {
-              if (href === pathname) return;
-              const keyboard = event.detail === 0 && event.currentTarget.matches(":focus-visible");
+            <Link key={href} href={href} className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={(event) => {
+              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              if (href === pathname) { event.preventDefault(); onReselect?.(); return; }
+              const keyboard = event.detail === 0;
               pendingTabGlide = activeIndex >= 0 && (!active || keyboard) ? { from: activeIndex, to: href, startedAt: performance.now(), keyboard } : undefined;
-              router.push(href);
             }}>
               <Icon size={25} strokeWidth={active ? 2.35 : 1.85} aria-hidden="true" />
               <span className="vs-tab-label" aria-hidden="true">{label}</span>
-            </button>
+            </Link>
           );
         })}
       </div>

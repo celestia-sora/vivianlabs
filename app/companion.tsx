@@ -389,6 +389,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [conversationSearch, setConversationSearch] = useState("");
   const [previewConversationId, setPreviewConversationId] = useState<string | null>(null);
   const [characterTab, setCharacterTab] = useState<"outfit" | "expression" | "pose">("outfit");
+  const routePanelOpen = !isSettings && sidebarOpen && panel !== null && panel !== "character" && panel === requestedPanel;
+  const livePreview = !isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose");
   const [languageOpen, setLanguageOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const selectedModel: ModelKey = "Miss";
@@ -2924,14 +2926,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     panelRef.current = next;
     sidebarOpenRef.current = true;
     if (next !== "conversations") setPreviewConversationId(null);
-    try { window.sessionStorage.setItem("vivian-open-panel", next); } catch { /* Storage restrictions do not block navigation. */ }
     setPanel(next);
     setSidebarOpen(true);
     if (next === "conversations") void history.refresh();
   }
   function openMenuHub() {
     panelRef.current = null;
-    try { window.sessionStorage.removeItem("vivian-open-panel"); } catch { /* Ignore unavailable storage. */ }
     setPanel(null);
     sidebarOpenRef.current = true;
     setSidebarOpen(true);
@@ -2945,24 +2945,24 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     panelRef.current = null;
     sidebarOpenRef.current = false;
     setPreviewConversationId(null);
-    try { window.sessionStorage.removeItem("vivian-open-panel"); } catch { /* Ignore unavailable storage. */ }
     setPanel(null);
     setSidebarOpen(false);
   }
+  function dismissRoutePanel() {
+    closeMenu();
+    const url = new URL(window.location.href);
+    url.searchParams.delete("panel");
+    window.history.replaceState(null, "", url);
+  }
   function closeNavigation(event: ReactMouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
-    closeMenu();
+    if (routePanelOpen) dismissRoutePanel();
+    else closeMenu();
   }
   useEffect(() => { panelRef.current = panel; sidebarOpenRef.current = sidebarOpen; }, [panel, sidebarOpen]);
   useEffect(() => {
     if (callOnly) return;
-    let next = PANELS.find((key) => key === requestedPanel);
-    if (!next && !isSettings) {
-      try {
-        const saved = window.sessionStorage.getItem("vivian-open-panel");
-        next = PANELS.find((key) => key === saved);
-      } catch { /* optional storage */ }
-    }
+    const next = PANELS.find((key) => key === requestedPanel);
     const initialPanel = next ?? (isSettings ? "settings" : null);
     if (!initialPanel) return;
     queueMicrotask(() => {
@@ -2976,7 +2976,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     return () => window.cancelAnimationFrame(frame);
   }, [isSettings, panel, requestedSection]);
   useEffect(() => {
-    if (isSettings || !sidebarOpen || !panel || !window.matchMedia("(max-width: 760px)").matches) return;
+    // URL-backed panels already have a browser entry from their shortcut.
+    if (isSettings || !sidebarOpen || !panel || panel === requestedPanel || !window.matchMedia("(max-width: 760px)").matches) return;
     window.history.pushState({ vivianMenu: true, panel }, "");
     const onHardwareBack = () => {
       if (panelRef.current) {
@@ -2990,7 +2991,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
     window.addEventListener("popstate", onHardwareBack);
     return () => window.removeEventListener("popstate", onHardwareBack);
-  }, [isSettings, sidebarOpen, panel]);
+  }, [isSettings, requestedPanel, sidebarOpen, panel]);
   function selectConversation(conversation: Conversation) {
     if (sending || resettingRef.current || !history.ready) return;
     stopSpeech();
@@ -3102,6 +3103,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   if (!sessionReady) return callOnly ? null : <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
   if (callOnly) return callOverlay;
 
+  const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !livePreview;
+  const navInert = drawerOpen || callOpen || preferenceDialog || languageOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
+
   return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}`}>
     {!isSettings && <section className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
       <SceneBackground key={accountId} source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
@@ -3204,13 +3208,13 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         </div>
       </div>
     </section>}
-    <BottomTabs className="vs-tabs-overlay" inert={drawerOpen || callOpen} />
+    <BottomTabs className="vs-tabs-overlay" inert={navInert} onReselect={routePanelOpen ? dismissRoutePanel : undefined} />
     <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} history={history} historyBusy={sending || resetting || callOpen} onNewChat={newDrawerChat} onOpenChat={openDrawerChat} />
     {callOverlay}
-    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${!isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
-      <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={closeMenu} aria-label="ปิดเมนู" />
+    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${livePreview ? " is-live-preview" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
+      <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={routePanelOpen ? dismissRoutePanel : closeMenu} aria-label="ปิดเมนู" />
       <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${panel === "character" ? "" : " is-rounded-settings"}`}>
-        <section className="floating-panel" role={isSettings ? undefined : "dialog"} aria-modal={isSettings ? undefined : !(panel === "character" && (characterTab === "expression" || characterTab === "pose"))} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
+        <section className="floating-panel" role={isSettings ? undefined : routePanelOpen ? "region" : "dialog"} aria-modal={isSettings || routePanelOpen ? undefined : !livePreview} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
           <aside className="tahoe-sidebar" aria-label="Vivian Preferences Navigation">
             <div className="tahoe-sidebar-top">
               <div className="tahoe-brand">

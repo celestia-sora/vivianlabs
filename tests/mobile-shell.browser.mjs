@@ -119,8 +119,8 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     const nav = page.getByRole("navigation", { name: "Main", exact: true });
     await nav.waitFor();
     assert.equal(new URL(page.url()).pathname, "/chat");
-    for (const label of ["Chat", "Companion", "More"]) await nav.getByRole("button", { name: label, exact: true }).waitFor();
-    assert.equal(await nav.getByRole("button").count(), 3);
+    for (const label of ["Chat", "Companion", "More"]) await nav.getByRole("link", { name: label, exact: true }).waitFor();
+    assert.equal(await nav.getByRole("link").count(), 3);
     assert.equal(await page.locator('a[href="/home"],a[href="/home/"]').count(), 0);
     await page.getByText(sample, { exact: true }).waitFor();
     await page.getByText(reply, { exact: true }).waitFor();
@@ -166,7 +166,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     assert.equal(calls.length, 2);
     await page.getByRole("alert").filter({ hasText: busyNotice }).waitFor({ state: "hidden" });
 
-    await nav.getByRole("button", { name: "More", exact: true }).click();
+    await nav.getByRole("link", { name: "More", exact: true }).click();
     await page.waitForURL("**/more");
     await fit(page);
     const cards = page.locator(".vs-card");
@@ -193,7 +193,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     await cards.filter({ hasText: "สไตล์การคุย" }).click();
     await page.waitForURL("**/setting?section=personality");
     await page.getByRole("textbox", { name: "ปรับนิสัยและสไตล์การคุยของ Vivian" }).waitFor();
-    await nav.getByRole("button", { name: "More", exact: true }).click();
+    await nav.getByRole("link", { name: "More", exact: true }).click();
     await page.waitForURL("**/more");
     const settingsButton = page.locator(".vs-header").getByRole("button", { name: "Settings", exact: true });
     await settingsButton.click();
@@ -253,7 +253,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
 
     serveAvatar = true;
     const modelRequested = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/models/${fixtureAvatar.id}`);
-    await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "Companion", exact: true }).click();
+    await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("link", { name: "Companion", exact: true }).click();
     await page.waitForURL("**/companion");
     try {
       const model = page.locator(".companion-stage .vivian-model-loading");

@@ -102,8 +102,14 @@ body { background: var(--vs-bg); }
 .vs-tab { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; width: var(--vs-tab-width); height: var(--vs-tab-height); min-width: 44px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--vs-muted); cursor: pointer; }
 .vs-tab.is-active { color: var(--vs-tab-active-ink); }
 .vs-tab-label { font: 600 10px/1 var(--vs-font); }
-.vs-tabs-overlay { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; pointer-events: none; background: color-mix(in srgb, var(--vs-bg) 95%, transparent); }
-.vs-tabs-overlay .vs-tab { pointer-events: auto; }
+.vs-tabs-overlay { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; pointer-events: auto; background: color-mix(in srgb, var(--vs-bg) 95%, transparent); }
+.vs-tab { touch-action: manipulation; text-decoration: none; }
+.vs-tab > :is(svg, .vs-tab-label) { pointer-events: none; }
+.vs-tabs[inert], .vs-page[inert] > .vs-tabs,
+.companion-shell:has(.settings-storage-sheet[open]) > .vs-tabs {
+  visibility: hidden;
+  pointer-events: none;
+}
 [data-vivian-theme="dark"] .vs-page { color-scheme: dark; }
 .companion-shell .orb-dock { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px); }
 
@@ -385,6 +391,28 @@ body { background: var(--vs-bg); }
   .call-name { margin-top: 4px; }
   .call-timer { margin-top: 12px; }
   .call-btn span { width: 54px; height: 54px; }
+}
+
+/* Deep-linked Companion tools sit alongside navigation, unlike true dialogs.
+   Leave both the compact bottom rail and the adaptive side rail unobstructed. */
+.companion-shell > .floating-overlay.is-route-panel {
+  inset-inline-start: var(--vivian-side, 0px);
+  bottom: var(--vs-tab-rail);
+}
+.companion-shell > .floating-overlay.is-route-panel > .floating-workspace.menu-window {
+  max-inline-size: calc(100% - 32px);
+  max-block-size: calc(100% - 32px);
+}
+@media (max-width: 540px), (max-width: 760px) and (orientation: portrait) {
+  .companion-shell > .floating-overlay.is-route-panel > .floating-workspace.menu-window {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-inline-size: none;
+    max-block-size: none;
+    transform: none;
+  }
 }
 
 /* A route-level settings surface keeps the bottom navigation on screen. */
