@@ -11,8 +11,8 @@ assert.ok(!base.username && !base.password && !base.search && !base.hash, "Use a
 
 const fixtureToken = "local-test-session";
 const tokenKey = "vivian_auth_token";
-const landingPath = process.env.VIVIAN_TEST_LANDING ?? "/home";
-assert.ok(landingPath === "/" || landingPath === "/home", "Expected Vivian landing is /home (or / on the old route layout).");
+const landingPath = process.env.VIVIAN_TEST_LANDING ?? "/chat";
+assert.ok(landingPath === "/" || landingPath === "/chat", "Expected Vivian app entry is /chat (or / on the old route layout).");
 const account = { user: { id: "test-user", email: "local@example.test" } };
 let browser;
 
@@ -59,7 +59,7 @@ async function gotoCallback(page, hash) {
   await page.goto(new URL("/" + hash, base).toString(), { waitUntil: "domcontentloaded" });
 }
 
-async function expectHome(page) {
+async function expectApp(page) {
   await page.waitForURL((url) => url.pathname === landingPath && !url.hash);
   await page.getByRole("navigation", { name: "Main" }).waitFor();
   const url = new URL(page.url());
@@ -68,15 +68,15 @@ async function expectHome(page) {
   assert.equal(await page.evaluate(([key, expected]) => localStorage.getItem(key) === expected, [tokenKey, fixtureToken]), true);
 }
 
-test("fresh phone: verified callback enters Home without exposing the fragment", async (t) => {
+test("fresh phone: verified callback enters Chat without exposing the fragment", async (t) => {
   const { page, verifies } = await fixture(t);
   assert.equal(await page.context().storageState().then((state) => state.origins.length), 0);
   await gotoCallback(page, "#token=" + fixtureToken);
-  await expectHome(page);
+  await expectApp(page);
   assert.ok(verifies.length > 0 && verifies.every(Boolean));
 });
 
-test("fresh phone: rejected callback does not enter Home or keep the session", async (t) => {
+test("fresh phone: rejected callback does not enter Chat or keep the session", async (t) => {
   const { page, verifies } = await fixture(t, { status: 401 });
   await gotoCallback(page, "#token=" + fixtureToken);
   await page.getByRole("heading", { name: /ยืนยันการเข้าสู่ระบบไม่ผ่าน|เซสชันหมดอายุแล้ว/ }).waitFor();
@@ -96,7 +96,7 @@ test("fresh phone: unavailable verification can retry without re-login", async (
   assert.equal(new URL(page.url()).pathname, "/login");
   state.status = 200;
   await retry.click();
-  await expectHome(page);
+  await expectApp(page);
   assert.ok(verifies.length >= 2 && verifies.every(Boolean));
 });
 

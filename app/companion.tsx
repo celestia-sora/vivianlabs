@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import type { LightingMode } from "@/lib/avatar-3d-engine";
 import { useAvatar3D } from "@/lib/use-avatar-3d";
 import { captureModelRestState, restoreModelRestState, type ModelRestState, type CubismRestModel } from "@/lib/model-rest-state";
@@ -86,7 +87,7 @@ import { createVoiceActivity, updateVoiceActivity, type VoiceActivityState } fro
 import type { SceneDecision } from "@/lib/scenes";
 import { useMotionValue } from "motion/react";
 import CallScreen from "./shell/call-screen";
-import { BottomTabs } from "./shell/shell";
+import { BottomTabs, Sidebar, SidebarButton, useChatDestination } from "./shell/shell";
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import CoverflowCarousel, { type CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
@@ -116,7 +117,8 @@ function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
 
 type Message = HistoryMessage;
 type Memory = { id: number; memory: string; category: string; importance: number };
-type Panel = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "settings";
+const PANELS = ["conversations", "memories", "character", "scenes", "voice", "status", "settings"] as const;
+type Panel = (typeof PANELS)[number];
 type AvatarMode = "live2d" | "3d";
 const AVATAR_MODE_STORAGE_KEY = "vivian-avatar-mode";
 type Conversation = HistoryConversation;
@@ -168,6 +170,9 @@ type VivianView = "companion" | "setting" | "call";
 export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId, view = "companion", onCloseCall }: { accountEmail: string; accountId: string; view?: VivianView; onCloseCall?: () => void }) {
   const isSettings = view === "setting";
   const callOnly = view === "call";
+  const searchParams = useSearchParams();
+  const requestedPanel = searchParams.get("panel");
+  const requestedSection = searchParams.get("section");
   const [accountEmail, setAccountEmail] = useState(initialAccountEmail);
   const [accountId, setAccountId] = useState(initialAccountId);
   const [account, setAccount] = useState<AccountSummary | null>(null);
@@ -366,8 +371,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const micAmplitude = useMotionValue(0);
   const [sttPreview, setSttPreview] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(isSettings);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(isSettings ? "settings" : null);
+  const personalityRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<Panel | null>(null);
   const sidebarOpenRef = useRef(false);
   const activeConversationRef = useRef("daily-talk");
@@ -566,6 +573,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const history = useConversationHistory(null, "", sending || resetting);
+  const { openChat: openDrawerChat, newChat: newDrawerChat } = useChatDestination(history, sending || resetting || callOpen);
   const { messages, setMessages, conversations, activeConversationId, setActiveConversationId } = history;
   const [resetConfirming, setResetConfirming] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
@@ -2939,19 +2947,26 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }
   useEffect(() => { panelRef.current = panel; sidebarOpenRef.current = sidebarOpen; }, [panel, sidebarOpen]);
   useEffect(() => {
-    try {
-      if (view !== "companion") return;
-      const savedPanel = window.sessionStorage.getItem("vivian-open-panel");
-      if (savedPanel && ["conversations", "memories", "character", "scenes", "voice", "status", "settings"].includes(savedPanel)) {
-        panelRef.current = savedPanel as Panel;
-        sidebarOpenRef.current = true;
-        queueMicrotask(() => {
-          setPanel(savedPanel as Panel);
-          setSidebarOpen(true);
-        });
-      }
-    } catch { /* Storage restrictions do not block navigation. */ }
-  }, []);
+    if (callOnly) return;
+    let next = PANELS.find((key) => key === requestedPanel);
+    if (!next && !isSettings) {
+      try {
+        const saved = window.sessionStorage.getItem("vivian-open-panel");
+        next = PANELS.find((key) => key === saved);
+      } catch { /* optional storage */ }
+    }
+    const initialPanel = next ?? (isSettings ? "settings" : null);
+    if (!initialPanel) return;
+    queueMicrotask(() => {
+      setPanel(initialPanel);
+      setSidebarOpen(true);
+    });
+  }, [callOnly, isSettings, requestedPanel]);
+  useEffect(() => {
+    if (!isSettings || panel !== "settings" || requestedSection !== "personality") return;
+    const frame = window.requestAnimationFrame(() => personalityRef.current?.scrollIntoView({ block: "start" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [isSettings, panel, requestedSection]);
   useEffect(() => {
     if (isSettings || !sidebarOpen || !panel || !window.matchMedia("(max-width: 760px)").matches) return;
     window.history.pushState({ vivianMenu: true, panel }, "");
@@ -3081,12 +3096,13 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       words={["รอแป๊บนึงน้า...", "กำลังแต่งตัวให้จึ้งอยู่", "อย่าเพิ่งหนีไปไหนนะ... เดี๋ยวมา", "แค่เธอคนเดียวยอมรอหน่อยได้ป่ะ", "ใกล้เสร็จละ อะแฮ่ม!"]}
       onComplete={() => {}}
     />
-    <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-label="Vivian companion">
+    <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-label="Vivian companion" inert={drawerOpen || callOpen}>
       <SceneBackground source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
         ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={canvas3dRef} />
         : <canvas key="avatar-live2d" className="live2d-canvas" data-avatar-mode="live2d" ref={canvasRef} />}
       <header className="companion-brand">
+        <SidebarButton className="companion-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />
         <button className="brand-menu" type="button" onClick={openMenuHub} aria-label="เปิดเมนู Vivian (แชต ความจำ ตัวละคร ฉาก เสียง สิทธิ์)">
           <span className="brand-mark" aria-hidden="true"/><span>Vivian</span>
         </button>
@@ -3172,18 +3188,19 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               title="Ctrl + Enter เพื่อส่ง"
             />
             <button className={`circle-control${liveMode || recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-pressed={liveMode} aria-label={liveMode ? "ปิด Live Mode (หยุดฟังต่อเนื่อง)" : "เปิด Live Mode (พูดจบส่งเลย)"}><Icon name={liveMode || recording ? "micOff" : "mic"} size={20}/></button>
-            <button className="send-text" type="submit" disabled={sending || !history.ready || (!message.trim() && !attachedImage && !attachedFile)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
+            <button className="send-text" type="submit" hidden={!message.trim() && !attachedImage && !attachedFile} disabled={sending || !history.ready || (!message.trim() && !attachedImage && !attachedFile)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
           </form>
           <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
         </div>
       </div>
     </section></>}
-    <BottomTabs className="vs-tabs-overlay" />
+    <BottomTabs className="vs-tabs-overlay" inert={drawerOpen || callOpen} />
+    <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} history={history} historyBusy={sending || resetting || callOpen} onNewChat={newDrawerChat} onOpenChat={openDrawerChat} />
     {callOverlay}
-    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${!isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen || callOpen} inert={!sidebarOpen || callOpen}>
+    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${!isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={closeMenu} aria-label="ปิดเมนู" />
       <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
-        <section className="floating-panel" role="dialog" aria-modal={!(panel === "character" && (characterTab === "expression" || characterTab === "pose"))} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
+        <section className="floating-panel" role={isSettings ? undefined : "dialog"} aria-modal={isSettings ? undefined : !(panel === "character" && (characterTab === "expression" || characterTab === "pose"))} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
           <aside className="tahoe-sidebar" aria-label="Vivian Preferences Navigation">
             <div className="tahoe-sidebar-top">
               <div className="tahoe-brand">
@@ -3265,7 +3282,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           </aside>
           <div className="tahoe-main">
           <div className="floating-panel-head">
-            {panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>}
+            {isSettings && <SidebarButton className="settings-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />}
+            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>}
             <button
               type="button"
               className="tahoe-sidebar-expand"
@@ -3284,7 +3302,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             </div>
             {panel === "character" && (characterTab === "expression" || characterTab === "pose") && <span className="live-preview-badge">พรีวิวสด</span>}
             {isSettings
-              ? <button type="button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={20} aria-hidden="true" /></button>
+              ? <button type="button" className="vs-round settings-call-button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={20} aria-hidden="true" /></button>
               : <button type="button" onClick={closeNavigation} aria-label="ปิดเมนู"><Icon name="close" size={18}/></button>}
           </div>
           {((avatarMode === "3d" ? avatar3d.modelImporting : modelImporting) && panel === "character") && (() => {
@@ -3750,7 +3768,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 {account?.tier === "sorachan" && account?.capabilities?.isAdmin && (
                   <SorachanAdminPanel onAccountChanged={() => { void refreshAccount(); }} />
                 )}
-                <div className="custom-instructions"><strong>เริ่มใหม่กับ Vivian (รีเซ็ต)</strong><p>ลบความจำ ฟีล ความสนิท และประวัติแชตทั้งหมดออกให้โล่งเลย — แต่สไตล์คุยส่วนตัวที่เธอเซ็ตไว้ยังอยู่ครบนะ</p>{resetConfirming ? <div role="alertdialog" aria-label="ยืนยันรีเซ็ต Vivian"><p>ถ้ากดยืนยัน ความจำกับแชตทั้งหมดจะหายถาวรเลยนะ แต่น้องโมเดล การตั้งค่าเสียง แล้วก็บัญชียังอยู่ครบ</p><button type="button" className="floating-option" disabled={sending || resetting} onClick={() => { void resetVivian(); }}>จัดเลย ล้างใหม่</button><button type="button" className="floating-option" onClick={() => setResetConfirming(false)}>ยกเลิก</button></div> : <button type="button" className="floating-option" disabled={sending || resetting} onClick={() => setResetConfirming(true)}>{resetting ? "กำลังล้างให้อยู่…" : "รีเซ็ตความจำและเริ่มคุยใหม่"}</button>}{resetNotice && <p role="status">{resetNotice}</p>}</div><div className="custom-instructions"><strong>ปรับนิสัย &amp; สไตล์การคุยของ Vivian</strong><p>อยากให้ Vivian พูดจาแนวไหน ขี้อ้อนขึ้น ขี้แซวขึ้น หรือเม้าท์แบบไหน พิมพ์บอกตรงนี้ได้เลย น้องจะปรับตามใจเธอเป็นหลักเลยนะ (ส่วนกติกาพื้นฐานของระบบยังเหมือนเดิม)</p><textarea aria-label="ปรับนิสัยและสไตล์การคุยของ Vivian" value={customInstructions} maxLength={2000} onChange={(event) => updateCustomInstructions(event.target.value)} placeholder="เช่น: อยากให้ Vivian คุยเป็นกันเอง ชอบแซวแบบน่ารัก เล่นมุกเก่ง ๆ ไม่ต้องคอยถามปิดท้ายทุกประโยค..."/><div className="custom-instructions-actions"><button type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => { void saveCustomInstructions(); }}>{savingCustomInstructions ? "กำลังเซฟ…" : "เซฟเลย"}</button><button type="button" className="floating-option" disabled={savingCustomInstructions || !savedCustomInstructions} onClick={() => { void clearCustomInstructions(); }}>ล้างที่ตั้งไว้</button><span role="status">{customInstructionsNotice || (!customInstructionsSynced ? "กำลังซิงก์…" : customInstructionsDirty ? "ยังไม่ได้เซฟนะ" : "ซิงก์ครบทุกเครื่องแล้ว")}</span><span role="status">{customInstructions.length} / 2000</span></div>{customInstructionVersions.length > 1 && <div className="custom-instruction-versions"><span>ที่เคยเซฟไว้ก่อนหน้า</span>{customInstructionVersions.slice(1, 4).map((v) => <button key={v.id} type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => restoreCustomInstructions(v.instructions)}>ย้อนกลับไปใช้อันเมื่อ {new Date(v.created_at).toLocaleString("th-TH")}</button>)}</div>}</div>
+                <div className="custom-instructions"><strong>เริ่มใหม่กับ Vivian (รีเซ็ต)</strong><p>ลบความจำ ฟีล ความสนิท และประวัติแชตทั้งหมดออกให้โล่งเลย — แต่สไตล์คุยส่วนตัวที่เธอเซ็ตไว้ยังอยู่ครบนะ</p>{resetConfirming ? <div role="alertdialog" aria-label="ยืนยันรีเซ็ต Vivian"><p>ถ้ากดยืนยัน ความจำกับแชตทั้งหมดจะหายถาวรเลยนะ แต่น้องโมเดล การตั้งค่าเสียง แล้วก็บัญชียังอยู่ครบ</p><button type="button" className="floating-option" disabled={sending || resetting} onClick={() => { void resetVivian(); }}>จัดเลย ล้างใหม่</button><button type="button" className="floating-option" onClick={() => setResetConfirming(false)}>ยกเลิก</button></div> : <button type="button" className="floating-option" disabled={sending || resetting} onClick={() => setResetConfirming(true)}>{resetting ? "กำลังล้างให้อยู่…" : "รีเซ็ตความจำและเริ่มคุยใหม่"}</button>}{resetNotice && <p role="status">{resetNotice}</p>}</div><div ref={personalityRef} id="vivian-personality" className="custom-instructions"><strong>ปรับนิสัย &amp; สไตล์การคุยของ Vivian</strong><p>อยากให้ Vivian พูดจาแนวไหน ขี้อ้อนขึ้น ขี้แซวขึ้น หรือเม้าท์แบบไหน พิมพ์บอกตรงนี้ได้เลย น้องจะปรับตามใจเธอเป็นหลักเลยนะ (ส่วนกติกาพื้นฐานของระบบยังเหมือนเดิม)</p><textarea aria-label="ปรับนิสัยและสไตล์การคุยของ Vivian" value={customInstructions} maxLength={2000} onChange={(event) => updateCustomInstructions(event.target.value)} placeholder="เช่น: อยากให้ Vivian คุยเป็นกันเอง ชอบแซวแบบน่ารัก เล่นมุกเก่ง ๆ ไม่ต้องคอยถามปิดท้ายทุกประโยค..."/><div className="custom-instructions-actions"><button type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => { void saveCustomInstructions(); }}>{savingCustomInstructions ? "กำลังเซฟ…" : "เซฟเลย"}</button><button type="button" className="floating-option" disabled={savingCustomInstructions || !savedCustomInstructions} onClick={() => { void clearCustomInstructions(); }}>ล้างที่ตั้งไว้</button><span role="status">{customInstructionsNotice || (!customInstructionsSynced ? "กำลังซิงก์…" : customInstructionsDirty ? "ยังไม่ได้เซฟนะ" : "ซิงก์ครบทุกเครื่องแล้ว")}</span><span role="status">{customInstructions.length} / 2000</span></div>{customInstructionVersions.length > 1 && <div className="custom-instruction-versions"><span>ที่เคยเซฟไว้ก่อนหน้า</span>{customInstructionVersions.slice(1, 4).map((v) => <button key={v.id} type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => restoreCustomInstructions(v.instructions)}>ย้อนกลับไปใช้อันเมื่อ {new Date(v.created_at).toLocaleString("th-TH")}</button>)}</div>}</div>
                 <TahoeSection title="ทั่วไปและข้อมูลแอป">
                   <TahoeSettingRow
                     icon={<Globe size={17} strokeWidth={1.85} />}

@@ -1,7 +1,5 @@
-﻿import { redirect } from "next/navigation";
+import MoreView from "../shell/more";
 
 export const dynamic = "force-dynamic";
 
-export default function More(): React.JSX.Element {
-  redirect("/setting");
-}
+export default MoreView;

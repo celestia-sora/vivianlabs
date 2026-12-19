@@ -5,6 +5,6 @@ import { useRouter } from "next/navigation";
 
 export default function HomeRedirect() {
   const router = useRouter();
-  useEffect(() => { router.replace("/home"); }, [router]);
+  useEffect(() => { router.replace("/chat"); }, [router]);
   return <main aria-busy="true" />;
 }

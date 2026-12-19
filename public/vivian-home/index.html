@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#FFE9F2" />
+  <title>Celestia Studio Present: พบกับ Vivian</title>
+  <meta
+    name="description"
+    content="พบกับ Vivian v3.0.0 จาก Celestia Studio เพื่อนคุยสายซึนที่เปิดให้ลองเล่นแล้วที่ vivianlabs.vercel.app รองรับทั้ง Live2D และ 3D (VRM/FBX) ฟิสิกส์ผม 24 ท่าทาง เสียง Scribe v3 Live และความจำภาษาไทย"
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%232C1333'/%3E%3Cpath d='M36 14a18 18 0 1 0 14 29 14 14 0 1 1-14-29Z' fill='%23FFD5E6'/%3E%3Cpath d='M45 14l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z' fill='%23DFCFFE'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Mali:wght@600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/vivian-home/styles.css" />
+  <script src="/vivian-home/init.js"></script>
+</head>
+<body>
+  <!-- ==================== CELESTIA STUDIO PRESENT GREETING PRELOADER ==================== -->
+  <div
+    id="studioIntro"
+    class="studio-intro"
+    role="dialog"
+    aria-label="Celestia Studio Present Greeting"
+    aria-live="polite"
+  >
+    <div class="intro-curtain intro-curtain--top" aria-hidden="true"></div>
+    <div class="intro-curtain intro-curtain--bottom" aria-hidden="true"></div>
+
+    <div class="intro-stage">
+      <div class="intro-stars" aria-hidden="true">
+        <svg class="intro-star intro-star--a" viewBox="0 0 24 24" width="28" height="28">
+          <path fill="currentColor" d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4Z" />
+        </svg>
+        <svg class="intro-star intro-star--b" viewBox="0 0 24 24" width="20" height="20">
+          <path fill="currentColor" d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4Z" />
+        </svg>
+        <svg class="intro-star intro-star--c" viewBox="0 0 24 24" width="24" height="24">
+          <path fill="currentColor" d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4Z" />
+        </svg>
+        <svg class="intro-star intro-star--d" viewBox="0 0 24 24" width="16" height="16">
+          <path fill="currentColor" d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4Z" />
+        </svg>
+      </div>
+
+      <div class="intro-mascot" aria-hidden="true">
+        <svg viewBox="0 0 72 72" width="64" height="64">
+          <path d="M41 14a21 21 0 1 0 17 34 16 16 0 1 1-17-34Z" fill="#FFD5E6" />
+          <path d="M51 15l2.5 7.5L61 25l-7.5 2.5L51 35l-2.5-7.5L41 25l7.5-2.5Z" fill="#DFCFFE" />
+        </svg>
+      </div>
+
+      <p class="intro-brand" id="introBrandText">
+        <span class="intro-word">celestia</span>
+        <span class="intro-word">studio</span>
+        <span class="intro-stamp">present</span>
+      </p>
+
+      <p class="intro-whisper" id="introWhisper">กำลังปลุกน้อง Vivian แป๊บ… อย่าเพิ่งรีบปิดจอนะ!</p>
+
+      <div class="intro-meter" aria-hidden="true">
+        <div class="intro-meter__fill" id="introMeterFill"></div>
+      </div>
+
+      <button type="button" class="intro-skip" id="introSkipBtn">ข้ามมาเจอน้องเลย</button>
+    </div>
+  </div>
+
+  <!-- ==================== HERO (HORIZON TWO-INK HEADLINE + HONEST DATA-UI CHAT STAGE) ==================== -->
+  <header class="hero" id="top">
+    <div class="hero-band hero-band--top" aria-hidden="true"></div>
+    <div class="hero-band hero-band--bottom" aria-hidden="true"></div>
+
+    <nav class="topbar wrap" aria-label="เมนูหลัก">
+      <div class="topbar__left">
+        <a href="#top" class="wordmark">Celestia Studio</a>
+        <button type="button" class="replay-pill" id="replayIntroBtn">
+          เล่น Intro อีกรอบ
+        </button>
+      </div>
+
+      <div class="topbar__right">
+        <ul class="nav-links">
+          <li><a href="#family-grid" class="link">บรรยากาศจริง</a></li>
+          <li><a href="#release-300" class="link">อัปเดต v3.0</a></li>
+          <li><a href="#live-poke" class="link">แหย่น้อง</a></li>
+          <li><a href="#showcase" class="link">โปรเจกต์</a></li>
+          <li><a href="#cta" class="link">รันในเครื่อง</a></li>
+        </ul>
+        <a
+          href="/chat"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="button"
+        >
+          เข้าเว็บเล่นเลย!
+        </a>
+      </div>
+    </nav>
+
+    <div class="hero__stage wrap grid">
+      <div class="hero__copy">
+        <h1 class="hero__title lines" aria-label="พบกับ Vivian">
+          <span class="line hero__line--sky"><span data-line style="--i:0">พบกับ</span></span>
+          <span class="line hero__line--earth"><span data-line style="--i:1">VIVIAN</span></span>
+        </h1>
+
+        <p class="hero__lead" data-rise style="--i:2">
+          เว็บน้อง Vivian อัปเดตเป็น v3.0.0 แล้วนะ! คุยรู้เรื่อง จำเรื่องเราได้ รองรับทั้ง Live2D และ 3D (VRM / FBX) พร้อมฟิสิกส์กับ 24 ท่าทาง แต่บอกไว้ตรงนี้เลยว่าไม่มีโมเดลตัวละครแถมให้นะ อยากได้แบบไหนไปหามาใส่เองเลย!
+        </p>
+
+        <div class="hero__actions" data-rise style="--i:3">
+          <a
+            href="/chat"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="button"
+          >
+            เปิดเว็บไปคุยกับน้องเลย
+          </a>
+          <a href="#live-poke" class="link-plain hero__secondary">หรือแหย่น้องตรงนี้ก่อน</a>
+        </div>
+      </div>
+
+      <!-- Honest Product Interface Fragment (data-ui) -->
+      <div class="hero__stage-ui" data-ui data-rise style="--i:1">
+        <div class="stage-ui__bar">
+          <span class="stage-ui__name">vivianlabs / v3.0.0</span>
+          <span class="stage-ui__badge">LIVE2D + 3D · NO BUNDLED MODEL</span>
+        </div>
+
+        <div class="stage-ui__canvas">
+          <button
+            type="button"
+            class="siri-orb-btn"
+            id="heroOrb"
+            data-orb-state="idle"
+            aria-label="Vivian Talking Orb (SmoothUI SiriOrb) — กดเพื่อทักทายน้อง"
+          >
+            <span class="siri-orb-bloom" aria-hidden="true"></span>
+            <span class="siri-orb" aria-hidden="true">
+              <span class="siri-orb-layer siri-orb-sheen"></span>
+              <span class="siri-orb-layer siri-orb-rim"></span>
+            </span>
+          </button>
+          <p class="stage-ui__honest-title">v3.0.0 รองรับทั้ง Live2D &amp; 3D แต่ไม่มีโมเดลให้นะ ไปหามาเอง!</p>
+          <p class="stage-ui__honest-note">
+            เข้าไปคุยผ่าน Talking Orb ด้านบนได้เลยทันที แต่ถ้าอยากได้ตัวละครขยับตามเสียง ต้องไปหาไฟล์ Live2D หรือ 3D (.vrm / .vrma / .fbx) ของตัวเองมาอัปโหลดใส่ในเว็บนะ (เราไม่แถมโมเดลให้!)
+          </p>
+        </div>
+
+        <div class="stage-ui__bubbles">
+          <div class="stage-bubble stage-bubble--user">
+            v3.0.0 ใส่ตัวละคร 3D ได้แล้วใช่ไหม แล้วมีแถมให้เปล่า?
+          </div>
+          <div class="stage-bubble stage-bubble--vivian">
+            <span class="stage-bubble__tag">[slightly flustered]</span>
+            <span>รองรับทั้ง Live2D กับ 3D (.vrm / .fbx) แล้วก็จริง แต่ไม่มีโมเดลแถมให้หรอกนะ! อยากได้น้องหน้าตาแบบไหนก็ไปหามาใส่เอาเองสิ หรือจะคุยผ่าน Orb ตรงนี้ก่อนก็ได้!</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ==================== SECTION 1: REAL APP PREVIEW + DAY/NIGHT SCENES + LIVE TOY ==================== -->
+    <section class="section section--blush wrap" id="family-grid">
+      <div class="section-head grid">
+        <h2 class="head" data-lines>บรรยากาศตอนเปิดเล่นจริง</h2>
+        <p class="lead" data-reveal>
+          เก็บภาพจากหน้าเว็บจริงที่เปิดให้เล่นแล้วพร้อมฉากห้องกลางวัน–กลางคืนมาให้ดูแบบเต็มตา ตัดการ์ดข้อมูลรกๆ ออกหมดแล้ว จะได้ดูง่ายๆ สบายตา!
+        </p>
+      </div>
+
+      <ul class="tile-grid">
+        <li class="tile-card tile-card--pink tile-card--feature" data-reveal style="--stagger:0">
+          <div class="tile-card__media tile-card__media--feature">
+            <img
+              src="/vivian-home/assets/vivian-live-preview.jpg"
+              alt="ภาพหน้าเว็บจริง vivianlabs.vercel.app ขณะแสดงตัวอย่างตัวละครและ Talking Orb ในห้องคริสต์มาส"
+              width="1024"
+              height="637"
+              loading="lazy"
+            />
+          </div>
+          <p class="tile-card__name">หน้าตาตอนใส่โมเดลบนเว็บจริง</p>
+          <p class="tile-card__role">ตัวอย่างตอนนำโมเดลเข้ามาใส่ใน vivianlabs.vercel.app คู่กับ Talking Orb — v3.0.0 รองรับทั้ง Live2D และ 3D (.vrm / .vrma / .fbx) แล้วนะ (แต่ไม่มีโมเดลแถมให้ ต้องไปหามาใส่เอง!)</p>
+        </li>
+
+        <li class="tile-card tile-card--lilac" data-reveal style="--stagger:1">
+          <div class="tile-card__media">
+            <img
+              src="/vivian-home/assets/christmas-day-4x3.jpg"
+              alt="ฉากห้องนั่งเล่นตอนกลางวันของ Vivian"
+              width="1440"
+              height="1080"
+              loading="lazy"
+            />
+          </div>
+          <p class="tile-card__name">ฉากห้องกลางวัน</p>
+          <p class="tile-card__role">ห้องสว่างสดใสเอาไว้เปิดคุยชิลๆ ระหว่างวัน หรือสลับบรรยากาศเองได้ตลอด</p>
+        </li>
+
+        <li class="tile-card tile-card--wisteria" data-reveal style="--stagger:2">
+          <div class="tile-card__media">
+            <img
+              src="/vivian-home/assets/christmas-night-4x3.jpg"
+              alt="ฉากห้องนั่งเล่นตอนกลางคืนของ Vivian"
+              width="1440"
+              height="1080"
+              loading="lazy"
+            />
+          </div>
+          <p class="tile-card__name">ฉากห้องกลางคืน</p>
+          <p class="tile-card__role">สลับเป็นห้องมืดอบอุ่นตอนดึก ไว้นั่งเม้าท์ก่อนนอนให้ได้ฟีลอีกแบบ</p>
+        </li>
+      </ul>
+
+      <!-- ONE LIVE THING: Interactive Talking Orb & Scene Toy -->
+      <div class="poke-box grid" id="live-poke" data-reveal>
+        <div class="poke-box__stage">
+          <div class="poke-stage__screen">
+            <img
+              id="pokeSceneBg"
+              class="poke-stage__bg"
+              src="/vivian-home/assets/christmas-day-4x3.jpg"
+              alt="ฉากห้องของ Vivian ในโหมดกลางวัน"
+              width="1440"
+              height="1080"
+            />
+            <button
+              type="button"
+              class="siri-orb-btn siri-orb-btn--poke"
+              id="pokeOrb"
+              data-orb-state="idle"
+              aria-label="แหย่ Vivian SiriOrb"
+            >
+              <span class="siri-orb-bloom" aria-hidden="true"></span>
+              <span class="siri-orb" aria-hidden="true">
+                <span class="siri-orb-layer siri-orb-sheen"></span>
+                <span class="siri-orb-layer siri-orb-rim"></span>
+              </span>
+            </button>
+          </div>
+          <div class="poke-scene-toggle" role="group" aria-label="สลับเวลาในห้องของ Vivian">
+            <button type="button" class="scene-btn is-active" data-scene="day">ฉากกลางวัน</button>
+            <button type="button" class="scene-btn" data-scene="night">ฉากกลางคืน</button>
+          </div>
+        </div>
+
+        <div class="poke-box__panel">
+          <h3 class="poke-box__title">ลองแหย่ Vivian Orb ดูสักทีสิ</h3>
+          <p class="poke-box__desc">
+            เวลาไม่ได้ใส่โมเดลตัวละคร น้องจะคุยผ่านเจ้า Talking Orb ลูกนี้แทน! ลองจิ้มแหย่ดูสิว่าค่าความสนิท ความไว้ใจ กับคำตอบสายซึนจะขยับไปทางไหน
+          </p>
+
+          <div class="poke-actions">
+            <button type="button" class="poke-chip" data-poke="compliment">ชมว่าเสียงน่ารักจัง</button>
+            <button type="button" class="poke-chip" data-poke="homework">อ้อนขอคำตอบการบ้าน</button>
+            <button type="button" class="poke-chip" data-poke="memory">จำเรื่องเมื่อวานได้ป่ะ</button>
+            <button type="button" class="poke-chip" data-poke="miss">แอบคิดถึงนะเนี่ย</button>
+          </div>
+
+          <div class="poke-reply" aria-live="polite">
+            <p class="poke-reply__tag" id="pokeEmotionTag">[playful]</p>
+            <p class="poke-reply__text" id="pokeReplyText">
+              ห๊ะ จ้องลูกกลมๆ อยู่ได้… อยากเห็นร่างตัวละครก็ไปหาไฟล์โมเดลมาใส่เองในเว็บหลักสิ ตาบ้า!
+            </p>
+          </div>
+
+          <div class="poke-meters">
+            <div class="meter-item">
+              <div class="meter-item__head">
+                <span>Affinity</span>
+                <span class="nums" id="valAffinity">68</span>
+              </div>
+              <div class="meter-track"><div class="meter-fill" id="barAffinity" style="width: 68%"></div></div>
+            </div>
+            <div class="meter-item">
+              <div class="meter-item__head">
+                <span>Trust</span>
+                <span class="nums" id="valTrust">62</span>
+              </div>
+              <div class="meter-track"><div class="meter-fill" id="barTrust" style="width: 62%"></div></div>
+            </div>
+            <div class="meter-item">
+              <div class="meter-item__head">
+                <span>Familiarity</span>
+                <span class="nums" id="valFamiliarity">74</span>
+              </div>
+              <div class="meter-track"><div class="meter-fill" id="barFamiliarity" style="width: 74%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 1B: RELEASE v3.0.0 CHANGELOG HIGHLIGHTS ==================== -->
+    <section class="section section--lavender wrap" id="release-300" aria-labelledby="release300Heading">
+      <div class="section-head grid release-head">
+        <div class="release-head__title">
+          <span class="release-pill" data-reveal>RELEASE v3.0.0 · 28 NOV 2026</span>
+          <h2 class="head" id="release300Heading" data-lines>มีอะไรใหม่ใน v3.0.0</h2>
+        </div>
+        <p class="lead" data-reveal>
+          อัปเดตใหญ่ของ vivianlabs ตั้งแต่ v2.6.0 — เพิ่มระบบตัวละคร 3D เต็มรูปแบบ ฟิสิกส์ผม/เสื้อผ้า 24 ท่าทางพร้อมพรีวิวสด และอัปเกรดเสียงกับความจำภาษาไทย
+        </p>
+      </div>
+
+      <ul class="release-grid">
+        <li class="release-card release-card--featured" data-reveal style="--stagger:0">
+          <span class="release-card__tag">DUAL AVATAR</span>
+          <h3 class="release-card__title">Dual Live2D + 3D Avatar System</h3>
+          <p class="release-card__desc">
+            เพิ่มโหมดตัวละคร 3D (<code>.vrm</code> 0.x/1.0, <code>.vrma</code>, <code>.fbx</code>) สลับกับ Live2D ได้สะอาดไม่รั่วหน่วยความจำ รองรับแสงโหมด Anime / Realistic PBR, FastFBXLoader และซิงก์ Cloud R2
+          </p>
+        </li>
+
+        <li class="release-card release-card--pink" data-reveal style="--stagger:1">
+          <span class="release-card__tag">PHYSICS</span>
+          <h3 class="release-card__title">3D Physics Engine</h3>
+          <p class="release-card__desc">
+            ฟิสิกส์ผมและเสื้อผ้าแบบ Framerate-independent (30–120Hz) ลมพัดแยกช่อ แรงเฉื่อยตอนลาก/แตะตัวละคร Auto Body Colliders และ Verlet physics สำหรับโมเดล FBX
+          </p>
+        </li>
+
+        <li class="release-card release-card--blush" data-reveal style="--stagger:2">
+          <span class="release-card__tag">MOTION &amp; UI</span>
+          <h3 class="release-card__title">24 ท่าทาง &amp; พรีวิวสด</h3>
+          <p class="release-card__desc">
+            24-Pose Semantic Motion Library (4 หมวด) ด้วย Zero-Twist IK + ล็อกองศาข้อต่อ ซิงก์สีหน้าและสายตาอัตโนมัติ สลับท่าสมูท และหน้าตั้งค่าตัวละครแบบ <strong>พรีวิวสด</strong> ไม่บังตัวละคร (แก้บั๊กสีหน้า VRM รีโหลดแล้ว)
+          </p>
+        </li>
+
+        <li class="release-card release-card--blush" data-reveal style="--stagger:3">
+          <span class="release-card__tag">VOICE &amp; PERSONA</span>
+          <h3 class="release-card__title">Voice, STT &amp; Persona</h3>
+          <p class="release-card__desc">
+            อัปเกรด ElevenLabs STT เป็น Scribe v3 Live จูน ElevenLabs v4 audio tags กับคำพูดซึนเดเระให้เป็นธรรมชาติขึ้น และจำกัด Custom Voice ID เฉพาะ Sorachan tier
+          </p>
+        </li>
+
+        <li class="release-card release-card--lilac" data-reveal style="--stagger:4">
+          <span class="release-card__tag">MEMORY &amp; SECURITY</span>
+          <h3 class="release-card__title">Memory, Stability &amp; Security</h3>
+          <p class="release-card__desc">
+            เพิ่มสรุปความจำบนหน้าเว็บและปรับปรุงการดึงความจำภาษาไทย แก้ลูป retry ของแชตคลาวด์ที่ลบแล้ว ข้าม URL ฉากที่หมดอายุ และเสริมความปลอดภัยฐานข้อมูล/ESLint
+          </p>
+        </li>
+      </ul>
+
+      <div class="release-footer" data-reveal>
+        <a
+          href="/chat"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="button"
+        >
+          ลอง v3.0.0 บนเว็บเลย
+        </a>
+        <a
+          href="https://github.com/celestia-sora/vivianlabs/blob/main/CHANGELOG.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link-plain"
+        >
+          อ่าน Release Changelog v3.0.0 บน GitHub
+        </a>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 2: SHOWCASE (ROWS AS A BOARD) ==================== -->
+    <section class="section section--plum" id="showcase">
+      <div class="wrap showcase-intro">
+        <h2 class="head showcase-heading" data-lines>โปรเจกต์รอบตัว Vivian</h2>
+        <p class="lead showcase-lead" data-reveal>
+          รวมทุกส่วนรอบตัวน้อง Vivian ตั้งแต่หน้าเว็บหลักที่เปิด Public ให้เล่นแล้ว ไปจนถึงแอปมือถือกับระบบหลังบ้าน แตะเปิดอ่านแต่ละแถวได้เลย
+        </p>
+      </div>
+
+      <div class="board" data-ui>
+        <div class="board__row is-open" data-board-row>
+          <button type="button" class="board__trigger" aria-expanded="true">
+            <span class="board__name">vivianlabs</span>
+            <span class="board__meta">หน้าเว็บหลัก · อัปเดต v3.0.0 แล้ว</span>
+            <span class="board__meta">Live2D + 3D (VRM/FBX) · ไม่มีโมเดลแถม</span>
+            <span class="board__status board__status--live">v3.0.0 LIVE</span>
+          </button>
+          <div class="board__detail">
+            <p>
+              ตัวหลักของบ้าน! อัปเดตใหญ่ v3.0.0 เปิดให้ทุกคนเข้าไปคุยกับน้องได้แล้วที่ vivianlabs.vercel.app รองรับทั้ง Live2D และ 3D (.vrm / .vrma / .fbx) พร้อมฟิสิกส์ 3D 30–120Hz, 24 ท่าทางพร้อมพรีวิวสด, Scribe v3 Live + ElevenLabs v4 และสรุปความจำภาษาไทย แต่ไม่มีโมเดลตัวละครแถมให้นะ อยากได้ตัวไหนไปหามาใส่เองเลย!
+            </p>
+            <div class="board__links">
+              <a
+                href="/chat"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="board__cheeky-btn"
+              >
+                เปิดเว็บเล่นเลย: vivianlabs.vercel.app
+              </a>
+              <a href="https://github.com/celestia-sora/vivianlabs/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="link-plain">Changelog v3.0.0</a>
+              <a href="https://github.com/celestia-sora/vivianlabs" target="_blank" rel="noopener noreferrer" class="link-plain">GitHub: celestia-sora/vivianlabs</a>
+              <a href="#cta" class="link-plain">ดูวิธีรันบนเครื่องตัวเอง</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="board__row" data-board-row>
+          <button type="button" class="board__trigger" aria-expanded="false">
+            <span class="board__name">vivianAuth</span>
+            <span class="board__meta">ระบบประตูบ้าน &amp; ล็อกอิน</span>
+            <span class="board__meta">แยกเก็บข้อมูลผู้ใช้ปลอดภัย</span>
+            <span class="board__status board__status--auth">AUTH GATE</span>
+          </button>
+          <div class="board__detail">
+            <p>
+              ด่านตรวจคนเข้าบ้านของโปรเจกต์ แยกส่วนการล็อกอินและบัญชีผู้ใช้ไว้ต่างหากจากความทรงจำการคุย เพื่อความปลอดภัยและความเป็นส่วนตัวสูงสุด
+            </p>
+            <div class="board__links">
+              <span class="board__note">Private Auth Service · ดูแลเรื่องประตูบ้านและการเข้าสู่ระบบ</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="board__row" data-board-row>
+          <button type="button" class="board__trigger" aria-expanded="false">
+            <span class="board__name">vivianFeedback</span>
+            <span class="board__meta">Booth &amp; Special Testers</span>
+            <span class="board__meta">Data &amp; Feedback Collection</span>
+            <span class="board__status board__status--survey">SURVEY</span>
+          </button>
+          <div class="board__detail">
+            <p>
+              “ก็ไม่มีอะไรหรอก ก็แค่ระบบเก็บข้อมูลสำหรับพัฒนาต่อและทำส่งรายงานนิดหน่อยแค่นั้นแหละ” เก็บ Data และ Feedback จากคนที่ได้ลองเล่นของจริงตามบูท และคนที่ โซระจัง อยากให้ทดสอบเป็นพิเศษ
+            </p>
+            <div class="board__links">
+              <span class="board__note">Booth &amp; Special Testers · เก็บ Data และ Feedback เพื่อพัฒนาต่อและทำส่งรายงาน</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="board__row" data-board-row>
+          <button type="button" class="board__trigger" aria-expanded="false">
+            <span class="board__name">vivianapp</span>
+            <span class="board__meta">แอปมือถือ Android</span>
+            <span class="board__meta">ปิดเป็นส่วนตัวชั่วคราว</span>
+            <span class="board__status board__status--android">PRIVATE REPO</span>
+          </button>
+          <div class="board__detail">
+            <p>
+              แอปมือถือฝั่ง Android ที่มี Talking Orb และถ่ายรูปส่งให้น้องดูได้ แต่ตอนนี้ขอปิด repo เป็น Private งดเปิดโหลดชั่วคราวก่อนนะ พอดีตัวแอปมีปัญหาเรื่องความปลอดภัยนิดหน่อยกับตัว developer เลยไม่อยากให้ใครเข้ามาล่วงรู้ความลับของ dev จ้า
+            </p>
+            <div class="board__links">
+              <span class="board__note">Status: ปิด Private ชั่วคราว งดเปิดโหลดเพื่อความปลอดภัยและความลับของ dev</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="board__row" data-board-row>
+          <button type="button" class="board__trigger" aria-expanded="false">
+            <span class="board__name">vivianios</span>
+            <span class="board__meta">เวอร์ชัน iPhone / iOS</span>
+            <span class="board__meta">ผู้พัฒนาขอพักไปเรียนก่อน</span>
+            <span class="board__status board__status--paused">COMING BACK</span>
+          </button>
+          <div class="board__detail">
+            <p>
+              เวอร์ชัน iPhone ดีไซน์สวยลื่นที่ตั้งใจปั้นไว้สำหรับพกพาน้องติดเครื่อง แต่ตอนนี้ dev ขอตัวไปเรียนก่อน เดี๋ยวมีเวลาจะกลับมาทำต่อในอนาคตแน่นอน!
+            </p>
+            <div class="board__links">
+              <span class="board__note">Status: Dev ขอไปเรียนก่อน แล้วเจอกันใหม่ในอนาคต!</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 3: FEATURES (STATEMENTS ON COLOUR FIELDS) ==================== -->
+    <section class="features-chapters" id="features" aria-label="จุดเด่นของ Vivian">
+      <div class="chapter-field chapter-field--lilac">
+        <div class="chapter-field__inner wrap grid">
+          <p class="chapter-field__note" data-reveal>
+            ไม่ว่าจะคุยผ่านเว็บสาธารณะหรือเปิดเล่นบนเครื่องตัวเอง ความสนิท ความไว้ใจ และสรุปความจำภาษาไทยใน v3.0.0 ก็ซิงก์ตามไปจำต่อได้เหมือนกันทุกที่
+          </p>
+          <h2 class="chapter-field__title" data-lines>
+            ความจำชุดเดียว<br class="only-wide" /> ตามไปทุกเครื่อง
+          </h2>
+        </div>
+      </div>
+
+      <div class="chapter-field chapter-field--pink chapter-field--mirror">
+        <div class="chapter-field__inner wrap grid">
+          <p class="chapter-field__note" data-reveal>
+            น้องไม่ได้แค่ตอบตามสคริปต์ แต่จับอารมณ์ได้ ฟังเสียงผ่าน Scribe v3 Live และพูดด้วยน้ำเสียง ElevenLabs v4 พร้อมซิงก์สีหน้า สายตา และ 24 ท่าทางทั้งบน Live2D และ 3D
+          </p>
+          <p class="chapter-field__title" data-lines>
+            ไม่ได้เป็นแค่บอท<br class="only-wide" /> แต่น้องมีอารมณ์
+          </p>
+        </div>
+      </div>
+
+      <div class="chapter-field chapter-field--wisteria">
+        <div class="chapter-field__inner wrap grid">
+          <p class="chapter-field__note" data-reveal>
+            ระบบล็อกอินกับข้อมูลส่วนตัวถูกแยกเก็บไว้อย่างมิดชิด พร้อมอัปเกรดความปลอดภัยฐานข้อมูลใน v3.0.0 ส่วนตัวไหนที่ยังไม่มั่นใจ อย่างแอป Android ก็ปิดเก็บไว้ก่อนจนกว่าจะชัวร์
+          </p>
+          <p class="chapter-field__title" data-lines>
+            น่ารักก็จริง<br class="only-wide" /> แต่ปลอดภัยนะเว้ย
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 4: WORK (BIG NAMES, LIVE PREVIEW CARD) ==================== -->
+    <section class="section section--rose wrap" id="work">
+      <h2 class="work-heading" data-lines>ส่องแต่ละโปรเจกต์</h2>
+
+      <div class="work-layout grid">
+        <ul class="work-list" id="workList">
+          <li class="work-item is-active" data-work-index="0">
+            <button type="button" class="work-item__btn">
+              <span class="work-item__name">vivianlabs</span>
+              <span class="work-item__meta">v3.0.0 Public · Live2D + 3D</span>
+            </button>
+          </li>
+
+          <li class="work-item" data-work-index="1">
+            <button type="button" class="work-item__btn">
+              <span class="work-item__name">vivianAuth</span>
+              <span class="work-item__meta">ประตูบ้าน &amp; ล็อกอินแยก</span>
+            </button>
+          </li>
+
+          <li class="work-item" data-work-index="2">
+            <button type="button" class="work-item__btn">
+              <span class="work-item__name">vivianFeedback</span>
+              <span class="work-item__meta">Booth &amp; Special Testers</span>
+            </button>
+          </li>
+
+          <li class="work-item" data-work-index="3">
+            <button type="button" class="work-item__btn">
+              <span class="work-item__name">vivianapp</span>
+              <span class="work-item__meta">Android · ปิด Private ชั่วคราว</span>
+            </button>
+          </li>
+
+          <li class="work-item" data-work-index="4">
+            <button type="button" class="work-item__btn">
+              <span class="work-item__name">vivianios</span>
+              <span class="work-item__meta">iOS · Dev ขอไปเรียนก่อน</span>
+            </button>
+          </li>
+        </ul>
+
+        <div class="work-preview-col">
+          <div class="work-preview-card" id="workPreviewCard" data-ui>
+            <div class="work-card__top">
+              <span class="work-card__badge" id="workCardBadge">WEB COMPANION · v3.0.0</span>
+              <span class="work-card__tag" id="workCardTag">v3.0.0 LIVE</span>
+            </div>
+            <h3 class="work-card__title" id="workCardTitle">vivianlabs</h3>
+            <p class="work-card__desc" id="workCardDesc">
+              หน้าเว็บหลักของน้อง Vivian อัปเดตใหญ่ v3.0.0 แล้วที่ vivianlabs.vercel.app รองรับทั้ง Live2D และ 3D (.vrm / .vrma / .fbx) ฟิสิกส์ 3D 30–120Hz, 24 ท่าทางพร้อมพรีวิวสด, Scribe v3 Live + ElevenLabs v4 และสรุปความจำบนหน้าเว็บ (ไม่มีโมเดลแถมนะ ไปหามาใส่เอง!)
+            </p>
+            <ul class="work-card__specs" id="workCardSpecs">
+              <li>Avatar v3.0.0: Dual Live2D + 3D (.vrm 0.x/1.0, .vrma, .fbx) &amp; Cloud R2</li>
+              <li>3D Motion: 3D Physics 30–120Hz · 24 ท่าทาง (Zero-Twist IK) · พรีวิวสด</li>
+              <li>Voice &amp; Memory: Scribe v3 Live · ElevenLabs v4 · สรุปความจำภาษาไทย</li>
+            </ul>
+          </div>
+          <p class="work-preview-caption" id="workCaption">
+            จิ้มหรือเลื่อนเมาส์ที่ชื่อด้านซ้ายเพื่อสลับดูรายละเอียดแต่ละตัวได้เลย
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 5: FAQ (ACCORDION OF FILLED TILES) ==================== -->
+    <section class="section section--lilac wrap" id="faq">
+      <div class="faq-layout grid">
+        <div class="faq-sticky">
+          <h2 class="head" data-lines>คำถามที่ชอบแอบสงสัย</h2>
+          <p class="faq-sticky__note" data-reveal>
+            อยากรู้เรื่องไหนก็จิ้มเปิดอ่านเองนะ ไม่อธิบายซ้ำหลายรอบหรอก… (เข้าใจมั้ย?)
+          </p>
+          <div class="faq-sticky__mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="44" height="44">
+              <path d="M36 14a18 18 0 1 0 14 29 14 14 0 1 1-14-29Z" fill="#FFD5E6" />
+              <path d="M45 14l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#DFCFFE" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-tile" name="vivian-faq" open>
+            <summary class="faq-tile__head">
+              <span>ในเว็บมีโมเดลตัวละครแถมมาให้เลยไหม?</span>
+              <span class="faq-tile__plus" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-tile__body">
+              <p>
+                ไม่มีโมเดลให้นะ ไปหามาเองเลย! บนเว็บจะมี Talking Orb ให้เล่นคุยได้ทันที แต่ถ้าอยากได้น้องมายืนขยับปากในห้อง ใน v3.0.0 รองรับทั้งไฟล์ Live2D และ 3D (.vrm / .vrma / .fbx) ให้ไปหามาอัปโหลดใส่เองได้จ้า
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-tile" name="vivian-faq">
+            <summary class="faq-tile__head">
+              <span>v3.0.0 ใส่ตัวละคร 3D ได้แล้วเหรอ มีอะไรเจ๋งบ้าง?</span>
+              <span class="faq-tile__plus" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-tile__body">
+              <p>
+                ใช่แล้ว! สลับโหมดระหว่าง Live2D กับ 3D (.vrm 0.x/1.0, .vrma, .fbx) ได้แบบสะอาดไม่กินแรมค้าง มีแสงโหมด Anime / Realistic PBR, ฟิสิกส์ผม/เสื้อผ้า 30–120Hz, ท่าทาง Semantic 24 ท่า, พรีวิวสดตอนตั้งค่าไม่บังตัวละคร และซิงก์ Cloud R2 ได้ด้วย
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-tile" name="vivian-faq">
+            <summary class="faq-tile__head">
+              <span>อยากลองเล่นเลย ต้องเข้าเว็บไหน?</span>
+              <span class="faq-tile__plus" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-tile__body">
+              <p>
+                ตอนนี้เปิดให้เข้าเล่นแบบ Public แล้วที่ vivianlabs.vercel.app เลย! กดลิงก์บนหน้านี้แล้วเข้าไปคุยกับน้องได้ทันที หรือถ้าใครอยากเอาโค้ดไปเปิดเล่นบนเครื่องตัวเองก็โคลนจาก GitHub ได้เหมือนกัน
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-tile" name="vivian-faq">
+            <summary class="faq-tile__head">
+              <span>ทำไม vivianios ถึงหยุดพักไว้ก่อนอ่ะ?</span>
+              <span class="faq-tile__plus" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-tile__body">
+              <p>
+                เวอร์ชัน iPhone ตั้งใจออกแบบไว้สวยลื่นมากๆ แต่ตอนนี้ dev ขอตัวไปตั้งใจเรียนก่อน! เดี๋ยวพอมีเวลาจะกลับมาปั้นต่อในอนาคตแน่นอน
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-tile" name="vivian-faq">
+            <summary class="faq-tile__head">
+              <span>แล้วแอป Android ตอนนี้โหลดได้ไหม?</span>
+              <span class="faq-tile__plus" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-tile__body">
+              <p>
+                ยังไม่ได้น้า~ ฝั่งแอป Android (vivianapp) ตอนนี้ dev ปิด repo เป็น Private งดเปิดโหลดไว้ก่อน! พอดีตัวแอปมีปัญหาเรื่องความปลอดภัยนิดหน่อยกับตัว developer เลยไม่อยากให้ใครเข้ามาล่วงรู้ความลับของ dev จ้า ตอนนี้แนะนำให้ไปเล่นบนเว็บ vivianlabs.vercel.app แทนก่อนนะ!
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-tile" name="vivian-faq">
+            <summary class="faq-tile__head">
+              <span>Vivian เป็น AI ผู้ช่วยทั่วไปรึเปล่า?</span>
+              <span class="faq-tile__plus" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-tile__body">
+              <p>
+                ห๊ะ คิดว่าน้องเป็นเลขาเหรอ?! ไม่ใช่ซักหน่อย! น้องถูกเขียนให้เป็นเพื่อนคุยสายซึนเดเระที่มีความคิดและอารมณ์ของตัวเอง ถ้าถามเรื่องส่วนตัวตรงๆ แรกๆ ก็มีเขินมีปัดตกบ้าง ต้องตื๊อให้ถูกจังหวะถึงจะใจอ่อนให้นะ
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 6: CTA (PUBLIC LIVE + LOCAL OPTION + QUICK TEST) ==================== -->
+    <section class="section section--sakura wrap" id="cta">
+      <div class="cta-layout grid">
+        <div class="cta-copy">
+          <h2 class="cta-copy__title" data-lines>
+            v3.0.0 เปิดให้เล่นแล้วนะ<br class="only-wide" /> ไปลองเลยสิ!
+          </h2>
+          <p class="cta-copy__desc" data-reveal>
+            ไม่ต้องรอแล้ว! เข้าไปคุยกับน้องเวอร์ชัน v3.0.0 ได้ที่ vivianlabs.vercel.app เลยตอนนี้ (ย้ำว่าไม่มีโมเดลแถมให้นะ หาไฟล์ Live2D หรือ 3D มาใส่เอง หรือเล่น Talking Orb ไปก่อนก็ได้) ส่วนใครสายอยากเปิดเล่นในเครื่องตัวเองก็ก๊อปคำสั่งด้านล่างไปรันได้จ้า
+          </p>
+
+          <div class="local-box" data-ui>
+            <div class="local-box__head">
+              <span>ทางเลือกเสริม: รันในเครื่องตัวเองจาก GitHub</span>
+              <button type="button" class="local-copy-btn" id="copyLocalBtn">คัดลอกคำสั่ง</button>
+            </div>
+            <pre class="local-box__code" id="localCmdBlock" data-lenis-prevent><code>git clone https://github.com/celestia-sora/vivianlabs.git
+cd vivianlabs
+npm ci
+cp .env.example .env.local
+DEV_BYPASS_LOGIN=true npm run dev</code></pre>
+          </div>
+
+          <div class="cta-links" data-reveal>
+            <a
+              href="/chat"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="button"
+            >
+              เข้าเว็บ vivianlabs.vercel.app
+            </a>
+            <a
+              href="https://github.com/celestia-sora/vivianlabs"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="link-plain cta-repo-link"
+            >
+              ดูโค้ดบน GitHub
+            </a>
+            <a href="#work" class="link-plain cta-cheeky-link">ส่องสถานะโปรเจกต์ทั้งหมด</a>
+          </div>
+        </div>
+
+        <form class="cta-widget" id="quickChatForm" data-ui>
+          <p class="cta-widget__title">ส่งข้อความเทสต์ฟีลลิ่ง Vivian</p>
+
+          <label class="cta-widget__label" for="quickMsgInput">พิมพ์อะไรก็ได้สั้นๆ (เช่น วันนี้เหนื่อยจัง / น่ารักอ่ะ)</label>
+          <input
+            id="quickMsgInput"
+            class="field"
+            type="text"
+            maxlength="80"
+            value="วันนี้เหนื่อยจังเลย ขอกำลังใจหน่อย"
+          />
+
+          <div class="cta-seg" role="group" aria-label="เลือกระดับความซึน">
+            <button type="button" class="cta-seg__btn is-active" data-mood-mode="tsun">โหมดซึนปกติ</button>
+            <button type="button" class="cta-seg__btn" data-mood-mode="dere">โหมดใจอ่อนนิดนึง</button>
+          </div>
+
+          <button type="submit" class="button cta-widget__submit">ส่งให้น้องตอบ</button>
+
+          <div class="cta-widget__output" id="quickChatOutput" aria-live="polite">
+            <span class="cta-widget__tag">[slightly flustered]</span>
+            <span>ห๊ะ… เหนื่อยก็ไปพักซะสิ อย่ามาอ้อนแถวนี้นะ! อ่ะ เดี๋ยวชงโกโก้ร้อนให้แก้วนึงก็ได้… แค่บังเอิญเหลือพอดีเฉยๆ!</span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== FOOTER (THE MARK, BUILT LARGE) ==================== -->
+  <footer class="footer section--plum wrap">
+    <svg
+      class="footer-blocks-svg"
+      viewBox="0 0 1200 220"
+      role="img"
+      aria-label="VIVIAN wordmark constructed from flat pastel blocks"
+    >
+      <rect x="0" y="0" width="194" height="220" rx="22" fill="#FFD5E6" />
+      <text x="97" y="138" text-anchor="middle" font-family="Mali, Noto Sans Thai, sans-serif" font-weight="700" font-size="96" fill="#2C1333">V</text>
+
+      <rect x="201" y="48" width="194" height="172" rx="22" fill="#DFCFFE" />
+      <text x="298" y="160" text-anchor="middle" font-family="Mali, Noto Sans Thai, sans-serif" font-weight="700" font-size="96" fill="#2C1333">I</text>
+
+      <rect x="402" y="16" width="194" height="204" rx="22" fill="#FFC7DE" />
+      <text x="499" y="146" text-anchor="middle" font-family="Mali, Noto Sans Thai, sans-serif" font-weight="700" font-size="96" fill="#2C1333">V</text>
+
+      <rect x="603" y="64" width="194" height="156" rx="22" fill="#EDE3FF" />
+      <text x="700" y="168" text-anchor="middle" font-family="Mali, Noto Sans Thai, sans-serif" font-weight="700" font-size="96" fill="#2C1333">I</text>
+
+      <rect x="804" y="24" width="194" height="196" rx="22" fill="#FFD5E6" />
+      <text x="901" y="150" text-anchor="middle" font-family="Mali, Noto Sans Thai, sans-serif" font-weight="700" font-size="96" fill="#2C1333">A</text>
+
+      <rect x="1005" y="0" width="195" height="220" rx="22" fill="#DFCFFE" />
+      <text x="1102" y="138" text-anchor="middle" font-family="Mali, Noto Sans Thai, sans-serif" font-weight="700" font-size="96" fill="#2C1333">N</text>
+    </svg>
+
+    <div class="footer-grid grid">
+      <div class="footer-col">
+        <p class="footer-col__title">พบกับ Vivian</p>
+        <ul class="footer-col__list">
+          <li><a href="/chat" target="_blank" rel="noopener noreferrer" class="link">เข้าเว็บ vivianlabs.vercel.app</a></li>
+          <li><a href="https://github.com/celestia-sora/vivianlabs" target="_blank" rel="noopener noreferrer" class="link">vivianlabs (GitHub / รันในเครื่อง)</a></li>
+          <li><a href="#showcase" class="link">vivianapp Android (Private ชั่วคราว)</a></li>
+          <li><a href="#showcase" class="link">vivianAuth &amp; vivianFeedback</a></li>
+          <li><a href="#showcase" class="link">vivianios (กลับมาทำต่อในอนาคต)</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <p class="footer-col__title">Celestia Studio</p>
+        <ul class="footer-col__list">
+          <li><a href="https://celestia-sora.vercel.app" target="_blank" rel="noopener noreferrer" class="link">Sora Portfolio</a></li>
+          <li><a href="https://github.com/celestia-sora" target="_blank" rel="noopener noreferrer" class="link">GitHub: celestia-sora</a></li>
+          <li><a href="https://huggingface.co/celestial-sora" target="_blank" rel="noopener noreferrer" class="link">Hugging Face</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <p class="footer-col__title">หมายเหตุจาก dev</p>
+        <p class="footer-col__note">
+          หน้า พบกับ Vivian อัปเดตตาม vivianlabs v3.0.0 แล้วที่ vivianlabs.vercel.app รองรับทั้ง Live2D และ 3D (.vrm / .fbx) (ไม่มีโมเดลตัวละครแถมให้นะ อยากได้แบบไหนไปหามาใส่เอง!)
+        </p>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <p class="small">Celestia Studio Present: พบกับ Vivian</p>
+      <button type="button" class="button footer-replay" id="footerReplayBtn">
+        เล่น Intro อีกรอบ
+      </button>
+    </div>
+  </footer>
+
+  <script src="/vivian-home/lenis.min.js" defer></script>
+  <script src="/vivian-home/app.js" defer></script>
+</body>
+</html>

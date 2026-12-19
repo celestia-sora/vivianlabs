@@ -112,7 +112,7 @@ function HomeChat() {
           <ul className="vs-messages">
             {messages.map((item) => (
               <li key={item.id}>
-                <AIMessage from={item.from === "me" ? "user" : "assistant"} copyText={item.text}>{renderText(item.text)}</AIMessage>
+                <AIMessage from={item.from === "me" ? "user" : "assistant"} className={item.from === "me" ? "vs-message-user" : "vs-message-vivian"} copyText={item.text}>{renderText(item.text)}</AIMessage>
               </li>
             ))}
             {sending && (
@@ -475,7 +475,7 @@ function HomeComposer({
     <>
       {micError && <p className="vs-mic-error" role="alert">{micError}</p>}
       <form
-        className="composer-pill is-open"
+        className={draft.trim() ? "composer-pill is-open has-draft" : "composer-pill is-open"}
         onSubmit={(event) => { event.preventDefault(); submit(); }}
       >
         <input
@@ -516,7 +516,7 @@ function HomeComposer({
               ? <Square size={16} aria-hidden="true" />
               : <Mic size={20} aria-hidden="true" />}
         </button>
-        <button className="send-text" type="submit" disabled={disabled || sending || !draft.trim()} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+        <button className="send-text" type="submit" hidden={!draft.trim()} disabled={disabled || sending || !draft.trim()} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
       </form>
     </>
   );
