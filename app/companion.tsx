@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { LightingMode } from "@/lib/avatar-3d-engine";
 import { useAvatar3D } from "@/lib/use-avatar-3d";
@@ -173,6 +173,7 @@ type VivianView = "companion" | "setting" | "call";
 export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId, view = "companion", onCloseCall, onCallReady }: { accountEmail: string; accountId: string; view?: VivianView; onCloseCall?: () => void; onCallReady?: () => void }) {
   const isSettings = view === "setting";
   const callOnly = view === "call";
+  const router = useRouter();
   const searchParams = useSearchParams();
   const requestedPanel = searchParams.get("panel");
   const requestedSection = searchParams.get("section");
@@ -2923,6 +2924,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   }
 
   function openPanel(next: Panel) {
+    if (next === "scenes" && (!isSettings || requestedPanel !== "scenes")) {
+      router.push("/setting?panel=scenes");
+      return;
+    }
     panelRef.current = next;
     sidebarOpenRef.current = true;
     if (next !== "conversations") setPreviewConversationId(null);

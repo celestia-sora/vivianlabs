@@ -59,7 +59,7 @@ function MoreView() {
     }
     if (key === "call") { startCall(); return; }
     if (key === "personality") { router.push("/setting?section=personality"); return; }
-    if (key === "character" || key === "scenes") {
+    if (key === "character") {
       router.push(`/companion?panel=${key}`);
       return;
     }

@@ -29,10 +29,16 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
     for (const { name, ...options } of variants) {
       const context = await browser.newContext({ ...options, deviceScaleFactor: 1, reducedMotion: name === "tablet" ? "no-preference" : "reduce", serviceWorkers: "block" });
       try {
+        let scenePrefs = { autoScene: false, activeSceneId: null, preset: "day", revision: "fixture" };
         await context.route("**/*", async (route) => {
           const url = new URL(route.request().url());
           if (url.origin !== base.origin) return route.abort();
           if (!url.pathname.startsWith("/api/")) return route.continue();
+          if (url.pathname === "/api/scenes") return route.fulfill({ json: { scenes: [], preferences: scenePrefs } });
+          if (url.pathname === "/api/scenes/preferences" && route.request().method() === "PATCH") {
+            scenePrefs = { ...scenePrefs, ...route.request().postDataJSON(), revision: "fixture-updated" };
+            return route.fulfill({ json: { preferences: scenePrefs } });
+          }
           const payloads = {
             "/api/account": { user: { id: "layout-test", email: "layout@example.test" }, userProfile: profile, capabilities: { canUseCloudScenes: false } },
             "/api/user-profile": { userId: "layout-test", profile },
@@ -114,21 +120,33 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         assert.ok(Math.abs(stageBounds.x - (desktop ? 104 : name === "phone" ? 0 : 84)) < 2, name);
         assert.equal(await stage.locator(".composer-pill").count(), 1);
         if (name === "phone") {
-          await page.goto(new URL("/companion?panel=scenes", base).toString());
-          const overlay = page.locator(".floating-overlay.is-visible");
-          await overlay.waitFor();
-          const more = page.getByRole("navigation", { name: "Main", exact: true })
-            .getByRole("link", { name: "More", exact: true });
-          // A real touch checks hit testing, not merely that the button exists.
-          await more.tap({ timeout: 6_000 });
-          await page.waitForURL("**/more");
-          await overlay.waitFor({ state: "hidden" });
           const link = (label) => page.getByRole("navigation", { name: "Main", exact: true })
             .getByRole("link", { name: label, exact: true });
-          await link("Chat").tap({ timeout: 6_000 });
-          await page.waitForURL("**/chat");
+          const isSceneSettings = (url) => url.pathname === "/setting" && url.searchParams.get("panel") === "scenes";
+          const settings = page.locator(".is-settings-surface");
+          const presets = settings.locator(".scene-grid");
+
+          await link("More").tap({ timeout: 6_000 });
+          await page.waitForURL("**/more");
+          await page.locator(".vs-cards").getByRole("button", { name: "ฉากหลัง", exact: true }).tap({ timeout: 6_000 });
+          await page.waitForURL(isSceneSettings);
+          await presets.getByRole("button", { name: "Christmas day", exact: true }).waitFor();
+          assert.equal(await stage.count(), 0);
+          const saved = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/scenes/preferences" && res.request().method() === "PATCH");
+          await presets.getByRole("button", { name: "Christmas night", exact: true }).tap({ timeout: 6_000 });
+          assert.equal((await saved).status(), 200);
+          assert.equal(scenePrefs.preset, "night");
           await link("Companion").tap({ timeout: 6_000 });
           await page.waitForURL("**/companion");
+          await stage.locator('.scene-layer[style*="christmas-night-4x3.jpg"]').waitFor();
+
+          await page.goto(new URL("/companion?panel=scenes", base).toString());
+          await page.waitForURL(isSceneSettings);
+          await presets.locator("button.is-selected", { hasText: "Christmas night" }).waitFor();
+          await link("More").tap({ timeout: 6_000 });
+          await page.waitForURL("**/more");
+          await link("Chat").tap({ timeout: 6_000 });
+          await page.waitForURL("**/chat");
           await page.goto(new URL("/setting?panel=voice", base).toString());
           await link("More").tap({ timeout: 6_000 });
           await page.waitForURL("**/more");
@@ -136,11 +154,9 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
           await page.goto(new URL("/companion", base).toString());
           await link("More").tap({ timeout: 6_000 });
           await page.waitForURL("**/more");
-          await page.goto(new URL("/companion?panel=scenes", base).toString());
-          await overlay.waitFor();
-          await link("Companion").tap({ timeout: 6_000 });
-          await page.waitForURL((url) => url.pathname === "/companion" && !url.searchParams.has("panel"));
-          await overlay.waitFor({ state: "hidden" });
+          await page.goto(new URL("/companion?panel=character", base).toString());
+          assert.equal(new URL(page.url()).pathname, "/companion");
+          assert.equal(new URL(page.url()).searchParams.get("panel"), "character");
         }
         assert.deepEqual(errors, [], name);
       } finally {
