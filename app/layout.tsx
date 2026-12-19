@@ -6,6 +6,7 @@ import "./shell/shell.css";
 import "./shell/loading-indicators.css";
 import "./shell/expressive-motion.css";
 import { VivianThemeSync } from "./shell/theme";
+import { VivianInteractionHaptics } from "./components/interaction-haptics";
 
 export const metadata: Metadata = {
   title: "Vivian",
@@ -40,6 +41,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col">
         <VivianThemeSync />
+        <VivianInteractionHaptics />
         {children}
       </body>
     </html>

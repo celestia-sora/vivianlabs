@@ -1541,6 +1541,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     let dragMoved = 0;
     let pinchStart: { distance: number; midX: number; midY: number; scale: number; offsetX: number; offsetY: number } | null = null;
     let lastTapAt = 0;
+    let lastStudioTouch = false;
     let dragging = false;
     let gestureChanged = false;
     let pinched = false;
@@ -1649,8 +1650,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         if (gestureChanged) persist();
         if (event.type === "pointerup" && canTransform() && dragMoved < 8 && !pinched) {
           const now = Date.now();
-          if (now - lastTapAt < 350) reset();
-          lastTapAt = now;
+          // In the editor the touch recognizer must distinguish two taps from three.
+          lastStudioTouch = characterStudio && event.pointerType === "touch";
+          if (!lastStudioTouch && now - lastTapAt < 350) reset();
+          lastTapAt = lastStudioTouch ? 0 : now;
         }
         dragStart = null;
         pinchStart = null;
@@ -1665,7 +1668,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
 
     const onDoubleClick = (event: MouseEvent) => {
-      if (!canTransform()) return;
+      if (lastStudioTouch || !canTransform()) return;
       event.preventDefault();
       reset();
     };

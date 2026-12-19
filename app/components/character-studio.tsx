@@ -3,6 +3,7 @@
 import { ArrowLeft, Box, Check, Ellipsis, Focus, Hand, Minus, Phone, Plus, RotateCcw, Smile, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { hapticFeedback } from "@/lib/haptics";
 import "./character-studio.css";
 
 export type CharacterStudioTab = "outfit" | "expression" | "pose";
@@ -96,7 +97,7 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
             </button>
           ))}
         </div>
-        <p className="character-studio-inspector-hint">ลากเพื่อย้าย · ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู</p>
+        <p className="character-studio-inspector-hint">ลากเพื่อย้าย · ถ่างนิ้วเพื่อซูม · แตะเร็ว ๆ 3 ครั้งเพื่อเปิดเมนู</p>
         {importing && (
           <div className="character-studio-progress" role="progressbar" aria-label="กำลังนำเข้าโมเดล" aria-valuenow={progress ?? undefined}>
             <span style={{ inlineSize: progress !== null ? progress + "%" : undefined }} />
@@ -117,13 +118,15 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
   );
 }
 
-type PreviewAnchor = { x: number; y: number; waitingForTouchEnd?: boolean };
-type PreviewContact = {
-  source: "touch" | "pointer"; id: number; x: number; y: number; timer: number; opened: boolean; valid: boolean;
+type PreviewAnchor = { x: number; y: number };
+type PreviewContact = PreviewAnchor & {
+  source: "touch" | "pointer"; id: number; startedAt: number; valid: boolean;
 };
-const HOLD_MS = 500;
-const HOLD_SLOP = 9;
-const RELEASE_SUPPRESS_MS = 350;
+const TAP_MAX_MS = 280;
+const TAP_GAP_MS = 350;
+const TAP_SLOP = 8;
+const TAP_RADIUS = 34;
+const NATIVE_TAIL_MS = 450;
 
 function focusMenuItem(item?: HTMLButtonElement | null) {
   const menu = item?.parentElement;
@@ -153,7 +156,8 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
   const restore = useRef<HTMLElement | null>(null);
   const [point, setPoint] = useState<PreviewAnchor | null>(null);
   const open = active && point !== null;
-  const waitingForTouchEnd = Boolean(point?.waitingForTouchEnd);
+  const resetRef = useRef(onReset);
+  useEffect(() => { resetRef.current = onReset; }, [onReset]);
 
   useEffect(() => {
     if (!active) return;
@@ -163,55 +167,74 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
     const listeners = new AbortController();
     const capture = { capture: true, signal: listeners.signal };
     let contact: PreviewContact | null = null;
+    let taps: (PreviewAnchor & { count: number; at: number }) | null = null;
+    let doubleTapReset: number | undefined;
     let trailingMouse: (PreviewAnchor & { until: number }) | null = null;
     let ignoreTouchContextUntil = 0;
 
     function inPreview(target: EventTarget | null) {
       return target === stage || target instanceof Element && target.matches(".live2d-canvas, .scene-layer");
     }
-    function openAt(clientX: number, clientY: number, waitingForTouchEnd = false) {
+    function openAt(clientX: number, clientY: number) {
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
       restore.current = stage;
-      setPoint({ x: clientX - rect.left, y: clientY - rect.top, waitingForTouchEnd });
+      setPoint({ x: clientX - rect.left, y: clientY - rect.top });
     }
-    function cancelPendingHold() {
-      if (!contact) return;
-      window.clearTimeout(contact.timer);
-      contact.valid = false;
+    function clearDoubleTapTimer() {
+      if (doubleTapReset !== undefined) window.clearTimeout(doubleTapReset);
+      doubleTapReset = undefined;
     }
-    function showHold() {
-      if (!contact?.valid || contact.opened) return;
-      window.clearTimeout(contact.timer);
-      contact.opened = true;
-      trailingMouse = { x: contact.x, y: contact.y, until: Infinity };
-      openAt(contact.x, contact.y, true);
+    function clearTaps() {
+      clearDoubleTapTimer();
+      taps = null;
     }
-    function startHold(source: PreviewContact["source"], id: number, x: number, y: number) {
-      cancelPendingHold();
-      contact = { source, id, x, y, opened: false, valid: true, timer: window.setTimeout(showHold, HOLD_MS) };
+    function cancelContact() {
+      if (contact) contact.valid = false;
+      clearTaps();
+    }
+    function startContact(source: PreviewContact["source"], id: number, x: number, y: number) {
+      // A possible third tap gets a chance to finish before a view reset.
+      clearDoubleTapTimer();
+      contact = { source, id, x, y, startedAt: performance.now(), valid: true };
       ignoreTouchContextUntil = Infinity;
     }
-    function moveHold(source: PreviewContact["source"], id: number, x: number, y: number) {
-      if (contact?.source === source && contact.id === id && Math.hypot(x - contact.x, y - contact.y) > HOLD_SLOP) cancelPendingHold();
+    function moveContact(source: PreviewContact["source"], id: number, x: number, y: number) {
+      if (contact?.source === source && contact.id === id && Math.hypot(x - contact.x, y - contact.y) > TAP_SLOP) cancelContact();
     }
-    function endHold(source: PreviewContact["source"], id: number) {
+    function endContact(source: PreviewContact["source"], id: number, x: number, y: number, cancelled = false) {
       if (contact?.source !== source || contact.id !== id) return;
-      const now = performance.now();
-      if (contact.opened && trailingMouse) {
-        trailingMouse.until = now + RELEASE_SUPPRESS_MS;
-        setPoint((current) => current?.waitingForTouchEnd ? { ...current, waitingForTouchEnd: false } : current);
-      }
-      cancelPendingHold();
+      const current = contact;
       contact = null;
-      // WebKit/Chromium may deliver a delayed contextmenu even after touchend.
-      // This contact has already opened the editor menu or was a tap/drag.
-      ignoreTouchContextUntil = now + RELEASE_SUPPRESS_MS;
+      const now = performance.now();
+      ignoreTouchContextUntil = now + NATIVE_TAIL_MS;
+      if (cancelled || !current.valid || now - current.startedAt > TAP_MAX_MS || Math.hypot(x - current.x, y - current.y) > TAP_SLOP) {
+        clearTaps();
+        return;
+      }
+      trailingMouse = { x, y, until: now + NATIVE_TAIL_MS };
+      if (taps && current.startedAt - taps.at <= TAP_GAP_MS && Math.hypot(x - taps.x, y - taps.y) <= TAP_RADIUS) {
+        taps.count += 1;
+        taps.at = now;
+      } else {
+        taps = { x, y, count: 1, at: now };
+      }
+      if (taps.count === 3) {
+        clearTaps();
+        hapticFeedback();
+        openAt(x, y);
+      } else if (taps.count === 2) {
+        doubleTapReset = window.setTimeout(() => {
+          clearTaps();
+          resetRef.current();
+        }, TAP_GAP_MS);
+      }
     }
     function isTrailingMouse(event: MouseEvent) {
       return !!trailingMouse && performance.now() < trailingMouse.until
+        && (event.type !== "click" || event.detail !== 0)
         && event.target instanceof Node && !!stage?.contains(event.target)
-        && Math.hypot(event.clientX - trailingMouse.x, event.clientY - trailingMouse.y) <= HOLD_SLOP;
+        && Math.hypot(event.clientX - trailingMouse.x, event.clientY - trailingMouse.y) <= TAP_SLOP * 2;
     }
     function stopTrailingMouse(event: MouseEvent) {
       if (!isTrailingMouse(event)) return;
@@ -221,59 +244,59 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
     }
     function onPointerDown(event: PointerEvent) {
       if (event.pointerType !== "touch") {
-        if (isTrailingMouse(event)) { stopTrailingMouse(event); return; }
+        if (event.button !== 2 && isTrailingMouse(event)) { stopTrailingMouse(event); return; }
+        clearTaps();
         if (event.button === 2) {
-          cancelPendingHold();
           contact = null;
           trailingMouse = null;
           ignoreTouchContextUntil = 0;
         }
         return;
       }
-      // A deliberate second tap is never mistaken for the previous release.
       trailingMouse = null;
-      if (!event.isPrimary) { cancelPendingHold(); return; }
-      if (contact?.source !== "touch" && inPreview(event.target)) startHold("pointer", event.pointerId, event.clientX, event.clientY);
+      if (!event.isPrimary || !inPreview(event.target)) { cancelContact(); return; }
+      if (contact?.source !== "touch") startContact("pointer", event.pointerId, event.clientX, event.clientY);
     }
     function onPointerMove(event: PointerEvent) {
-      moveHold("pointer", event.pointerId, event.clientX, event.clientY);
+      moveContact("pointer", event.pointerId, event.clientX, event.clientY);
     }
     function onPointerEnd(event: PointerEvent) {
-      // Do not clear an active DOM touch when Safari cancels only its pointer.
-      endHold("pointer", event.pointerId);
+      // A Safari renderer cancellation does not end a still-active DOM touch.
+      endContact("pointer", event.pointerId, event.clientX, event.clientY, event.type === "pointercancel");
     }
     function onAnyTouchStart(event: TouchEvent) {
       trailingMouse = null;
-      if (event.touches.length > 1) cancelPendingHold();
+      if (event.touches.length !== 1 || !inPreview(event.target)) cancelContact();
     }
     function onPreviewTouchStart(event: TouchEvent) {
       if (!inPreview(event.target) || event.touches.length !== 1) return;
       const finger = event.changedTouches[0];
       if (!finger) return;
-      // CSS suppresses the callout but not every iOS loupe. Take ownership of
-      // the canvas touch before the native gesture can cancel it; leave normal
-      // controls and the inspector on native touch/click behavior.
+      // Only the preview claims this contact. Keep the inspector and menu
+      // controls native; suppress the canvas's loupe and synthetic releases.
       if (event.cancelable) event.preventDefault();
-      startHold("touch", finger.identifier, finger.clientX, finger.clientY);
+      startContact("touch", finger.identifier, finger.clientX, finger.clientY);
     }
     function onTouchMove(event: TouchEvent) {
       if (contact?.source !== "touch") return;
       for (let i = 0; i < event.changedTouches.length; i++) {
         const finger = event.changedTouches[i];
-        if (finger) moveHold("touch", finger.identifier, finger.clientX, finger.clientY);
+        if (finger) moveContact("touch", finger.identifier, finger.clientX, finger.clientY);
       }
     }
     function onTouchEnd(event: TouchEvent) {
       for (let i = 0; i < event.changedTouches.length; i++) {
         const finger = event.changedTouches[i];
-        if (finger) endHold("touch", finger.identifier);
+        if (finger) endContact("touch", finger.identifier, finger.clientX, finger.clientY, event.type === "touchcancel");
       }
     }
     function onContextMenu(event: MouseEvent) {
       if (!inPreview(event.target)) return;
       event.preventDefault();
-      if (contact) { showHold(); return; }
-      if (performance.now() < ignoreTouchContextUntil || ("pointerType" in event && event.pointerType === "touch")) return;
+      // Long-press is no longer an editor action, even if the browser emits
+      // a native contextmenu for it just before or after cancelling touch.
+      if (contact || performance.now() < ignoreTouchContextUntil || ("pointerType" in event && event.pointerType === "touch")) return;
+      clearTaps();
       if (event.clientX === 0 && event.clientY === 0 && stage) {
         const rect = stage.getBoundingClientRect();
         openAt(rect.left + 12, rect.top + 44);
@@ -282,11 +305,12 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
     function onKey(event: KeyboardEvent) {
       if (event.target !== stage || !(event.key === "ContextMenu" || event.shiftKey && event.key === "F10") || !stage) return;
       event.preventDefault();
+      clearTaps();
       const rect = stage.getBoundingClientRect();
       openAt(rect.left + 12, rect.top + 44);
     }
     function onBlur() {
-      cancelPendingHold();
+      clearTaps();
       contact = null;
       trailingMouse = null;
       ignoreTouchContextUntil = 0;
@@ -308,17 +332,15 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
     window.addEventListener("touchcancel", onTouchEnd, capture);
     window.addEventListener("blur", onBlur, { signal: listeners.signal });
     return () => {
-      cancelPendingHold();
+      clearTaps();
       listeners.abort();
     };
   }, [active]);
 
   useEffect(() => {
     if (!open) return;
-    // Let the original contact finish before moving focus off the preview.
-    if (!waitingForTouchEnd) focusMenuItem(menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"][aria-current="true"]'));
+    focusMenuItem(menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"][aria-current="true"]'));
     function dismissOutside(event: Event) {
-      if (waitingForTouchEnd && event.type === "focusin" && event.target === restore.current) return;
       if (event.target instanceof Node && !menu.current?.contains(event.target) && !trigger.current?.contains(event.target)) {
         setPoint(null);
       }
@@ -329,7 +351,7 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
       document.removeEventListener("pointerdown", dismissOutside, true);
       document.removeEventListener("focusin", dismissOutside);
     };
-  }, [open, waitingForTouchEnd]);
+  }, [open]);
 
   function closeMenu() {
     setPoint(null);
@@ -381,7 +403,7 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
         <button type="button" aria-label="รีเซ็ตมุมพรีวิว" onClick={onReset} disabled={!canTransform}><Focus size={18} aria-hidden="true" /></button>
         <button type="button" aria-label="ซูมเข้า" onClick={() => onZoom(1)} disabled={!canTransform}><Plus size={18} aria-hidden="true" /></button>
       </div>
-      <p className="character-studio-preview-hint">ลากเพื่อย้าย · <span className="character-studio-wheel-hint">เลื่อนล้อเพื่อซูม · คลิกขวาเพื่อเปิดเมนู</span><span className="character-studio-touch-hint">ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู</span></p>
+      <p className="character-studio-preview-hint">ลากเพื่อย้าย · <span className="character-studio-wheel-hint">เลื่อนล้อเพื่อซูม · คลิกขวาเพื่อเปิดเมนู</span><span className="character-studio-touch-hint">ถ่างนิ้วเพื่อซูม · แตะเร็ว ๆ 3 ครั้งเพื่อเปิดเมนู</span></p>
       {open && point && (
         <div
           ref={menu}

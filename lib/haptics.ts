@@ -6,12 +6,14 @@ export const hapticPatterns = {
   tick: 12,
 } as const;
 
-let lastHapticAt = 0;
+let lastHapticAt = Number.NEGATIVE_INFINITY;
 
 export function hapticFeedback(pattern: number | readonly number[] = hapticPatterns.tick): void {
   try {
     if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
-    const now = Date.now();
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    const now = performance.now();
     const isHeavy = Array.isArray(pattern);
     if (!isHeavy && now - lastHapticAt < 60) return;
     lastHapticAt = now;

@@ -9,7 +9,7 @@ assert.equal(base.hostname, "127.0.0.1");
 const useWebKit = process.env.VIVIAN_TEST_ENGINE === "webkit";
 const profile = { displayName: "Character touch fixture", relationship: "close_friend", onboarded: true };
 
-test("a direct Character hold survives iOS-style pointer cancellation", async () => {
+test("Character opens the menu only on the third quick touch tap", async () => {
   const engine = useWebKit ? webkit : chromium;
   const executablePath = process.env.VIVIAN_TEST_BROWSER;
   const browser = await engine.launch({
@@ -77,29 +77,55 @@ test("a direct Character hold survives iOS-style pointer cancellation", async ()
         }), events);
       const emit = async (type, target = finger, options = {}) => (await emitSequence({ type, target, ...options }))[0];
 
-      assert.equal(await emit("touchstart", finger, { interrupt: true }), true, "claim native preview touch before the browser loupe");
+      const tap = (target = finger, { interrupt = false } = {}) => [
+        { type: "touchstart", target, interrupt },
+        { type: "touchend", target },
+      ];
+      assert.equal((await emitSequence(...tap(), ...tap()))[0], true, "claim native preview touch before the browser loupe");
+      assert.equal(await menu.count(), 0, "two taps do not open a menu");
+      await page.waitForTimeout(400);
+      await emitSequence(...tap(finger, { interrupt: true }), ...tap(finger, { interrupt: true }), ...tap(finger, { interrupt: true }));
       await menu.waitFor({ timeout: 3_000 });
       assert.equal(await menu.evaluate((node) => getComputedStyle(node).animationName), "character-studio-menu-in");
-      await emit("touchend");
       const ignored = await canvas.evaluate((node, point) =>
         !node.dispatchEvent(new PointerEvent("pointerdown", { ...point, pointerType: "mouse", button: 0, bubbles: true, cancelable: true })), finger);
-      assert.equal(ignored, true, "synthesized mouse press from the same held touch does not dismiss the custom menu");
+      assert.equal(ignored, true, "a synthesized mouse press after the third tap does not dismiss the menu");
       await menu.getByRole("menuitem", { name: "สีหน้า", exact: true }).tap();
       assert.equal(await inspector.getByRole("tab", { name: "สีหน้า", exact: true }).getAttribute("aria-selected"), "true");
 
-      await emitSequence({ type: "touchstart", target: finger }, { type: "touchmove", target: { ...finger, clientX: finger.clientX + 40 } });
-      await page.waitForTimeout(575);
+      await emit("touchstart");
+      await page.waitForTimeout(550);
+      const nativeMenu = await canvas.evaluate((node, point) =>
+        !node.dispatchEvent(new MouseEvent("contextmenu", { ...point, button: 2, bubbles: true, cancelable: true })), finger);
+      assert.equal(nativeMenu, true, "do not show the native menu on a preview hold");
       await emit("touchend");
-      assert.equal(await menu.count(), 0, "drag is not a hold");
-      await emitSequence({ type: "touchstart", target: finger }, { type: "touchstart", target: finger, pinch: true });
-      await page.waitForTimeout(575);
-      await emit("touchend");
-      assert.equal(await menu.count(), 0, "pinch is not a hold");
-      await emitSequence({ type: "touchstart", target: finger }, { type: "touchcancel", target: finger });
-      await page.waitForTimeout(575);
-      assert.equal(await menu.count(), 0, "a genuine touch cancellation still cancels the hold");
+      await emitSequence(...tap(), ...tap());
+      assert.equal(await menu.count(), 0, "a long press does not become the first tap");
+      await page.waitForTimeout(400);
 
+      const move = { ...finger, clientX: finger.clientX + 40 };
+      for (const interruptions of [
+        [{ type: "touchmove", target: move }, { type: "touchend", target: move }],
+        [{ type: "touchstart", target: finger, pinch: true }, { type: "touchend", target: finger }],
+        [{ type: "touchcancel", target: finger }],
+      ]) {
+        await emitSequence(...tap(), { type: "touchstart", target: finger }, ...interruptions, ...tap(), ...tap());
+        assert.equal(await menu.count(), 0, "a drag, pinch or cancellation discards earlier taps");
+        await page.waitForTimeout(400);
+      }
+
+      await emitSequence(...tap(), ...tap(), ...tap({ ...finger, clientX: finger.clientX + 80 }));
+      assert.equal(await menu.count(), 0, "unrelated points do not combine into a triple tap");
+      await page.waitForTimeout(400);
+
+      // Also use the engine's trusted touchscreen input, not just the direct
+      // event interruption fixture above.
       await page.emulateMedia({ reducedMotion: "reduce" });
+      for (let i = 0; i < 3; i++) await page.touchscreen.tap(finger.clientX, finger.clientY);
+      await menu.waitFor({ timeout: 3_000 });
+      assert.equal(await menu.evaluate((node) => getComputedStyle(node).animationName), "none");
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
       await options.tap();
       await menu.waitFor();
       assert.equal(await menu.evaluate((node) => getComputedStyle(node).animationName), "none");

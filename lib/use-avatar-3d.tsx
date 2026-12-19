@@ -824,6 +824,7 @@ export function useAvatar3D({
     let dragMoved = 0;
     let pinchStart: { distance: number; midX: number; midY: number; scale: number; offsetX: number; offsetY: number } | null = null;
     let lastTapAt = 0;
+    let lastStudioTouch = false;
     let dragging = false;
     let gestureChanged = false;
     let pinched = false;
@@ -930,7 +931,9 @@ export function useAvatar3D({
         if (gestureChanged) persist();
         if (event.type === "pointerup" && canTransform() && dragMoved < 8 && !pinched) {
           const now = Date.now();
-          if (now - lastTapAt < 350) {
+          // Only Character touch taps use a deferred two/three-tap decision.
+          lastStudioTouch = preview && event.pointerType === "touch";
+          if (!lastStudioTouch && now - lastTapAt < 350) {
             reset();
           } else {
             // Subtle tap gust so tapping near Vivian gently rustles hair/ribbons
@@ -938,7 +941,7 @@ export function useAvatar3D({
             const nx = rect.width ? ((event.clientX - rect.left) / rect.width) * 2 - 1 : 0;
             stageRef.current?.applyPhysicsImpulse(-nx * 0.22, 0.08, 0.12);
           }
-          lastTapAt = now;
+          lastTapAt = lastStudioTouch ? 0 : now;
         }
         dragStart = null;
         pinchStart = null;
@@ -958,7 +961,7 @@ export function useAvatar3D({
       setCursor();
     };
     const onDoubleClick = (event: MouseEvent) => {
-      if (!canTransform()) return;
+      if (lastStudioTouch || !canTransform()) return;
       event.preventDefault();
       reset();
     };

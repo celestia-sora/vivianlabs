@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Brain, Cloud, History, Image as ImageIcon, Phone, Pin, Search, Settings, Shirt, SlidersHorizontal, Volume2, X } from "lucide-react";
 import Shell, { useShell } from "./shell";
+import { hapticFeedback } from "@/lib/haptics";
 
 type PanelKey = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "personality";
 type CardKey = PanelKey | "call";
@@ -68,10 +69,10 @@ function MoreView() {
   }
 
   function startHold(event: PointerEvent<HTMLButtonElement>, key: CardKey) {
-    if (event.button !== 0) return;
+    if (!event.isTrusted || event.button !== 0) return;
     cancelHold();
     held.current = null;
-    const timer = window.setTimeout(() => { held.current = key; togglePin(key); }, HOLD_MS);
+    const timer = window.setTimeout(() => { held.current = key; hapticFeedback(); togglePin(key); }, HOLD_MS);
     pointer.current = { timer, x: event.clientX, y: event.clientY };
   }
 
@@ -98,10 +99,12 @@ function MoreView() {
                 className={`vs-card${isPinned ? " is-pinned" : ""}`}
                 aria-label={label}
                 aria-keyshortcuts="P"
+                data-haptic-off
                 disabled={key === "call" && !canCall}
                 onClick={(event) => {
                   // A keyboard activation isn't the trailing click of a long press.
                   if (event.detail === 0) held.current = null;
+                  if (event.isTrusted && held.current !== key) hapticFeedback();
                   activate(key);
                 }}
                 onPointerDown={(event) => startHold(event, key)}
@@ -116,6 +119,7 @@ function MoreView() {
                   if (!event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "p") {
                     event.preventDefault();
                     held.current = null;
+                    if (event.isTrusted) hapticFeedback();
                     togglePin(key);
                   }
                 }}

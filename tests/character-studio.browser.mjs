@@ -148,16 +148,37 @@ test("Character Studio keeps the preview visible and supports web context action
           assert.ok(bounds);
           const sendTouch = (type, touchPoints) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
           const contact = { x: Math.round(bounds.x + 100), y: Math.round(bounds.y + 100), id: 1 };
-          // A moving drag is not a long press and must not open the menu.
+          const tapPreview = async () => {
+            await sendTouch("touchStart", [contact]);
+            await sendTouch("touchEnd", []);
+          };
+          const modelKey = fixture ? "vivian-model-transform:" + fixture.fixtureModelId : null;
+          let scaleBeforeMenu = null;
+          if (modelKey) {
+            await preview.getByRole("button", { name: "ซูมเข้า", exact: true }).tap();
+            await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) || "null")?.scale > 1.03, modelKey);
+            scaleBeforeMenu = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).scale, modelKey);
+          }
+
+          // A moving drag is not a tap and must not open the menu.
           await sendTouch("touchStart", [contact]);
           await sendTouch("touchMove", [{ ...contact, x: contact.x + 42 }]);
-          await page.waitForTimeout(575);
           await sendTouch("touchEnd", []);
           assert.equal(await menu.isVisible(), false);
-          await sendTouch("touchStart", [contact]);
+          for (let i = 0; i < 3; i++) await tapPreview();
           await menu.waitFor({ timeout: 4_000 });
-          await sendTouch("touchEnd", []);
+          if (modelKey) {
+            assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).scale, modelKey), scaleBeforeMenu,
+              "opening the menu by triple tap must not also reset view framing");
+          }
           await menu.getByRole("menuitem", { name: "สีหน้า", exact: true }).tap();
+          if (modelKey) {
+            await tapPreview();
+            await tapPreview();
+            assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).scale, modelKey), scaleBeforeMenu,
+              "wait for the third-tap interval before applying a double-tap reset");
+            await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key))?.scale === 1, modelKey);
+          }
           await client.detach();
         }
         const expressionTab = inspector.getByRole("tab", { name: "สีหน้า", exact: true });
