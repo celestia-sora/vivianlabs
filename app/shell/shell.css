@@ -268,28 +268,6 @@ body { background: var(--vs-bg); }
   .companion-shell { height: 100dvh; min-height: 0; }
   .companion-brand { left: var(--vs-inset-left); right: var(--vs-inset-right); top: max(10px, env(safe-area-inset-top)); pointer-events: none; }
   .companion-brand > button { pointer-events: auto; }
-  .companion-brand .brand-menu {
-    position: absolute;
-    left: 50%;
-    min-height: 44px;
-    max-width: min(34vw, 132px);
-    gap: 7px;
-    padding: 4px 9px;
-    transform: translateX(-50%);
-    border: 1px solid var(--vs-border);
-    border-radius: 999px;
-    background: var(--vs-surface);
-    color: var(--vs-fg);
-    box-shadow: var(--vs-shadow);
-    font-family: var(--vs-font);
-    font-size: 17px;
-    font-weight: 650;
-    letter-spacing: -.03em;
-  }
-  .companion-brand .brand-menu:active { transform: translateX(-50%) scale(.97); }
-  .companion-brand .brand-menu:hover { background: var(--vs-surface-2); }
-  .companion-brand .brand-menu:focus-visible { outline: 2px solid var(--vs-accent); outline-offset: 2px; }
-  .companion-brand .brand-mark { flex: 0 0 18px; width: 18px; height: 18px; border-width: 2px; border-top-color: var(--vs-fg); border-bottom-color: var(--vs-fg); }
   .companion-top-actions { right: var(--vs-inset-right); top: max(10px, env(safe-area-inset-top)); flex-direction: row; gap: 5px; }
   .companion-call { width: 44px; height: 44px; border: 1px solid var(--vs-border); background: var(--vs-surface); color: var(--vs-fg); box-shadow: var(--vs-shadow); }
   .companion-stage .camera-pip {
@@ -624,7 +602,7 @@ body { background: var(--vs-bg); }
   }
 }
 
-.companion-stage :is(.companion-menu-button, .brand-menu, .companion-call, .companion-conversation .composer-pill),
+.companion-stage :is(.companion-menu-button, .companion-call, .companion-conversation .composer-pill),
 .companion-stage .companion-conversation .speech-stack:has(.speech-preview, .kinetic-text:not(.is-empty), .speech-transition:not(:empty)) {
   border: 1px solid var(--vs-border);
   background: var(--vs-scene-control);
@@ -634,11 +612,9 @@ body { background: var(--vs-bg); }
   backdrop-filter: var(--vs-scene-filter);
 }
 
-.companion-stage :is(.companion-menu-button, .brand-menu, .companion-call) {
+.companion-stage :is(.companion-menu-button, .companion-call) {
   border-radius: 999px;
 }
-
-.companion-stage .brand-menu:hover { background: var(--vs-scene-control); }
 
 .companion-stage .companion-call.is-on {
   color: var(--vs-scene-action);
@@ -658,6 +634,47 @@ body { background: var(--vs-bg); }
 .companion-stage .companion-conversation .composer-pill input::placeholder {
   color: var(--vs-scene-muted);
   opacity: 1;
+}
+
+/* A larger screen needs room for the avatar, not larger dialogue. The compact
+   touch layout remains unchanged, including landscape phones. */
+@media (min-width: 700px) and (min-height: 481px),
+       (min-width: 700px) and (pointer: fine),
+       (min-width: 901px) {
+  .companion-stage .companion-conversation .speech-stack {
+    --vs-dialogue-size: clamp(1rem, calc(.875rem + .3vw), 1.125rem);
+    --vs-dialogue-aside-size: clamp(.8125rem, calc(.6875rem + .27vw), .9375rem);
+    --vs-dialogue-limit: min(30dvh, 244px);
+    max-height: var(--vs-dialogue-limit);
+    gap: 7px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+  }
+
+  .companion-stage .companion-conversation .speech-stack:has(.speech-preview, .kinetic-text:not(.is-empty), .speech-transition:not(:empty)) {
+    padding-block: 7px;
+    pointer-events: auto;
+  }
+
+  .companion-stage .speech-stack > :is(.vivian-speech, .speech-preview, .kinetic-text) { flex: none; }
+  .companion-stage .speech-stack :is(.vivian-speech, .kinetic-vivian) { font-size: var(--vs-dialogue-size); }
+  .companion-stage .speech-stack :is(.speech-preview, .vivian-speech.is-thinking, .kinetic-user) { font-size: var(--vs-dialogue-aside-size); }
+  .companion-stage .speech-stack :is(.vivian-speech, .speech-preview, .kinetic-row) {
+    line-height: 1.36;
+    text-wrap: wrap;
+  }
+  .companion-stage .speech-stack .kinetic-word { max-width: 100%; min-width: 0; }
+  .companion-stage .speech-stack:focus-visible { outline: 2px solid var(--vs-accent); outline-offset: -2px; }
+}
+
+/* Short landscape windows were already at 15px; keep that size. */
+@media (min-width: 700px) and (max-height: 650px) {
+  .companion-stage .companion-conversation .speech-stack {
+    --vs-dialogue-size: .9375rem;
+    --vs-dialogue-limit: min(28dvh, 224px);
+  }
 }
 
 .companion-shell:not(.is-settings-surface, .is-calling) > .vs-tabs-overlay {

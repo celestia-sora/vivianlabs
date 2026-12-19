@@ -3099,16 +3099,14 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       words={["รอแป๊บนึงน้า...", "กำลังแต่งตัวให้จึ้งอยู่", "อย่าเพิ่งหนีไปไหนนะ... เดี๋ยวมา", "แค่เธอคนเดียวยอมรอหน่อยได้ป่ะ", "ใกล้เสร็จละ อะแฮ่ม!"]}
       onComplete={() => {}}
     />
-    <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-label="Vivian companion" inert={drawerOpen || callOpen}>
+    <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
       <SceneBackground source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
         ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={canvas3dRef} />
         : <canvas key="avatar-live2d" className="live2d-canvas" data-avatar-mode="live2d" ref={canvasRef} />}
       <header className="companion-brand">
+        <h1 id="vivian-companion-heading" className="sr-only">Vivian Companion</h1>
         <SidebarButton className="companion-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />
-        <button className="brand-menu" type="button" onClick={openMenuHub} aria-label="เปิดเมนู Vivian (แชต ความจำ ตัวละคร ฉาก เสียง สิทธิ์)">
-          <span className="brand-mark" aria-hidden="true"/><span>Vivian</span>
-        </button>
       </header>
       <div className="companion-top-actions">
         <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? "ปิดกล้อง" : "เปิดกล้องให้ Vivian มองเห็น"}><Video size={22} aria-hidden="true" /></button>
@@ -3143,7 +3141,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       </div>
       {errorNotice && <button className="error-notice" type="button" onClick={() => setErrorNotice(null)}>{errorNotice} ×</button>}
       <div className="companion-conversation">
-        <div className="speech-stack">
+        <div className="speech-stack" role="region" aria-label="บทสนทนากับ Vivian" tabIndex={lastVivianMessage || sttPreview || sending ? 0 : undefined}>
           <KineticText store={userKinetic} variant="user" label="เธอพูดว่า" />
           {sttPreview && <div className="speech-preview"><small>เธอพูดว่า</small>{sttPreview}</div>}
           <output className={`vivian-speech ${sending && !speaking && !showKinetic ? "is-thinking" : ""}`} aria-live="polite">
