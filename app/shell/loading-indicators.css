@@ -1,0 +1,101 @@
+.vivian-inline-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  font: 500 13px/1.45 var(--vs-font);
+  color: var(--vs-muted);
+}
+.vivian-inline-loading:not(.vs-drawer-empty) { margin: 0; }
+.vivian-loading-dots { display: inline-flex; flex: none; gap: 3px; align-items: center; color: var(--vs-accent); }
+.vivian-loading-dots > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: vivian-loading-dot 1.16s ease-in-out infinite;
+}
+.vivian-loading-dots > i:nth-child(2) { animation-delay: .12s; }
+.vivian-loading-dots > i:nth-child(3) { animation-delay: .24s; }
+@keyframes vivian-loading-dot {
+  0%, 62%, 100% { transform: translateY(0); opacity: .55; }
+  31% { transform: translateY(-2px); opacity: 1; }
+}
+
+.vivian-loading-page {
+  min-height: 100svh;
+  padding: max(24px, env(safe-area-inset-top)) var(--vs-inset-right) 24px var(--vs-inset-left);
+  background: var(--vs-bg);
+  color: var(--vs-fg);
+  font-family: var(--vs-font);
+}
+.vivian-loading-page > h1 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; font-weight: 650; }
+.vivian-chat-typing {
+  width: fit-content;
+  padding: 7px 11px;
+  border: 1px solid var(--vs-border);
+  border-radius: 14px;
+  background: var(--vs-surface-2);
+}
+.companion-stage > .vivian-model-loading {
+  position: absolute;
+  z-index: 3;
+  top: calc(max(22px, env(safe-area-inset-top)) + 8px);
+  inset-inline: 0;
+  width: max-content;
+  max-width: calc(100% - 144px);
+  margin-inline: auto;
+  padding: 7px 11px;
+  border: 1px solid var(--vs-border);
+  border-radius: 16px;
+  color: var(--vs-fg);
+  background: color-mix(in srgb, var(--vs-bg) 94%, transparent);
+  box-shadow: var(--vs-shadow);
+  pointer-events: none;
+}
+.vivian-call-loading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  margin: 4px var(--vs-inset-right) 6px var(--vs-inset-left);
+  padding: 0 0 0 10px;
+  border: 1px solid var(--vs-border);
+  border-radius: 16px;
+  background: var(--vs-surface-2);
+}
+.vivian-call-loading > button {
+  color: var(--vs-accent);
+  padding: 0 10px;
+  min-height: 44px;
+  border-radius: 14px;
+  font: 600 13px/1.4 var(--vs-font);
+}
+.vivian-call-loading > button:focus-visible { outline: 2px solid var(--vs-accent); outline-offset: -3px; }
+
+.vivian-tier-badge-slot { flex: 0 0 88px; display: flex; justify-content: flex-end; }
+.vivian-tier-badge-slot > .tier-badge { width: 100%; }
+.vivian-tier-pending { background: var(--vs-surface-2); color: var(--vs-muted); }
+.vivian-tier-description { min-block-size: 2lh; }
+
+.vivian-storage-measurements { display: grid; gap: 16px; }
+.vivian-storage-measurements.is-single-meter { min-block-size: 6.6rem; align-content: start; }
+.vivian-storage-skeleton { display: grid; gap: 6px; min-width: 0; }
+.vivian-storage-skeleton > i {
+  display: block;
+  height: 10px;
+  border-radius: 20px;
+  background: var(--vs-track);
+  animation: vivian-measurement-pulse 1.4s ease-in-out infinite alternate;
+}
+.vivian-storage-skeleton > i:first-child { width: min(38%, 130px); }
+.vivian-storage-skeleton > i:last-child { width: 100%; height: 7px; box-sizing: border-box; }
+@keyframes vivian-measurement-pulse { from { opacity: .55; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .vivian-loading-dots > i, .vivian-storage-skeleton > i { animation: none; }
+}
+@media (forced-colors: active) {
+  .vivian-loading-dots > i, .vivian-storage-skeleton > i { background: CanvasText; forced-color-adjust: none; }
+}

@@ -254,12 +254,10 @@ export function TierSettingsCard({
   loading?: boolean;
   onOpenRequest: () => void;
 }) {
-  const tier = account?.tier ?? "free";
-  const quotaText = account
+  const tier = account?.tier;
+  const quotaText = account && tier
     ? formatTierChatBadge(tier, account.chatQuota)
-    : loading
-      ? "แป๊บนะ กำลังเช็กสิทธิ์ให้…"
-      : "Free · เหลือ 5/5 ข้อความวันนี้";
+    : loading ? "กำลังตรวจสอบแพ็กเกจ…" : "ยังไม่ทราบแพ็กเกจ";
   const mailtoHref =
     account?.mailtoUrl ||
     buildClientMailtoUrl({ userEmail: accountEmail, userId: accountId });
@@ -270,15 +268,17 @@ export function TierSettingsCard({
       <div className="tier-settings-head">
         <div>
           <strong>แพ็กเกจกับโควตาคุยวันนี้</strong>
-          <p>{quotaText}</p>
+          <p role="status">{quotaText}</p>
         </div>
-        <TierBadge tier={tier} />
+        <div className="vivian-tier-badge-slot">
+          {tier ? <TierBadge tier={tier} /> : <span className="tier-badge vivian-tier-pending" aria-hidden="true">รอข้อมูล</span>}
+        </div>
       </div>
-      <p>
-        {tier === "sorachan"
+      <p className="vivian-tier-description">
+        {!tier ? "จะแสดงโควตาแชตและพื้นที่จัดเก็บเมื่อทราบแพ็กเกจ" : tier === "sorachan"
           ? "Sorachan · คุยไม่อั้น แถม Cloud R2 เต็มระบบ + สิทธิ์แอดมินฉ่ำ ๆ"
           : tier === "selected"
-            ? `Selected · คุยได้ 20 ข้อความ/วัน (${formatBangkokResetLabel()}) · พื้นที่ Cloud R2 ส่วนตัว ${formatPersonalMb(account?.storage.usedBytes ?? 0)} / 512 MB`
+            ? `Selected · คุยได้ 20 ข้อความ/วัน (${formatBangkokResetLabel()}) · พื้นที่ Cloud R2 ส่วนตัว ${formatPersonalMb(account?.storage?.usedBytes ?? 0)} / 512 MB`
             : `Free · คุยได้ 5 ข้อความ/วัน (${formatBangkokResetLabel()}) · เอาโมเดลเข้าเครื่องเล่นได้ปกติเลย`}
       </p>
       {tier === "free" && request && (

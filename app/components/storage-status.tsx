@@ -6,6 +6,7 @@ import { authFetch } from "@/lib/auth/fetch";
 import { formatStorageBytes, type ProviderStorageStatus } from "@/lib/storage-status";
 import type { PersonalStorageUsage, StorageUsage } from "@/lib/cloud-storage";
 import { TahoeSettingRow } from "./settings-ui";
+import { InlineLoading } from "./loading-indicators";
 import { CLOUD_TIER_REQUIRED_MESSAGE, SELECTED_STORAGE_LIMIT_BYTES, type AccountSummary, type TierKey } from "./tier-panel";
 
 interface StorageStatusResponse {
@@ -36,17 +37,23 @@ function personalBytes(value: number): string {
   return `${amount.toLocaleString("th-TH", { maximumFractionDigits: 1 })} MiB`;
 }
 
+function MeasurementSkeleton() {
+  return <span className="vivian-storage-skeleton" aria-hidden="true"><i /><i /></span>;
+}
+
 function StorageMeter({
   name,
   used,
   limit,
   description,
+  pending,
   displayBytes = formatStorageBytes,
 }: {
   name: string;
   used: number | null;
   limit: number | null;
   description?: string;
+  pending?: boolean;
   displayBytes?: (bytes: number) => string;
 }) {
   const hasUsage = used !== null && limit !== null && limit > 0;
@@ -54,7 +61,7 @@ function StorageMeter({
   return (
     <section className="settings-storage-meter">
       <h3>{name}</h3>
-      <p className="settings-storage-amount">{label}</p>
+      {pending && used === null ? <MeasurementSkeleton /> : <p className="settings-storage-amount">{label}</p>}
       {hasUsage && (
         <progress aria-label={`พื้นที่ใช้งานของ ${name}`} aria-valuetext={label} max={limit} value={Math.min(used, limit)} className={used / limit >= .9 ? "is-near-limit" : undefined} />
       )}
@@ -91,11 +98,12 @@ function StorageStatus({ account, onRequestSelected }: { account?: AccountSummar
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(true);
   const controller = useRef<AbortController | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (manual = false) => {
     if (controller.current || document.hidden) return;
     const abort = new AbortController();
     controller.current = abort;
     setRefreshing(true);
+    if (manual) setNotice(null);
     try {
       const response = await authFetch("/api/storage/status", { cache: "no-store", signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]) });
       if (!response.ok) throw new Error("Storage unavailable");
@@ -127,37 +135,46 @@ function StorageStatus({ account, onRequestSelected }: { account?: AccountSummar
 
   const tier = status?.tier ?? account?.tier;
   const isFree = status?.cloudAllowed === false || tier === "free";
+  const pending = refreshing && !status && !notice && !isFree;
+  const singleMeter = tier === "selected" || (!tier && pending);
 
   return (
     <div className="settings-storage-content">
-      {isFree ? (
-        <section className="settings-storage-free">
-          <h3>Cloud R2</h3>
-          <p className="settings-storage-amount">ไม่รวมในแพ็กเกจ Free</p>
-          <p className="settings-storage-note">{CLOUD_TIER_REQUIRED_MESSAGE}</p>
-          <p className="settings-storage-note">ยังใช้โมเดลที่เก็บในเครื่องและเลือกฉากสำเร็จรูปได้ตามปกติ</p>
-          {onRequestSelected && <button type="button" className="settings-storage-action-button" onClick={onRequestSelected}>ขออัปเป็น Selected</button>}
-        </section>
-      ) : tier === "selected" ? (
-        <StorageMeter
-          name="Cloud R2 ส่วนตัว"
-          used={firstBytes(status?.usedBytes, status?.personalUsage?.used, status?.personal?.usedBytes, status?.storage?.usedBytes, status?.r2?.usedBytes, account?.storage?.usedBytes)}
-          limit={firstBytes(status?.personalLimitBytes, status?.limitBytes, status?.personalUsage?.limit, status?.personal?.limitBytes, status?.storage?.limitBytes, status?.r2?.personalLimitBytes, status?.r2?.limitBytes, account?.storage?.limitBytes, SELECTED_STORAGE_LIMIT_BYTES)}
-          displayBytes={personalBytes}
-          description="พื้นที่เก็บโมเดลและฉากส่วนตัวบน Cloud R2"
-        />
-      ) : tier === "sorachan" ? (
-        <>
-          <StorageMeter name="Cloud R2 · พื้นที่รวม" used={firstBytes(status?.r2?.usedBytes)} limit={firstBytes(status?.r2?.limitBytes)} description="โมเดลและฉากใช้โควตาร่วมกัน" />
-          <StorageBreakdown categories={status?.r2?.categories} quota={status?.r2?.quotaUsage} />
-          <StorageMeter name="แชตและความจำ · พื้นที่รวม" used={firstBytes(status?.supabase?.usedBytes)} limit={firstBytes(status?.supabase?.limitBytes)} />
-        </>
-      ) : (
-        <p className="settings-storage-note" role="status">{refreshing ? "กำลังตรวจสอบพื้นที่จัดเก็บ…" : "ยังตรวจสอบพื้นที่จัดเก็บไม่ได้"}</p>
-      )}
+      <div className={`vivian-storage-measurements${singleMeter ? " is-single-meter" : ""}`} aria-busy={pending || undefined}>
+        {isFree ? (
+          <section className="settings-storage-free">
+            <h3>Cloud R2</h3>
+            <p className="settings-storage-amount">ไม่รวมในแพ็กเกจ Free</p>
+            <p className="settings-storage-note">{CLOUD_TIER_REQUIRED_MESSAGE}</p>
+            <p className="settings-storage-note">ยังใช้โมเดลที่เก็บในเครื่องและเลือกฉากสำเร็จรูปได้ตามปกติ</p>
+            {onRequestSelected && <button type="button" className="settings-storage-action-button" onClick={onRequestSelected}>ขออัปเป็น Selected</button>}
+          </section>
+        ) : tier === "selected" ? (
+          <StorageMeter
+            name="Cloud R2 ส่วนตัว"
+            used={firstBytes(status?.usedBytes, status?.personalUsage?.used, status?.personal?.usedBytes, status?.storage?.usedBytes, status?.r2?.usedBytes, account?.storage?.usedBytes)}
+            limit={firstBytes(status?.personalLimitBytes, status?.limitBytes, status?.personalUsage?.limit, status?.personal?.limitBytes, status?.storage?.limitBytes, status?.r2?.personalLimitBytes, status?.r2?.limitBytes, account?.storage?.limitBytes, SELECTED_STORAGE_LIMIT_BYTES)}
+            pending={pending}
+            displayBytes={personalBytes}
+            description="พื้นที่เก็บโมเดลและฉากส่วนตัวบน Cloud R2"
+          />
+        ) : tier === "sorachan" ? (
+          <>
+            <StorageMeter name="Cloud R2 · พื้นที่รวม" pending={pending} used={firstBytes(status?.r2?.usedBytes)} limit={firstBytes(status?.r2?.limitBytes)} description="โมเดลและฉากใช้โควตาร่วมกัน" />
+            <StorageBreakdown categories={status?.r2?.categories} quota={status?.r2?.quotaUsage} />
+            <StorageMeter name="แชตและความจำ · พื้นที่รวม" pending={pending} used={firstBytes(status?.supabase?.usedBytes)} limit={firstBytes(status?.supabase?.limitBytes)} />
+          </>
+        ) : pending ? (
+          <MeasurementSkeleton />
+        ) : !notice ? (
+          <p className="settings-storage-note">ยังตรวจสอบพื้นที่จัดเก็บไม่ได้</p>
+        ) : null}
+      </div>
       <footer className="settings-storage-footer">
-        <small>{status?.checkedAt ? `อัปเดตล่าสุด ${new Date(status.checkedAt).toLocaleTimeString("th-TH")}` : refreshing ? "กำลังอัปเดต…" : "ยังไม่มีข้อมูลล่าสุด"}</small>
-        <button type="button" className="settings-storage-action-button" disabled={refreshing} onClick={() => { void refresh(); }}>รีเฟรช</button>
+        {pending ? <InlineLoading label="กำลังตรวจสอบพื้นที่จัดเก็บ…" /> : (
+          <small>{status?.checkedAt ? `ตรวจล่าสุด ${new Date(status.checkedAt).toLocaleTimeString("th-TH")}` : "ยังไม่มีเวลาตรวจล่าสุด"}</small>
+        )}
+        <button type="button" className="settings-storage-action-button" disabled={refreshing} onClick={() => { void refresh(true); }}>รีเฟรช</button>
       </footer>
       {notice && <p role="status" className="settings-storage-note">{notice}</p>}
     </div>

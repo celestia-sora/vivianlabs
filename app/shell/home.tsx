@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Loader2, Mic, Square } from "lucide-react";
 import Shell, { useShell } from "./shell";
 import AIMessage from "@/components/ui/smoothui/ai-message";
-import AIReasoning from "@/components/ui/smoothui/ai-reasoning";
+import { InlineLoading } from "@/app/components/loading-indicators";
 import AIArtifact from "@/components/ui/smoothui/ai-artifact";
 import { authFetch } from "@/lib/auth/fetch";
 import { readChatResponse } from "@/lib/chat-stream";
@@ -40,6 +40,7 @@ function HomeChat() {
   const { language } = useVoicePreferences();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recentMessages, setRecentMessages] = useState<{ conversationId: string; sentId?: string; replyId?: string } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const thai = language === "th" || language === "global";
@@ -49,16 +50,28 @@ function HomeChat() {
   const placeholder = thai ? "คุยกับ Vivian" : "Ask Vivian";
   const messages = history.messages;
   const lastId = messages.length ? messages[messages.length - 1].id : "";
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [lastId, sending]);
+  useEffect(() => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    endRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "end" });
+  }, [lastId, sending]);
+  useEffect(() => {
+    if (!recentMessages) return;
+    const delay = recentMessages.conversationId === history.activeConversationId ? 460 : 0;
+    const timer = window.setTimeout(() => {
+      setRecentMessages((current) => current === recentMessages ? null : current);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [recentMessages, history.activeConversationId]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   async function send(value: string) {
     const text = value.trim();
-    if (!text || sending || !history.ready) return;
+    if (!text || sending || abortRef.current || !history.ready) return;
     const userMessage = historyMessage("me", text);
     const next = [...messages, userMessage];
     const conversationId = history.activeConversationId;
     const replyId = crypto.randomUUID();
+    setRecentMessages({ conversationId, sentId: userMessage.id });
     history.setMessages(next);
     setSending(true); setBusy(true); setError(null);
     const abort = new AbortController();
@@ -89,6 +102,7 @@ function HomeChat() {
         return;
       }
       if (!ok || !data?.text) throw new Error(data?.code ?? data?.error ?? "Chat request failed");
+      setRecentMessages((current) => ({ conversationId, sentId: current?.conversationId === conversationId ? current.sentId : undefined, replyId }));
       history.setMessages((current) => [...current, historyMessage("vivian", data.text!, replyId)]);
     } catch (caught) {
       if (abort.signal.aborted && abortRef.current !== abort) return;
@@ -106,27 +120,28 @@ function HomeChat() {
     }
   }
 
-  const empty = useMemo(() => messages.length === 0, [messages.length]);
+  const empty = messages.length === 0;
+  const fresh = recentMessages?.conversationId === history.activeConversationId ? recentMessages : null;
+  const typing = thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…";
   return (
     <>
       <div className={`vs-chat ${empty ? "is-empty" : ""}`} role="log" aria-live="polite">
-        {empty ? (
+        {empty && !history.ready ? <InlineLoading label={thai ? "กำลังเปิดประวัติแชต…" : "Opening chat history…"} /> : empty ? (
           <div className="vs-greeting"><h1>{greeting}</h1><p>{prompt}</p></div>
         ) : (
           <ul className="vs-messages">
             {messages.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
                 <AIMessage from={item.from === "me" ? "user" : "assistant"} className={item.from === "me" ? "vs-message-user" : "vs-message-vivian"} copyText={item.text}>{renderText(item.text)}</AIMessage>
               </li>
             ))}
-            {sending && (
-              <li><AIMessage from="assistant" bubble={false}><AIReasoning isStreaming defaultOpen>{thai ? "Vivian กำลังนึกคำอยู่..." : "Vivian is thinking..."}</AIReasoning></AIMessage></li>
-            )}
+            {sending && <li aria-hidden="true"><InlineLoading label={typing} className="vivian-chat-typing" announce={false} /></li>}
             {error && <li className="vs-error" role="alert">{error}</li>}
           </ul>
         )}
         <div ref={endRef} />
       </div>
+      <p className="sr-only" role="status">{sending ? typing : ""}</p>
       <div className="vs-composer">
         <HomeComposer
           placeholder={placeholder}

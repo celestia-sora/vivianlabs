@@ -22,6 +22,21 @@ const transcript = [{
 }];
 const screenshots = process.env.VIVIAN_TEST_SCREENSHOTS;
 const busyNotice = "ระบบตอบกลับของ Vivian ติดขีดจำกัดชั่วคราว ลองใหม่ในอีก 12 วินาทีนะ";
+const fixtureAvatar = { id: "loading-fixture-model", byteSize: 128, manifests: [{ path: "test.model3.json", name: "Fixture model" }] };
+const fixtureAvatarPreference = { modelId: `${fixtureAvatar.id}:test.model3.json`, lastSelectedAt: new Date().toISOString(), revision: "fixture" };
+const fixtureStorage = (used) => ({
+  tier: "selected",
+  cloudAllowed: true,
+  usedBytes: used * 1024 * 1024,
+  personalLimitBytes: 512 * 1024 * 1024,
+  checkedAt: new Date().toISOString(),
+});
+
+function defer() {
+  let release;
+  const ready = new Promise((resolve) => { release = resolve; });
+  return { ready, release };
+}
 const profile = { displayName: "A55 test", relationship: "close_friend", onboarded: true };
 
 async function fit(page) {
@@ -32,7 +47,7 @@ async function snap(page, name) {
   if (screenshots) await page.screenshot({ path: join(screenshots, name + ".png"), animations: "disabled" });
 }
 
-test("A55 app starts in Chat, opens drawer and More, and keeps public Home out of app navigation", async () => {
+test("A55 Chat, menu, call, Storage and Companion stay usable during local loading", async () => {
   const executablePath = process.env.VIVIAN_TEST_BROWSER;
   const browser = await chromium.launch({
     headless: true,
@@ -44,17 +59,31 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
       deviceScaleFactor: 2, reducedMotion: "reduce", serviceWorkers: "block",
     });
     const calls = [];
-    await context.route("**/*", (route) => {
+    const busyGate = defer();
+    const modelGate = defer();
+    const storageFirstGate = defer();
+    const storageRefreshGate = defer();
+    let storageCalls = 0;
+    let serveAvatar = false;
+    let serveSelectedTier = false;
+    await context.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== base.origin) return route.abort();
       if (!url.pathname.startsWith("/api/")) return route.continue();
-      if (url.pathname === "/api/account") return route.fulfill({ json: { user: { id: "a55-test", email: "local@example.test" }, userProfile: profile } });
+      if (url.pathname === "/api/account") return route.fulfill({
+        json: {
+          user: { id: "a55-test", email: "local@example.test" },
+          userProfile: profile,
+          ...(serveSelectedTier ? { tier: "selected", storage: { usedBytes: 0 }, chatQuota: { used: 0, remaining: 20, limit: 20 } } : {}),
+        },
+      });
       if (url.pathname === "/api/user-profile") return route.fulfill({ json: { userId: "a55-test", profile } });
       if (url.pathname === "/api/conversations") return route.fulfill({ json: { conversations: [], messages: [], hasMore: false, ok: true } });
       if (url.pathname === "/api/chat") {
         const payload = route.request().postDataJSON();
         calls.push(payload);
         if (payload.messages.at(-1).content === "...") {
+          await busyGate.ready;
           return route.fulfill({
             contentType: "application/x-ndjson",
             body: JSON.stringify({ event: "reply", status: 503, data: { code: "CHAT_UPSTREAM_BUSY", error: busyNotice, retryAfterSeconds: 12 } }) + "\n",
@@ -63,6 +92,18 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
         return route.fulfill({ json: { text: "ตอบจากพรีวิวทดสอบเท่านั้น" } });
       }
       if (url.pathname === "/api/voice/preferences") return route.fulfill({ json: { speechLanguage: "th" } });
+      if (url.pathname === "/api/models") return route.fulfill({
+        json: { userId: "a55-test", tier: "selected", cloudAllowed: true, models: serveAvatar ? [fixtureAvatar] : [], usage: null, preference: serveAvatar ? fixtureAvatarPreference : null },
+      });
+      if (url.pathname === `/api/models/${fixtureAvatar.id}`) {
+        await modelGate.ready;
+        return route.fulfill({ status: 503, json: { error: "Fixture model download ended" } });
+      }
+      if (url.pathname === "/api/storage/status") {
+        const first = storageCalls++ === 0;
+        await (first ? storageFirstGate : storageRefreshGate).ready;
+        return route.fulfill({ json: fixtureStorage(first ? 128 : 144) });
+      }
       return route.fulfill({ status: 503, json: { error: "Not part of the mobile test fixture" } });
     });
     await context.addInitScript(([id, history]) => {
@@ -83,6 +124,7 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
     assert.equal(await page.locator('a[href="/home"],a[href="/home/"]').count(), 0);
     await page.getByText(sample, { exact: true }).waitFor();
     await page.getByText(reply, { exact: true }).waitFor();
+    assert.equal(await page.locator("[data-fresh-chat-message]").count(), 0);
     await fit(page);
     await snap(page, "vivian-a55-chat");
 
@@ -99,7 +141,21 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
     const input = page.locator(".vs-composer input:not([type=file]), .vs-composer textarea").last();
     await input.fill("...");
     await page.locator(".vs-composer form button[type=submit]").click();
+    try {
+      const typing = page.locator(".vivian-chat-typing");
+      await typing.waitFor();
+      assert.equal(await typing.count(), 1);
+      assert.equal(await page.getByRole("status").filter({ hasText: /^Vivian กำลังพิมพ์…$/ }).count(), 1);
+      assert.equal(await typing.locator(".vivian-loading-dots i").first().evaluate((node) => getComputedStyle(node).animationName), "none");
+      assert.equal(await page.getByRole("log").getByText("...", { exact: true }).count(), 1);
+      assert.equal(calls.length, 1);
+      await page.getByRole("button", { name: "Open menu", exact: true }).click();
+      assert.equal(await drawer.getByRole("button", { name: "More", exact: true }).isEnabled(), true);
+      await page.keyboard.press("Escape");
+      await page.locator(".vs-drawer[aria-hidden=true][inert]").waitFor({ state: "attached" });
+    } finally { busyGate.release(); }
     await page.getByRole("alert").filter({ hasText: busyNotice }).waitFor();
+    assert.equal(await page.locator(".vivian-chat-typing").count(), 0);
     assert.equal(await page.getByRole("log").getByText("...", { exact: true }).count(), 1);
     assert.equal(calls.length, 1);
     await snap(page, "vivian-a55-chat-upstream-busy");
@@ -153,9 +209,87 @@ test("A55 app starts in Chat, opens drawer and More, and keeps public Home out o
     assert.equal(await theme.getAttribute("aria-checked"), "true");
     await fit(page);
 
+    const tier = page.locator(".tier-settings-card");
+    await tier.getByText("รอข้อมูล", { exact: true }).waitFor();
+    assert.equal(await tier.locator(".tier-settings-actions").count(), 0);
+    const tierSlotBefore = await tier.locator(".vivian-tier-badge-slot").boundingBox();
+    assert.ok(tierSlotBefore);
+    serveSelectedTier = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await tier.getByText("Selected", { exact: true }).waitFor();
+    const tierSlotAfter = await tier.locator(".vivian-tier-badge-slot").boundingBox();
+    assert.ok(tierSlotAfter);
+    assert.ok(Math.abs(tierSlotAfter.width - tierSlotBefore.width) <= 0.5);
+    assert.equal(await tier.locator(".tier-settings-actions").count(), 0);
+    serveSelectedTier = false;
+
+    await page.goto(new URL("/setting?panel=status", base).toString());
+    const storage = page.locator("dialog.settings-storage-sheet[open]");
+    const storageFooter = storage.locator(".settings-storage-footer");
+    let storageFooterBefore;
+    try {
+      await storage.getByRole("status").getByText("กำลังตรวจสอบพื้นที่จัดเก็บ…", { exact: true }).waitFor();
+      assert.equal(await storage.locator(".vivian-storage-measurements[aria-busy=true] .vivian-storage-skeleton").count(), 1);
+      assert.equal(await storage.locator(".settings-storage-sheet-head button").isEnabled(), true);
+      storageFooterBefore = await storageFooter.boundingBox();
+      assert.ok(storageFooterBefore);
+      await fit(page);
+    } finally { storageFirstGate.release(); }
+    await storage.getByText(/128 MiB/).waitFor();
+    const storageFooterAfter = await storageFooter.boundingBox();
+    assert.ok(storageFooterAfter);
+    assert.ok(Math.abs(storageFooterAfter.y - storageFooterBefore.y) < 8,
+      `Storage footer moved ${storageFooterAfter.y - storageFooterBefore.y}px`);
+    try {
+      await page.evaluate(() => window.dispatchEvent(new Event("vivian-storage-changed")));
+      await page.waitForFunction(() => document.querySelector(".settings-storage-footer button")?.disabled);
+      assert.equal(await storage.getByText(/128 MiB/).isVisible(), true);
+      assert.equal(await storage.locator(".vivian-storage-skeleton").count(), 0);
+      assert.equal(await storage.locator(".settings-storage-sheet-head button").isEnabled(), true);
+    } finally { storageRefreshGate.release(); }
+    await storage.getByText(/144 MiB/).waitFor();
+    await storage.locator(".settings-storage-sheet-head button").click();
+    await storage.waitFor({ state: "hidden" });
+
+    serveAvatar = true;
+    const modelRequested = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/models/${fixtureAvatar.id}`);
     await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "Companion", exact: true }).click();
     await page.waitForURL("**/companion");
-    await fit(page);
+    try {
+      const model = page.locator(".companion-stage .vivian-model-loading");
+      await model.waitFor();
+      assert.match(await model.textContent(), /Live2D/);
+      assert.equal(await model.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
+      assert.equal(await page.locator(".companion-stage .scene-layer").first().isVisible(), true);
+      assert.equal(await page.locator(".companion-stage canvas").isVisible(), true);
+      assert.equal(await page.getByRole("navigation", { name: "Main", exact: true }).isVisible(), true);
+      await page.getByRole("button", { name: "Open menu", exact: true }).click();
+      await drawer.getByRole("button", { name: "Chat", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await modelRequested;
+      await fit(page);
+    } finally { modelGate.release(); }
+    await page.locator(".vivian-model-loading").waitFor({ state: "hidden" });
+
+    const signedOut = await browser.newContext({ serviceWorkers: "block" });
+    await signedOut.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== base.origin) return route.abort();
+      if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, json: { error: "Signed-out fixture" } });
+      return route.continue();
+    });
+    await signedOut.addInitScript(() => {
+      if (location.pathname !== "/companion") return;
+      new MutationObserver(() => {
+        if (document.querySelector(".companion-stage")) sessionStorage.setItem("fixture-private-flash", "yes");
+      }).observe(document, { childList: true, subtree: true });
+    });
+    try {
+      const signIn = await signedOut.newPage();
+      await signIn.goto(new URL("/companion", base).toString());
+      await signIn.waitForURL("**/login", { timeout: 15_000 });
+      assert.equal(await signIn.evaluate(() => sessionStorage.getItem("fixture-private-flash")), null);
+    } finally { await signedOut.close(); }
   } finally {
     await browser.close();
   }

@@ -9,7 +9,7 @@ function fixture() {
     useRef(initial) { const ref = { current: initial }; refs.push(ref); return ref; },
     useCallback(fn) { return fn; }, useEffect(fn) { effects.push(fn); },
   };
-  const cached = { scenes: [{ id: 'a', imageUrl: '/a', thumbnailUrl: '/a-thumb' }, { id: 'b', imageUrl: '/b' }], preferences: { autoScene: false, activeSceneId: 'a', preset: null, revision: '1' } };
+  const cached = { scenes: [{ id: 'a', imageUrl: '/a', thumbnailUrl: '/a-thumb' }, { id: 'b', imageUrl: '/b', thumbnailUrl: '/b-thumb' }], preferences: { autoScene: false, activeSceneId: 'a', preset: null, revision: '1' } };
   const loaded = loadSceneModule('../lib/use-scene-library.ts', {
     react: hooks,
     '@/lib/scenes': { AUTO_SCENE_ENABLED: false },
@@ -41,5 +41,5 @@ test('scene selection commits before any PATCH or image load, with ordered write
 test('failed persistence leaves optimistic scene visible with a retry notice', async () => {
   const f = fixture(); await tick(); const selection = f.library.selectScene('b'); await tick();
   f.requests[1](Response.json({ error: 'offline' }, { status: 503 })); await selection;
-  assert.equal(f.states[1].activeSceneId, 'b'); assert.match(f.states[4], /retry saving/); f.cleanup();
+  assert.equal(f.states[1].activeSceneId, 'b'); assert.match(f.states[4], /offline.*ลองกดเลือกอีกทีได้เลย/); f.cleanup();
 });

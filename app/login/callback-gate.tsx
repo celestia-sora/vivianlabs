@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { authCallbackLoginTarget } from "@/lib/auth/callback";
+import { LoadingPage } from "../components/loading-indicators";
 
 export default function AuthCallbackGate({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -22,5 +23,5 @@ export default function AuthCallbackGate({ children }: { children: ReactNode }) 
 
   // Do not mount Shell (or start its authenticated requests) before a
   // fresh browser's callback reaches the login verification page.
-  return ready ? children : <main aria-busy="true" />;
+  return ready ? children : <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
 }

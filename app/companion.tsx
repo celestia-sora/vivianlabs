@@ -93,7 +93,7 @@ import { BottomTabs, Sidebar, SidebarButton, useChatDestination } from "./shell/
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import CoverflowCarousel, { type CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
-import PagePreloader from "@/components/ui/smoothui/page-preloader";
+import { InlineLoading, LoadingPage } from "@/app/components/loading-indicators";
 
 async function availableModelPackage(pack: ModelPackage, cloud: CloudLibrary | Promise<CloudLibrary | null> | null, signal?: AbortSignal): Promise<ModelPackage | undefined> {
   return singleFlightModel(pack.id, (sharedSignal) => hydrateModelPackage(pack, {
@@ -169,7 +169,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T) {
 
 type VivianView = "companion" | "setting" | "call";
 
-export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId, view = "companion", onCloseCall }: { accountEmail: string; accountId: string; view?: VivianView; onCloseCall?: () => void }) {
+export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId, view = "companion", onCloseCall, onCallReady }: { accountEmail: string; accountId: string; view?: VivianView; onCloseCall?: () => void; onCallReady?: () => void }) {
   const isSettings = view === "setting";
   const callOnly = view === "call";
   const searchParams = useSearchParams();
@@ -178,6 +178,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [accountEmail, setAccountEmail] = useState(initialAccountEmail);
   const [accountId, setAccountId] = useState(initialAccountId);
   const [account, setAccount] = useState<AccountSummary | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
   const [accountLoading, setAccountLoading] = useState(false);
   const accountRef = useRef<AccountSummary | null>(null);
   accountRef.current = account;
@@ -193,12 +194,16 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         window.history.replaceState(null, "", window.location.pathname);
         if (!setAuthToken(token)) {
           window.location.replace("/login?error=storage_unavailable");
+          return;
         }
+        queueMicrotask(() => setSessionReady(true));
         return;
       }
       if (!getAuthToken()) {
         window.location.replace("/login");
+        return;
       }
+      queueMicrotask(() => setSessionReady(true));
     } catch {
       window.location.replace("/login?error=storage_unavailable");
     }
@@ -3083,27 +3088,30 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
 
+  useEffect(() => {
+    if (callOnly && sessionReady && callOpen) onCallReady?.();
+  }, [callOnly, sessionReady, callOpen, onCallReady]);
+
   const callOverlay = callOpen ? (
     <CallScreen name="Vivian" armed={callArmed} listening={liveMode} speaking={speaking} thinking={sending}
       speakerOn={!muted} onConnect={connectCall} onToggleMic={toggleRecording}
       onToggleSpeaker={() => setMuted((value) => { const next = !value; if (next) stopSpeech(); return next; })}
       onEnd={endCall} />
   ) : null;
+  if (!sessionReady) return callOnly ? null : <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
   if (callOnly) return callOverlay;
 
   return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}`}>
-    {!isSettings && <><PagePreloader
-      active={avatarLoading}
-      variant="words"
-      background="bg-background/90 backdrop-blur-sm"
-      words={["รอแป๊บนึงน้า...", "กำลังแต่งตัวให้จึ้งอยู่", "อย่าเพิ่งหนีไปไหนนะ... เดี๋ยวมา", "แค่เธอคนเดียวยอมรอหน่อยได้ป่ะ", "ใกล้เสร็จละ อะแฮ่ม!"]}
-      onComplete={() => {}}
-    />
-    <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
-      <SceneBackground source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
+    {!isSettings && <section className={`companion-stage ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} aria-labelledby="vivian-companion-heading" inert={drawerOpen || callOpen}>
+      <SceneBackground key={accountId} source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
         ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={canvas3dRef} />
         : <canvas key="avatar-live2d" className="live2d-canvas" data-avatar-mode="live2d" ref={canvasRef} />}
+      {avatarLoading && <InlineLoading className="vivian-model-loading"
+        label={speechLanguage === "th" || speechLanguage === "global"
+          ? avatarMode === "3d" ? "กำลังโหลดโมเดล 3D…" : "กำลังโหลดโมเดล Live2D…"
+          : avatarMode === "3d" ? "Loading 3D avatar…" : "Loading Live2D avatar…"}
+      />}
       <header className="companion-brand">
         <h1 id="vivian-companion-heading" className="sr-only">Vivian Companion</h1>
         <SidebarButton className="companion-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />
@@ -3194,7 +3202,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
         </div>
       </div>
-    </section></>}
+    </section>}
     <BottomTabs className="vs-tabs-overlay" inert={drawerOpen || callOpen} />
     <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} history={history} historyBusy={sending || resetting || callOpen} onNewChat={newDrawerChat} onOpenChat={openDrawerChat} />
     {callOverlay}

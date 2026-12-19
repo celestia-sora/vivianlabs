@@ -3,6 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 import "./settings-tahoe.css";
 import "./shell/shell.css";
+import "./shell/loading-indicators.css";
 import { VivianThemeSync } from "./shell/theme";
 
 export const metadata: Metadata = {

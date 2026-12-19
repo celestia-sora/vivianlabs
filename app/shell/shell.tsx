@@ -8,6 +8,7 @@ import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Pi
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { HISTORY_ACTIVE_KEY } from "@/lib/chat-history";
+import { InlineLoading, LoadingPage } from "../components/loading-indicators";
 
 type History = ReturnType<typeof useConversationHistory>;
 interface ShellValue {
@@ -30,7 +31,7 @@ const CHAT_DESTINATION_KEY = "vivian-chat-destination";
 const NEW_CHAT = "new";
 const EmbeddedCall = dynamic(() => import("../companion"), {
   ssr: false,
-  loading: () => <div className="call-screen" role="status">กำลังเปิดสาย Vivian…</div>,
+  loading: () => null,
 });
 const TABS = [
   { href: "/chat", label: "Chat", Icon: MessageCircle },
@@ -256,7 +257,7 @@ export function Sidebar({ open, onClose, history, historyBusy, onNewChat, onOpen
         )}
         <div className="vs-drawer-list">
           {items.length === 0
-            ? <p className="vs-drawer-empty">{!history.ready ? "Loading chats…" : query.trim() ? "No chats found" : "No chats yet"}</p>
+            ? !history.ready ? <InlineLoading label="กำลังเปิดประวัติแชต…" className="vs-drawer-empty" /> : <p className="vs-drawer-empty">{query.trim() ? "No chats found" : "No chats yet"}</p>
             : <ul className="vs-thread-list" aria-label="Chat history">
                 {items.map((item) => {
                   const pinned = pinnedIds.includes(item.id);
@@ -300,6 +301,8 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [calling, setCalling] = useState(false);
+  const [callReady, setCallReady] = useState(false);
+  const showCall = useCallback(() => setCallReady(true), []);
   const [micBusy, setMicBusy] = useState(false);
   const callButtonRef = useRef<HTMLButtonElement>(null);
   const callOriginRef = useRef<HTMLElement | null>(null);
@@ -311,22 +314,23 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
   }, []);
   const history = useConversationHistory(null, "", busy);
   const { openChat, newChat } = useChatDestination(history, busy || micBusy, authed);
-  const canCall = !busy && !micBusy;
+  const canCall = !busy && !micBusy && !calling;
   const startCall = useCallback(() => {
     if (!canCall) return;
     callOriginRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setCalling(true);
   }, [canCall]);
   const endCall = () => {
+    setCallReady(false);
     setCalling(false);
     window.requestAnimationFrame(() => (callOriginRef.current ?? callButtonRef.current)?.focus({ preventScroll: true }));
   };
   const value = useMemo<ShellValue>(() => ({ history, calling, canCall, startCall, setMicBusy, setBusy }), [history, calling, canCall, startCall]);
-  if (!authed) return <main className="vs-page" aria-busy="true" />;
+  if (!authed) return <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
   const ChatCallIcon = pathname === "/chat" && !history.messages.length ? AudioLines : Phone;
   return (
     <ShellContext.Provider value={value}>
-      <main className="vs-page" inert={calling}>
+      <main className="vs-page" inert={calling && callReady}>
         <header className="vs-header" inert={open}>
           <SidebarButton open={open} onClick={() => setOpen(true)} />
           {title ? <span className="vs-title">{title}</span> : pathname === "/chat" && history.messages.length > 0 ? (
@@ -334,11 +338,17 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
           ) : <span />}
           {right ?? <button ref={callButtonRef} type="button" className="vs-round" disabled={!canCall} aria-label="โทรหา Vivian" onClick={startCall}><ChatCallIcon size={22} aria-hidden="true" /></button>}
         </header>
-        <div className="vs-body" inert={open}>{children}</div>
+        <div className="vs-body" inert={open}>
+          {calling && !callReady && <div className="vivian-call-loading">
+            <InlineLoading label="กำลังเตรียมสาย Vivian…" />
+            <button type="button" onClick={endCall}>ยกเลิก</button>
+          </div>}
+          {children}
+        </div>
         {!hideTabs && <BottomTabs inert={open} />}
         <Sidebar open={open} onClose={() => setOpen(false)} history={history} historyBusy={busy || micBusy} onNewChat={newChat} onOpenChat={openChat} />
       </main>
-      {calling && <EmbeddedCall accountEmail="" accountId="web" view="call" onCloseCall={endCall} />}
+      {calling && <EmbeddedCall accountEmail="" accountId="web" view="call" onCloseCall={endCall} onCallReady={showCall} />}
     </ShellContext.Provider>
   );
 }
