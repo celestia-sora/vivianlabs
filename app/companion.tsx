@@ -95,6 +95,7 @@ import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
 import { CharacterModelChoices, CharacterStudioInspector, CharacterStudioPreview, type CharacterStudioTab } from "@/app/components/character-studio";
+import { CompanionQuickTools } from "@/app/components/companion-quick-tools";
 import { InlineLoading, LoadingPage } from "@/app/components/loading-indicators";
 
 async function availableModelPackage(pack: ModelPackage, cloud: CloudLibrary | Promise<CloudLibrary | null> | null, signal?: AbortSignal): Promise<ModelPackage | undefined> {
@@ -1541,7 +1542,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     let dragMoved = 0;
     let pinchStart: { distance: number; midX: number; midY: number; scale: number; offsetX: number; offsetY: number } | null = null;
     let lastTapAt = 0;
-    let lastStudioTouch = false;
     let dragging = false;
     let gestureChanged = false;
     let pinched = false;
@@ -1650,10 +1650,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         if (gestureChanged) persist();
         if (event.type === "pointerup" && canTransform() && dragMoved < 8 && !pinched) {
           const now = Date.now();
-          // In the editor the touch recognizer must distinguish two taps from three.
-          lastStudioTouch = characterStudio && event.pointerType === "touch";
-          if (!lastStudioTouch && now - lastTapAt < 350) reset();
-          lastTapAt = lastStudioTouch ? 0 : now;
+          if (now - lastTapAt < 350) reset();
+          lastTapAt = now;
         }
         dragStart = null;
         pinchStart = null;
@@ -1668,7 +1666,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
 
     const onDoubleClick = (event: MouseEvent) => {
-      if (lastStudioTouch || !canTransform()) return;
+      if (!canTransform()) return;
       event.preventDefault();
       reset();
     };
@@ -3138,7 +3136,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const avatarLoading = avatarMode === "3d"
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
-  const canTransformPreview = characterStudio && !avatarLoading && !callOpen && (
+  const canTransformPreview = (!isSettings || characterStudio) && !avatarLoading && !callOpen && (
     avatarMode === "3d"
       ? Boolean(avatar3dCanvas) && avatar3d.modelStatus === "ready" && !avatar3d.graphicsLost
       : Boolean(live2dCanvas) && modelStatus === "ready" && !graphicsLost
@@ -3170,13 +3168,15 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !characterStudio;
   const characterBlocked = drawerOpen || callOpen || languageOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
   const navInert = characterBlocked || preferenceDialog || characterStudio;
+  const quickToolsAvailable = !isSettings && !sidebarOpen && !characterBlocked;
 
   return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}${characterStudio ? " is-character-studio" : ""}`}>
     {(!isSettings || characterStudio) && <section className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} data-character-preview={characterStudio ? "" : undefined}
+      data-companion-quick-preview={quickToolsAvailable ? "" : undefined}
       aria-label={characterStudio ? "พรีวิวตัวละคร" : undefined}
       aria-labelledby={characterStudio ? undefined : "vivian-companion-heading"}
-      aria-keyshortcuts={characterStudio ? "Shift+F10 ContextMenu" : undefined}
-      tabIndex={characterStudio ? 0 : undefined}
+      aria-keyshortcuts={characterStudio || quickToolsAvailable ? "Shift+F10 ContextMenu" : undefined}
+      tabIndex={characterStudio || quickToolsAvailable ? 0 : undefined}
       inert={drawerOpen || callOpen || (characterStudio && characterBlocked)}>
       <SceneBackground key={accountId} source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
@@ -3205,6 +3205,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       <div className="companion-top-actions">
         <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? "ปิดกล้อง" : "เปิดกล้องให้ Vivian มองเห็น"}><Video size={22} aria-hidden="true" /></button>
         <button className="companion-call" type="button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={22} aria-hidden="true" /></button>
+        {quickToolsAvailable && <CompanionQuickTools canTransform={canTransformPreview} loading={avatarLoading} onZoom={zoomPreviewModel} onReset={resetPreviewModel} />}
       </div>
       <div className="camera-pip" style={{ display: cameraActive ? "flex" : "none" }} aria-label="Live Camera Vision">
         <div className="camera-pip-header">

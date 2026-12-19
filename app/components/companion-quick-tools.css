@@ -1,0 +1,125 @@
+/* Only the live picture claims this gesture; text, composer and tools stay native. */
+.companion-stage[data-companion-quick-preview] > :is(.live2d-canvas, .scene-layer) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.companion-quick-trigger {
+  display: grid;
+  align-self: center;
+  inline-size: 44px;
+  block-size: 44px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--vs-border);
+  border-radius: 50%;
+  background: var(--vs-scene-control);
+  color: var(--vs-fg);
+  box-shadow: inset 0 1px var(--vs-scene-highlight);
+  -webkit-backdrop-filter: var(--vs-scene-filter);
+  backdrop-filter: var(--vs-scene-filter);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.companion-quick-trigger[aria-expanded="true"] { background: var(--vs-highlight); }
+
+/* The phone puts camera and call in one row. Keep their original positions. */
+@media (max-width: 540px), (max-width: 900px) and (max-height: 480px) and (pointer: coarse) {
+  .companion-top-actions > .companion-quick-trigger {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-start: calc(100% + 6px);
+  }
+}
+
+.companion-quick-tools {
+  --quick-width: min(252px, calc(100% - 20px));
+  --quick-bottom-space: calc(72px + var(--vs-tab-rail, 0px) + env(safe-area-inset-bottom));
+  position: absolute;
+  z-index: 13;
+  left: clamp(10px, var(--quick-x), calc(100% - var(--quick-width) - 10px));
+  top: clamp(10px, var(--quick-y), max(10px, calc(100% - var(--quick-bottom-space) - 200px)));
+  inline-size: var(--quick-width);
+  max-block-size: min(210px, calc(100% - 20px));
+  display: grid;
+  gap: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 7px;
+  border: 1px solid var(--vs-border);
+  border-radius: 18px;
+  background: var(--vs-scene-caption);
+  color: var(--vs-fg);
+  box-shadow: inset 0 1px var(--vs-scene-highlight), 0 12px 32px rgb(24 13 22 / .25);
+  -webkit-backdrop-filter: var(--vs-scene-filter);
+  backdrop-filter: var(--vs-scene-filter);
+  font: 13px/1.3 var(--vs-font);
+}
+
+.companion-quick-head { display: flex; align-items: center; gap: 5px; padding-inline-start: 7px; }
+.companion-quick-head h2 { flex: 1; margin: 0; color: inherit; font: 680 15px/1.24 var(--vs-font); }
+.companion-quick-head button, .companion-quick-actions button, .companion-quick-character {
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.companion-quick-head button {
+  display: grid;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.companion-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.companion-quick-actions button {
+  display: grid;
+  min-block-size: 46px;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--vs-surface-2);
+  font: 600 11px/1.1 var(--vs-font);
+}
+.companion-quick-actions button:disabled { opacity: .53; cursor: default; }
+.companion-quick-hint { margin: 3px 5px; color: var(--vs-fg); font-size: 11px; text-align: center; }
+.companion-quick-touch-hint { display: none; }
+.companion-quick-character {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-block-size: 44px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  font-weight: 640;
+  text-decoration: none;
+}
+.companion-quick-tools :is(button, a):focus-visible, .companion-quick-trigger:focus-visible {
+  outline: 2px solid var(--vs-accent);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .companion-quick-touch-hint { display: inline; }
+  .companion-quick-wheel-hint { display: none; }
+}
+@media (hover: hover) {
+  .companion-quick-tools :is(button, a):hover:not(:disabled), .companion-quick-trigger:hover { background: var(--vs-hover); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .companion-quick-tools { animation: companion-quick-in 270ms cubic-bezier(.22, .75, .27, 1) both; transform-origin: top left; }
+  .companion-quick-tools :is(button, a), .companion-quick-trigger { transition: transform 225ms cubic-bezier(.18, 1.37, .36, 1); }
+  .companion-quick-tools :is(button, a):active:not(:disabled), .companion-quick-trigger:active { transform: scale(.95); transition-duration: 70ms; }
+}
+@keyframes companion-quick-in {
+  from { opacity: .55; transform: translateY(4px) scale(.94); }
+  68% { opacity: 1; transform: translateY(0) scale(1.015); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
