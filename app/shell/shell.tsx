@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -42,20 +42,58 @@ function isCurrentTab(pathname: string, href: (typeof TABS)[number]["href"]): bo
   return pathname === href || (href === "/more" && pathname === "/setting");
 }
 
+// The rail remounts across route entry points. Pass only the previous slot
+// for the next click, not a page snapshot or any persistent navigation state.
+let pendingTabGlide: { from: number; to: (typeof TABS)[number]["href"]; startedAt: number; keyboard: boolean } | undefined;
+
 export function BottomTabs({ className = "", inert }: { className?: string; inert?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
+  const activeIndex = TABS.findIndex(({ href }) => isCurrentTab(pathname, href));
+  const puckRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const movement = pendingTabGlide;
+    if (!movement || pathname !== movement.to) return;
+    pendingTabGlide = undefined;
+    const puck = puckRef.current;
+    if (!puck || activeIndex < 0 || performance.now() - movement.startedAt > 2500) return;
+    // Route mount must not strand a keyboard user or take focus from an open dialog.
+    if (movement.keyboard && document.activeElement === document.body) {
+      puck.parentElement?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+    }
+    if (movement.from === activeIndex || window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof puck.animate !== "function") return;
+    const tokens = getComputedStyle(puck);
+    const timing = tokens.getPropertyValue("--vs-motion-settle").trim();
+    const duration = Number.parseFloat(timing) * (timing.endsWith("ms") ? 1 : 1000);
+    if (!(duration > 0)) return;
+    const shift = (slot: number) => "translateX(calc(" + slot + " * var(--vs-tab-sign, 1) * (var(--vs-tab-width) + var(--vs-tab-gap))))";
+    const animation = puck.animate(
+      [{ transform: shift(movement.from) }, { transform: shift(activeIndex) }],
+      { duration, easing: tokens.getPropertyValue("--vs-ease-arrive").trim() },
+    );
+    return () => animation.cancel();
+  }, [activeIndex, pathname]);
+
   return (
     <nav className={`vs-tabs ${className}`} aria-label="Main" inert={inert}>
-      {TABS.map(({ href, label, Icon }) => {
-        const active = isCurrentTab(pathname, href);
-        return (
-          <button key={href} type="button" className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={() => router.push(href)}>
-            <Icon size={25} strokeWidth={active ? 2.35 : 1.85} aria-hidden="true" />
-            <span className="vs-tab-label" aria-hidden="true">{label}</span>
-          </button>
-        );
-      })}
+      <div className="vs-tab-track" style={{ "--vs-current-tab": activeIndex } as CSSProperties}>
+        {activeIndex >= 0 && <span ref={puckRef} className="vs-tab-puck" aria-hidden="true" />}
+        {TABS.map(({ href, label, Icon }, index) => {
+          const active = activeIndex === index;
+          return (
+            <button key={href} type="button" className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={(event) => {
+              if (href === pathname) return;
+              const keyboard = event.detail === 0 && event.currentTarget.matches(":focus-visible");
+              pendingTabGlide = activeIndex >= 0 && (!active || keyboard) ? { from: activeIndex, to: href, startedAt: performance.now(), keyboard } : undefined;
+              router.push(href);
+            }}>
+              <Icon size={25} strokeWidth={active ? 2.35 : 1.85} aria-hidden="true" />
+              <span className="vs-tab-label" aria-hidden="true">{label}</span>
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }

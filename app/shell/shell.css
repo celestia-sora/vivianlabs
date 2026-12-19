@@ -21,6 +21,16 @@
   --vs-inset-left: max(20px, env(safe-area-inset-left));
   --vs-inset-right: max(20px, env(safe-area-inset-right));
   --vs-tab-rail: calc(64px + env(safe-area-inset-bottom));
+  --vs-motion-press: 90ms;
+  --vs-motion-enter: 225ms;
+  --vs-motion-settle: 265ms;
+  --vs-motion-sheet: 285ms;
+  --vs-motion-exit: 190ms;
+  --vs-ease-arrive: cubic-bezier(.2, .76, .3, 1);
+  --vs-ease-spring: cubic-bezier(.22, 1.27, .46, 1);
+  --vs-ease-exit: cubic-bezier(.4, 0, .68, 1);
+  --vs-press-scale: .96;
+  --vs-card-press-scale: .984;
 }
 
 [data-vivian-theme="dark"] {
@@ -84,9 +94,13 @@ body { background: var(--vs-bg); }
 .vs-chat-identity img { display: block; border-radius: 50%; }
 
 /* Main rail stays independent of each route's scroll area and composer. */
-.vs-tabs { position: relative; z-index: 6; display: flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 14px; min-height: var(--vs-tab-rail); padding: 7px var(--vs-inset-right) calc(7px + env(safe-area-inset-bottom)) var(--vs-inset-left); color: var(--vs-fg); font-family: var(--vs-font); }
-.vs-tab { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; width: 76px; height: 48px; min-width: 44px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--vs-muted); cursor: pointer; transition: background-color .16s ease, color .16s ease; }
-.vs-tab.is-active { background: var(--vs-highlight); color: var(--vs-accent); }
+.vs-tabs { --vs-tab-width: 76px; --vs-tab-height: 48px; --vs-tab-gap: 14px; --vs-tab-fill: var(--vs-highlight); --vs-tab-active-ink: var(--vs-accent); position: relative; z-index: 6; display: flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: var(--vs-tab-rail); padding: 7px var(--vs-inset-right) calc(7px + env(safe-area-inset-bottom)) var(--vs-inset-left); color: var(--vs-fg); font-family: var(--vs-font); }
+.vs-tab-track { position: relative; display: flex; gap: var(--vs-tab-gap); isolation: isolate; }
+.vs-tab-track:dir(rtl) { --vs-tab-sign: -1; }
+.vs-tab-puck { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--vs-tab-width); border-radius: 999px; background: var(--vs-tab-fill); pointer-events: none; transform: translateX(calc(var(--vs-current-tab) * var(--vs-tab-sign, 1) * (var(--vs-tab-width) + var(--vs-tab-gap)))); transition: scale var(--vs-motion-settle) var(--vs-ease-spring); }
+.vs-tab-track:has(.vs-tab.is-active:active) .vs-tab-puck { scale: var(--vs-press-scale); transition-duration: var(--vs-motion-press); }
+.vs-tab { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; width: var(--vs-tab-width); height: var(--vs-tab-height); min-width: 44px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--vs-muted); cursor: pointer; }
+.vs-tab.is-active { color: var(--vs-tab-active-ink); }
 .vs-tab-label { font: 600 10px/1 var(--vs-font); }
 .vs-tabs-overlay { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; pointer-events: none; background: color-mix(in srgb, var(--vs-bg) 95%, transparent); }
 .vs-tabs-overlay .vs-tab { pointer-events: auto; }
@@ -146,8 +160,7 @@ body { background: var(--vs-bg); }
 /* More shortcuts */
 .vs-more { flex: 1; min-height: 0; overflow-y: auto; padding: 20px var(--vs-inset-right) 12px var(--vs-inset-left); overscroll-behavior-y: contain; }
 .vs-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 760px; margin: 0 auto; }
-.vs-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; min-height: 108px; padding: 15px 18px; border: 1px solid var(--vs-border); border-radius: 24px; background: var(--vs-surface); color: var(--vs-fg); box-shadow: var(--vs-shadow); text-align: left; cursor: pointer; user-select: none; -webkit-touch-callout: none; transition: transform .18s ease; }
-.vs-card:active:not(:disabled) { transform: scale(.98); }
+.vs-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; min-height: 108px; padding: 15px 18px; border: 1px solid var(--vs-border); border-radius: 24px; background: var(--vs-surface); color: var(--vs-fg); box-shadow: var(--vs-shadow); text-align: left; cursor: pointer; user-select: none; -webkit-touch-callout: none; }
 .vs-card.is-pinned { border-color: var(--vs-accent); }
 .vs-card-label { max-width: 100%; font-size: 16px; line-height: 1.35; font-weight: 530; overflow-wrap: anywhere; }
 .vs-card-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--vs-highlight); color: var(--vs-accent); }
@@ -158,10 +171,10 @@ body { background: var(--vs-bg); }
 /* Drawer: scroll chats independently while keeping actions at hand. */
 .vs-drawer { position: fixed; inset: 0; z-index: 35; pointer-events: none; }
 .vs-drawer.is-open { pointer-events: auto; }
-.vs-drawer-scrim { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, .48); opacity: 0; transition: opacity .22s ease; }
+.vs-drawer-scrim { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, .48); opacity: 0; transition: opacity var(--vs-motion-exit) ease-out; }
 .vs-drawer.is-open .vs-drawer-scrim { opacity: 1; }
-.vs-drawer-panel { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; width: min(360px, 80vw); padding: max(32px, calc(env(safe-area-inset-top) + 16px)) 16px max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-radius: 0 22px 22px 0; background: var(--vs-bg); color: var(--vs-fg); transform: translateX(-102%); transition: transform .25s cubic-bezier(.23, 1, .32, 1); box-shadow: var(--vs-shadow); font-family: var(--vs-font); }
-.vs-drawer.is-open .vs-drawer-panel { transform: translateX(0); }
+.vs-drawer-panel { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; width: min(360px, 80vw); padding: max(32px, calc(env(safe-area-inset-top) + 16px)) 16px max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-radius: 0 22px 22px 0; background: var(--vs-bg); color: var(--vs-fg); transform: translateX(-102%); transition: transform var(--vs-motion-exit) var(--vs-ease-exit); box-shadow: var(--vs-shadow); font-family: var(--vs-font); }
+.vs-drawer.is-open .vs-drawer-panel { transform: translateX(0); transition: transform var(--vs-motion-sheet) var(--vs-ease-arrive); }
 .vs-drawer-nav { flex: 0 0 auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
 .vs-drawer-nav button { display: flex; align-items: center; gap: 15px; width: 100%; min-height: 45px; padding: 5px 13px; border: 0; border-radius: 999px; background: none; color: inherit; font: 550 18px/1.25 var(--vs-font); text-align: start; cursor: pointer; }
 .vs-drawer-nav button:hover { background: var(--vs-surface-2); }
@@ -227,7 +240,7 @@ body { background: var(--vs-bg); }
   }
 
   .vs-header { flex: 0 0 auto; padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: 8px; }
-  .vs-tab { width: 66px; height: 44px; min-width: 44px; }
+  .vs-tabs { --vs-tab-width: 66px; --vs-tab-height: 44px; }
   .vs-tab-label { display: none; }
   .vs-greeting h1 { font-size: clamp(20px, 5.7vw, 24px); }
   .vs-greeting p { font-size: clamp(18px, 5.1vw, 21px); }
@@ -687,9 +700,9 @@ body { background: var(--vs-bg); }
   color: var(--vs-scene-muted);
 }
 
-.companion-shell:not(.is-settings-surface) > .vs-tabs-overlay .vs-tab.is-active {
-  background: var(--vs-scene-active);
-  color: var(--vs-fg);
+.companion-shell:not(.is-settings-surface) > .vs-tabs-overlay {
+  --vs-tab-fill: var(--vs-scene-active);
+  --vs-tab-active-ink: var(--vs-fg);
 }
 
 /* Only the foreground drawer is frosted while it is open. Opaque modal
@@ -781,4 +794,64 @@ body { background: var(--vs-bg); }
   border-color: var(--vs-border);
   background: var(--vs-highlight);
   color: var(--vs-accent);
+}
+
+/* Feel the press, not the layout. These effects never wrap the stage canvas,
+   the page scrollers, or the Character editor's own controls. */
+:is(.vs-page .vs-round, .companion-stage .vs-round, .menu-window.is-rounded-settings .vs-round, .vs-tab, .vs-card, .companion-stage .companion-call),
+.vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button),
+:is(.vs-composer, .companion-stage .companion-conversation) :is(.circle-control, .send-text) {
+  transition:
+    transform var(--vs-motion-settle) var(--vs-ease-spring),
+    color var(--vs-motion-press) ease-out,
+    background-color var(--vs-motion-press) ease-out;
+}
+
+:is(.vs-page .vs-round, .companion-stage .vs-round, .menu-window.is-rounded-settings .vs-round, .vs-tab, .vs-card, .companion-stage .companion-call):active:not(:disabled, [aria-disabled="true"]),
+.vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button):active:not(:disabled, [aria-disabled="true"]),
+:is(.vs-composer, .companion-stage .companion-conversation) :is(.circle-control, .send-text):active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(var(--vs-press-scale));
+  transition-duration: var(--vs-motion-press);
+  transition-timing-function: var(--vs-ease-arrive);
+}
+
+.vs-card { --vs-press-scale: var(--vs-card-press-scale); }
+
+:is(.vs-more .vs-cards, .vs-chat.is-empty .vs-greeting) {
+  animation: vs-content-arrive var(--vs-motion-enter) var(--vs-ease-arrive);
+}
+
+.vs-messages > [data-fresh-chat-message] :is(.vs-message-user, .vs-message-vivian) > div > :first-child {
+  animation: vs-bubble-arrive var(--vs-motion-settle) var(--vs-ease-arrive);
+}
+
+@keyframes vs-content-arrive {
+  from { opacity: .84; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes vs-bubble-arrive {
+  from { opacity: .72; transform: translateY(6px) scale(.986); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --vs-motion-press: 0ms;
+    --vs-motion-enter: 0ms;
+    --vs-motion-settle: 0ms;
+    --vs-motion-sheet: 0ms;
+    --vs-motion-exit: 0ms;
+    --vs-press-scale: 1;
+    --vs-card-press-scale: 1;
+  }
+
+  :is(.vs-more .vs-cards, .vs-chat.is-empty .vs-greeting),
+  .vs-messages > [data-fresh-chat-message] :is(.vs-message-user, .vs-message-vivian) > div > :first-child {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .vs-tab-puck { border: 1px solid Highlight; }
 }

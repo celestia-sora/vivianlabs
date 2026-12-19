@@ -2548,3 +2548,65 @@
 @media (forced-colors: active) {
   .settings-storage-meter progress { appearance: auto; }
 }
+
+/* Limit settings motion to the rounded app surface; Character owns its own
+   workspace behavior. Keep real text and controls present from the first frame. */
+.floating-workspace.menu-window.is-rounded-settings {
+  transition:
+    transform var(--vs-motion-sheet) var(--vs-ease-arrive),
+    opacity var(--vs-motion-exit) ease-out;
+}
+
+.floating-overlay:has(> .menu-window.is-rounded-settings) > .floating-scrim {
+  transition: opacity var(--vs-motion-exit) ease-out;
+}
+
+.is-settings-surface .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-content-inner {
+  animation: vs-content-arrive var(--vs-motion-enter) var(--vs-ease-arrive);
+}
+
+.menu-window.is-rounded-settings .tahoe-toggle-thumb {
+  transition: transform var(--vs-motion-settle) var(--vs-ease-spring);
+}
+
+.menu-window.is-rounded-settings :is(.tahoe-row.is-interactive, .tahoe-overview-card, .settings-route-back, .settings-back),
+.settings-storage-sheet :is(.settings-storage-sheet-head button, .settings-storage-action-button) {
+  transition:
+    transform var(--vs-motion-settle) var(--vs-ease-spring),
+    background-color var(--vs-motion-press) ease-out;
+}
+
+.menu-window.is-rounded-settings :is(.tahoe-row.is-interactive, .tahoe-overview-card, .settings-route-back, .settings-back):active:not(:disabled, [aria-disabled="true"]),
+.settings-storage-sheet :is(.settings-storage-sheet-head button, .settings-storage-action-button):active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(var(--vs-card-press-scale));
+  transition-duration: var(--vs-motion-press);
+  transition-timing-function: var(--vs-ease-arrive);
+}
+
+/* Keep the native top layer and Escape/focus restoration. Closing is immediate:
+   the sheet body is removed on close, so an exit would show an empty panel. */
+.settings-storage-sheet[open] .settings-storage-sheet-panel {
+  animation: vs-storage-enter var(--vs-motion-sheet) var(--vs-ease-arrive);
+}
+
+.settings-storage-sheet[open]::backdrop {
+  animation: vs-storage-scrim-enter var(--vs-motion-exit) ease-out;
+}
+
+@keyframes vs-storage-enter {
+  from { opacity: .88; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes vs-storage-scrim-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-settings-surface .floating-overlay.is-visible .menu-window.is-rounded-settings .tahoe-content-inner,
+  .settings-storage-sheet[open] .settings-storage-sheet-panel,
+  .settings-storage-sheet[open]::backdrop {
+    animation: none;
+  }
+}
