@@ -35,6 +35,9 @@
 .vs-tabs-overlay { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; pointer-events: none; }
 .vs-tabs-overlay .vs-tab { pointer-events: auto; background: rgba(255, 255, 255, .55); backdrop-filter: blur(10px); color: #241329; }
 .vs-tabs-overlay .vs-tab.is-active { background: rgba(224, 214, 255, .92); }
+[data-vivian-theme="dark"] .vs-page { color-scheme: dark; }
+[data-vivian-theme="dark"] .vs-tabs-overlay .vs-tab { background: var(--vs-surface); color: var(--vs-muted); }
+[data-vivian-theme="dark"] .vs-tabs-overlay .vs-tab.is-active { background: var(--vs-surface-2); color: var(--vs-fg); }
 .companion-shell .orb-dock { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px); }
 
 /* Home */
@@ -121,3 +124,287 @@
 .companion-shell.is-calling .error-notice,
 .companion-shell.is-calling .vs-tabs-overlay { opacity: 0; pointer-events: none; }
 .companion-top-actions, .orb-dock, .speech-stack, .companion-brand { transition: opacity .25s ease; }
+
+/* Compact touch layout: Galaxy A55-sized portrait and low-height phone landscape.
+   The viewport can resize when Android opens its keyboard. No device sniffing. */
+.vs-tab-label, .vs-drawer-top { display: none; }
+.companion-conversation, .companion-attachments { display: contents; }
+
+@media (max-width: 540px), (max-width: 900px) and (max-height: 480px) and (pointer: coarse) {
+  :is(.vs-page, .companion-shell) {
+    --vs-inset-left: max(14px, env(safe-area-inset-left));
+    --vs-inset-right: max(14px, env(safe-area-inset-right));
+    --vs-tab-rail: calc(66px + env(safe-area-inset-bottom));
+  }
+
+  .vs-page {
+    --color-background: var(--vs-bg);
+    --color-foreground: var(--vs-fg);
+    --color-muted: var(--vs-surface);
+    --color-muted-foreground: var(--vs-muted);
+    background: radial-gradient(100% 46% at 50% 18%, var(--vs-surface), transparent), var(--vs-bg);
+  }
+
+  .vs-header {
+    flex: 0 0 auto;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    padding: max(10px, env(safe-area-inset-top)) var(--vs-inset-right) 6px var(--vs-inset-left);
+  }
+
+  .vs-round, .vs-round-spacer { width: 44px; height: 44px; }
+  .vs-title { max-width: 100%; overflow-wrap: anywhere; text-align: center; font-size: 15px; }
+
+  .vs-tabs {
+    flex: 0 0 auto;
+    min-height: var(--vs-tab-rail);
+    gap: 6px;
+    padding: 5px var(--vs-inset-right) calc(5px + env(safe-area-inset-bottom)) var(--vs-inset-left);
+  }
+
+  .vs-tab {
+    display: flex;
+    flex: 0 1 104px;
+    width: auto;
+    min-width: 0;
+    height: 56px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border-radius: 18px;
+  }
+
+  .vs-tab svg { width: 22px; height: 22px; }
+  .vs-tab-label { display: block; font: 600 11px/1.2 system-ui, sans-serif; }
+  .vs-tab.is-active { box-shadow: inset 0 0 0 1px var(--vs-border); }
+  :is(.vs-tab, .vs-round, .vs-card, .vs-drawer button, .companion-call, .call-btn):focus-visible {
+    outline: 2px solid var(--vs-accent);
+    outline-offset: 2px;
+  }
+
+  .vs-chat, .vs-more {
+    padding-inline: var(--vs-inset-left) var(--vs-inset-right);
+    overscroll-behavior-y: contain;
+  }
+
+  .vs-chat.is-empty { display: flex; align-items: center; justify-content: center; }
+  .vs-greeting { width: min(100%, 340px); padding: 18px 8px; text-wrap: balance; }
+  .vs-greeting::before {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 40px;
+    margin: 0 auto 16px;
+    border: 2px solid var(--vs-accent);
+    border-inline-end-color: transparent;
+    border-radius: 87% 12% 87% 12%;
+    transform: rotate(-37deg) skew(-10deg);
+  }
+  .vs-greeting h1 { font-size: clamp(23px, 6vw, 28px); line-height: 1.3; }
+  .vs-greeting p { font-size: clamp(17px, 4.6vw, 21px); line-height: 1.4; }
+  .vs-messages { gap: 8px; }
+  .vs-messages > li { min-width: 0; }
+  .vs-messages .ai-message-root > div { max-width: min(100%, 620px); }
+  .vs-messages .ai-message-root > div > :first-child { max-width: 100%; overflow-wrap: anywhere; }
+  .vs-code { max-width: 100%; }
+
+  .vs-composer { flex: 0 0 auto; padding-inline: var(--vs-inset-left) var(--vs-inset-right); }
+  .vs-composer .composer-pill, .companion-conversation .composer-pill {
+    width: 100%;
+    min-height: 54px;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 22px;
+    box-shadow: 0 5px 18px rgba(36, 19, 41, .12);
+  }
+  .vs-composer .composer-pill { background: var(--vs-surface); border-color: var(--vs-border); }
+  .vs-composer .composer-pill input { color: var(--vs-fg); padding-inline: 10px 4px; }
+  .vs-composer .composer-pill input::placeholder { color: var(--vs-muted); }
+  .vs-composer .circle-control:not(.is-recording) { color: var(--vs-fg); background: var(--vs-surface-2); border-color: var(--vs-border); }
+  .vs-composer .send-text:not(:disabled), .companion-conversation .send-text:not(:disabled) { background: #442660; color: #fff; border-color: transparent; }
+  :is(.vs-composer, .companion-conversation) .composer-pill :is(.circle-control, .send-text) { width: 44px; height: 44px; }
+  .vs-composer .composer-pill :is(.circle-control, .send-text)::after,
+  .companion-conversation .composer-pill :is(.circle-control, .send-text)::after { content: none; }
+  .vs-composer .composer-pill :is(.circle-control, .send-text):focus-visible {
+    outline: 2px solid var(--vs-accent);
+    outline-offset: 1px;
+  }
+
+  .vs-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .vs-cards.is-list { grid-template-columns: minmax(0, 1fr); }
+  .vs-card { min-width: 0; min-height: 108px; padding: 14px; gap: 12px; border-radius: 20px; }
+  .vs-card-label { min-width: 0; overflow-wrap: anywhere; font-size: 18px; line-height: 1.3; }
+  .vs-card-label small { font: 12px/1.45 system-ui, sans-serif; }
+  .vs-card > svg { width: 28px; height: 28px; flex: none; }
+  .vs-cards.is-list .vs-card { min-height: 60px; padding: 10px 14px; }
+  .vs-prefs { margin-top: 12px; padding-inline: 14px; border-radius: 20px; }
+  .vs-pref-row > :last-child { flex-shrink: 0; }
+
+  .vs-drawer-panel {
+    max-width: calc(100% - 24px);
+    padding: max(16px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)) var(--vs-inset-left);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .vs-drawer-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .vs-drawer-top strong { font-size: 22px; font-weight: 600; }
+  .vs-drawer-nav { margin: 12px 0 10px; }
+  .vs-drawer-nav button { min-height: 44px; font-size: 19px; padding-block: 6px; }
+  .vs-drawer-search button { display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; }
+  .vs-drawer-list { flex: 1 0 50px; }
+  .vs-drawer-footer { flex: 0 0 auto; gap: 8px; flex-wrap: wrap; }
+  .vs-drawer-tools { gap: 2px; padding: 2px; }
+  .vs-new { height: 44px; padding: 0 12px; gap: 5px; font-size: 16px; background: #246984; }
+  .vs-chat-item { justify-content: center; min-width: 0; min-height: 44px; }
+
+  .companion-shell { height: 100dvh; min-height: 0; }
+  .companion-brand { left: var(--vs-inset-left); top: max(8px, env(safe-area-inset-top)); }
+  .companion-brand .brand-menu {
+    min-height: 44px;
+    gap: 8px;
+    padding: 4px 12px 4px 10px;
+    border: 1px solid rgba(49, 34, 64, .18);
+    border-radius: 16px;
+    background: #f8f0ff;
+    color: #241329;
+    box-shadow: 0 4px 16px rgba(26, 10, 45, .2);
+  }
+  .companion-brand .brand-menu:hover { background: #fff9ff; }
+  .companion-brand .brand-menu:focus-visible { outline: 2px solid #b98ad6; outline-offset: 2px; }
+  .companion-brand .brand-mark { width: 24px; height: 24px; border-width: 2.5px; }
+  .companion-top-actions { right: var(--vs-inset-right); top: max(8px, env(safe-area-inset-top)); flex-direction: row; gap: 8px; }
+  .companion-call { width: 44px; height: 44px; }
+  .companion-stage .camera-pip {
+    left: var(--vs-inset-left);
+    top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+    width: clamp(180px, 46vw, 220px);
+  }
+  .camera-pip .live-badge { min-width: 0; }
+  .camera-pip .camera-video-feed { flex: 1; min-height: 0; }
+  .camera-pip-header button { min-width: 44px; min-height: 44px; }
+  .companion-stage .error-notice { max-width: calc(100% - var(--vs-inset-left) - var(--vs-inset-right)); min-height: 44px; overflow-wrap: anywhere; }
+
+  .companion-conversation {
+    position: absolute;
+    z-index: 6;
+    inset: auto var(--vs-inset-right) calc(var(--vs-tab-rail) + 6px) var(--vs-inset-left);
+    max-height: calc(100% - var(--vs-tab-rail) - max(76px, env(safe-area-inset-top) + 60px));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .companion-conversation .speech-stack {
+    position: static;
+    transform: none;
+    flex: 0 1 auto;
+    min-height: 0;
+    width: min(100%, 560px);
+    max-height: min(26dvh, 210px);
+    gap: 5px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+  }
+  .companion-conversation .speech-stack:has(.speech-preview, .kinetic-text:not(.is-empty), .speech-transition:not(:empty)) {
+    pointer-events: auto;
+    padding: 7px 9px;
+    border: 1px solid rgba(36, 19, 41, .12);
+    border-radius: 16px;
+    background: rgba(250, 245, 255, .94);
+  }
+  .companion-conversation .orb-dock {
+    position: static;
+    flex: none;
+    width: min(100%, 560px);
+    transform: none;
+  }
+  .companion-attachments {
+    display: grid;
+    flex: none;
+    width: min(100%, 400px);
+    gap: 4px;
+  }
+  .companion-attachments .attachment-preview {
+    position: static;
+    transform: none;
+    min-width: 0;
+    padding: 2px 4px 2px 7px;
+    gap: 8px;
+    border-radius: 14px;
+    background: #faf5ff;
+    pointer-events: auto;
+  }
+  .companion-attachments .attachment-preview > :is(img, .attachment-file-badge) { flex: 0 0 auto; }
+  .companion-attachments .attachment-preview > span:last-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .companion-attachments .attachment-preview > button { flex: 0 0 44px; width: 44px; height: 44px; margin: 0; }
+
+  .chat-backdrop { padding-inline: var(--vs-inset-left, 14px) var(--vs-inset-right, 14px); }
+  .chat-backdrop .info-sheet {
+    min-width: 0;
+    max-height: calc(100dvh - max(18px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
+    padding: 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 20px;
+  }
+  .chat-backdrop :is(.memory-sheet-head, .chat-sheet-head) > button { flex: 0 0 44px; width: 44px; height: 44px; }
+
+  .call-screen {
+    padding: max(16px, env(safe-area-inset-top)) var(--vs-inset-right) max(16px, env(safe-area-inset-bottom)) var(--vs-inset-left);
+    overflow-y: auto;
+  }
+  .call-minimize { top: max(16px, env(safe-area-inset-top)); left: var(--vs-inset-left); width: 44px; height: 44px; }
+  .call-avatar { flex: 0 0 auto; width: clamp(62px, 13dvh, 96px); height: clamp(62px, 13dvh, 96px); margin-top: clamp(12px, 4dvh, 30px); }
+  .call-timer { margin-top: clamp(16px, 7dvh, 56px); font-size: clamp(34px, 7dvh, 48px); }
+  .call-actions { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding-top: 16px; }
+  .call-btn { min-width: 0; min-height: 44px; font-size: 15px; gap: 6px; }
+  .call-btn span { width: clamp(54px, 17vw, 74px); height: clamp(54px, 17vw, 74px); }
+}
+
+@media (max-width: 540px) and (max-height: 560px) {
+  .vs-page:has(.vs-composer input:focus),
+  .companion-shell:has(.orb-dock input:focus) { --vs-tab-rail: env(safe-area-inset-bottom); }
+  .vs-page:has(.vs-composer input:focus) .vs-tabs,
+  .companion-shell:has(.orb-dock input:focus) .vs-tabs { display: none; }
+  .vs-page:has(.vs-composer input:focus) .vs-composer { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .vs-greeting::before { width: 26px; height: 26px; margin-bottom: 10px; }
+}
+
+@media (min-width: 541px) and (max-width: 900px) and (max-height: 480px) and (pointer: coarse) {
+  .call-avatar { margin-top: 4px; }
+  .call-name { margin-top: 4px; }
+  .call-timer { margin-top: 12px; }
+  .call-btn span { width: 54px; height: 54px; }
+}
+
+/* A route-level settings surface keeps the bottom navigation on screen. */
+.companion-shell.is-settings-surface { background: var(--vs-bg); }
+.is-settings-surface .floating-overlay { bottom: calc(76px + env(safe-area-inset-bottom)); }
+.is-settings-surface .floating-scrim { display: none; }
+.is-settings-surface .floating-workspace.menu-window {
+  height: min(760px, calc(100dvh - 110px - env(safe-area-inset-bottom)));
+}
+.is-settings-surface .vs-tabs-overlay { z-index: 30; }
+.is-settings-surface.is-calling .floating-overlay { visibility: hidden; }
+.call-connect {
+  min-height: 48px;
+  padding: 8px 18px;
+  border: 1px solid #ffffff78;
+  border-radius: 28px;
+  color: #251749;
+  background: #f6efff;
+  font: inherit;
+  font-weight: 650;
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .is-settings-surface .floating-overlay.is-visible .floating-workspace.menu-window {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .vs-tabs:has(.vs-tab:nth-child(4)) { gap: 4px; }
+  .vs-tabs:has(.vs-tab:nth-child(4)) .vs-tab { min-width: 0; }
+}

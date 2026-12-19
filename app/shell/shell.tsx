@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { House, MessageCircleHeart, LayoutGrid, Search, Settings, SquarePen, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import { House, MessageCircle, MessageCircleHeart, Phone, Search, Settings, SquarePen, X } from "lucide-react";
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { HISTORY_ACTIVE_KEY } from "@/lib/chat-history";
@@ -10,7 +11,7 @@ import MorphIcon from "@/components/ui/smoothui/morph-icon";
 import PinnedList from "@/components/ui/smoothui/pinned-list";
 
 type History = ReturnType<typeof useConversationHistory>;
-interface ShellValue { history: History; setBusy: (busy: boolean) => void; openSidebar: () => void; newChat: () => void }
+interface ShellValue { history: History; calling: boolean; setMicBusy: (busy: boolean) => void; setBusy: (busy: boolean) => void; openSidebar: () => void; newChat: () => void }
 const ShellContext = createContext<ShellValue | null>(null);
 export function useShell(): ShellValue {
   const value = useContext(ShellContext);
@@ -19,19 +20,15 @@ export function useShell(): ShellValue {
 }
 
 const PINNED_KEY = "vivian-pinned-chats";
-export const THEME_KEY = "vivian-theme";
-
-export function applyStoredTheme(): "light" | "dark" {
-  let theme: "light" | "dark" = "light";
-  try { theme = window.localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"; } catch { /* storage unavailable */ }
-  document.documentElement.dataset.vivianTheme = theme;
-  return theme;
-}
-
+const EmbeddedCall = dynamic(() => import("../companion"), {
+  ssr: false,
+  loading: () => <div className="call-screen" role="status">กำลังเปิดสาย Vivian…</div>,
+});
 export const TABS = [
-  { href: "/", label: "Home", Icon: House },
-  { href: "/companion", label: "Vivian", Icon: MessageCircleHeart },
-  { href: "/more", label: "More", Icon: LayoutGrid },
+  { href: "/home", label: "Home", Icon: House },
+  { href: "/chat", label: "Chat", Icon: MessageCircle },
+  { href: "/companion", label: "Companion", Icon: MessageCircleHeart },
+  { href: "/setting", label: "Settings", Icon: Settings },
 ] as const;
 
 export function BottomTabs({ className = "" }: { className?: string }) {
@@ -40,10 +37,11 @@ export function BottomTabs({ className = "" }: { className?: string }) {
   return (
     <nav className={`vs-tabs ${className}`} aria-label="Main">
       {TABS.map(({ href, label, Icon }) => {
-        const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+        const active = pathname === href;
         return (
           <button key={href} type="button" className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} aria-current={active ? "page" : undefined} onClick={() => router.push(href)}>
             <Icon size={26} strokeWidth={active ? 2.4 : 1.8} aria-hidden="true" />
+            <span className="vs-tab-label" aria-hidden="true">{label}</span>
           </button>
         );
       })}
@@ -69,18 +67,21 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const openConversation = useCallback((id: string) => {
     try { window.localStorage.setItem(HISTORY_ACTIVE_KEY, id); } catch { /* ignore */ }
     onClose();
-    router.push("/companion");
-  }, [onClose, router]);
+    history.setActiveConversationId(id);
+    const selected = history.conversations.find((item) => item.id === id);
+    if (selected) history.setMessages(selected.messages);
+    router.push("/chat");
+  }, [history, onClose, router]);
   const go = (href: string) => { onClose(); router.push(href); };
-  const nav = [
-    { href: "/", label: "Home", Icon: House },
-    { href: "/companion", label: "Vivian", Icon: MessageCircleHeart },
-    { href: "/more", label: "More", Icon: LayoutGrid },
-  ];
+  const nav = TABS;
   return (
-    <div className={`vs-drawer ${open ? "is-open" : ""}`} aria-hidden={!open}>
+    <div className={`vs-drawer ${open ? "is-open" : ""}`} aria-hidden={!open} inert={!open}>
       <button type="button" className="vs-drawer-scrim" tabIndex={open ? 0 : -1} aria-label="Close menu" onClick={onClose} />
       <aside className="vs-drawer-panel" aria-label="Sidebar">
+        <div className="vs-drawer-top">
+          <strong>Vivian</strong>
+          <button type="button" className="vs-round" aria-label="Close sidebar" onClick={onClose}><X size={20} aria-hidden="true" /></button>
+        </div>
         <ul className="vs-drawer-nav">
           {nav.map(({ href, label, Icon }) => (
             <li key={href}>
@@ -117,7 +118,6 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
           <button type="button" className="vs-new" onClick={() => { onClose(); newChat(); }}><SquarePen size={20} aria-hidden="true" /><span>New</span></button>
           <div className="vs-drawer-tools">
             <button type="button" aria-label="Search chats" onClick={() => setSearching((value) => !value)}><Search size={22} /></button>
-            <button type="button" aria-label="Settings" onClick={() => go("/more")}><Settings size={22} /></button>
           </div>
         </div>
       </aside>
@@ -138,10 +138,12 @@ export interface ShellProps {
 export default function Shell({ children, title, right, hideTabs }: ShellProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const callButtonRef = useRef<HTMLButtonElement>(null);
   const [authed, setAuthed] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    applyStoredTheme();
     if (!getAuthToken()) { window.location.replace("/login"); return; }
     queueMicrotask(() => setAuthed(true));
   }, []);
@@ -152,22 +154,23 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
     try { window.localStorage.setItem(HISTORY_ACTIVE_KEY, id); } catch { /* ignore */ }
     setActiveConversationId(id);
     setMessages([]);
-    router.push("/");
+    router.push("/chat");
   }, [router, setActiveConversationId, setMessages]);
-  const value = useMemo<ShellValue>(() => ({ history, setBusy, openSidebar: () => setOpen(true), newChat }), [history, newChat]);
+  const value = useMemo<ShellValue>(() => ({ history, calling, setMicBusy, setBusy, openSidebar: () => setOpen(true), newChat }), [history, calling, newChat]);
   if (!authed) return <main className="vs-page" aria-busy="true" />;
   return (
     <ShellContext.Provider value={value}>
-      <main className="vs-page">
+      <main className="vs-page" inert={calling}>
         <header className="vs-header">
-          <button type="button" className="vs-round" aria-label="Open menu" onClick={() => setOpen(true)}><MorphIcon variant="menu" size={22} active={open} /></button>
+          <button type="button" className="vs-round" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}><MorphIcon variant="menu" size={22} active={open} /></button>
           {title ? <span className="vs-title">{title}</span> : <span />}
-          {right ?? <span className="vs-round-spacer" />}
+          {right ?? <button ref={callButtonRef} type="button" className="vs-round" disabled={busy || micBusy} aria-label="โทรหา Vivian" onClick={() => setCalling(true)}><Phone size={21} aria-hidden="true" /></button>}
         </header>
         <div className="vs-body">{children}</div>
         {!hideTabs && <BottomTabs />}
         <Sidebar open={open} onClose={() => setOpen(false)} />
       </main>
+      {calling && <EmbeddedCall accountEmail="" accountId="web" view="call" onCloseCall={() => { setCalling(false); window.requestAnimationFrame(() => callButtonRef.current?.focus()); }} />}
     </ShellContext.Provider>
   );
 }

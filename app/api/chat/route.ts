@@ -1,3 +1,4 @@
+import { CHAT_SERVER_DEADLINE_MS } from "@/lib/chat-deadline";
 import { readProviderStream, timedChatResponse, type ChatStreamControl, type TokenTiming } from "@/lib/chat-stream";
 import { historyUuid } from "@/lib/chat-history";
 import { saveHistory } from "@/lib/chat-history-store";
@@ -85,7 +86,8 @@ const recentCharLimit = 1800;
 const PROMPT_CHAR_CAP = 9500;
 const TOOLS_BLOCK_CHAR_CAP = 800;
 const providerTimeoutMs = 30000;
-const primaryProviderTimeoutMs = 45_000;
+const primaryProviderTimeoutMs = 18_000;
+const fallbackProviderTimeoutMs = 14_000;
 const visionTimeoutMs = 20000;
 const supabaseTimeoutMs = 2000;
 
@@ -129,7 +131,7 @@ async function callGroq(
   apiKey: string,
   messages: GroqMessage[],
   model = groqModelName(),
-  options: { timeoutMs?: number; json?: boolean; jsonSchema?: { name: string; schema: object }; maxTokens?: number; firstToken?: () => void; onDelta?: (delta: string) => void } = {}
+  options: { timeoutMs?: number; signal?: AbortSignal; json?: boolean; jsonSchema?: { name: string; schema: object }; maxTokens?: number; firstToken?: () => void; onDelta?: (delta: string) => void } = {}
 ) {
   const normalizedModel = model.trim().toLowerCase();
   const isGptOss = normalizedModel.startsWith("openai/gpt-oss");
@@ -174,7 +176,7 @@ async function callGroq(
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       body: JSON.stringify(activePayload),
     });
     if (response.status !== 429 || attempt === 1) {
@@ -191,8 +193,8 @@ async function callGroq(
     const stringOnly = Array.isArray(messages) && messages.every((m) => typeof m?.content === "string");
     const tooLargeLikely = stringOnly && Number.isFinite(remainingTokens) && Number.isFinite(limitTokens)
       && limitTokens > 0 && remainingTokens >= limitTokens * 0.9;
-    await response.body?.cancel().catch(() => {});
     if (tooLargeLikely) {
+      await response.body?.cancel().catch(() => {});
       activePayload = makePayload(compactGroqMessages(messages));
       continue;
     }
@@ -200,7 +202,11 @@ async function callGroq(
       (Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? retryAfterMs : resetMs ?? 3000),
       15_000,
     );
+    // Interactive turns should try the next provider rather than wait on a depleted quota.
+    if (options.signal && (waitMs > 750 || options.signal.aborted)) return response;
+    await response.body?.cancel().catch(() => {});
     if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    options.signal?.throwIfAborted();
   }
   throw new Error(`Groq ${model} request failed after quota retry`);
 }
@@ -223,14 +229,14 @@ function compactGroqMessages(messages: GroqMessage[]): GroqMessage[] {
   return [...(compactSystem ? [compactSystem] : []), ...compactDialogue];
 }
 
-async function callGemini(apiKey: string, payload: Record<string, unknown>, model = geminiPrimaryModel(), options: { version?: string; timeoutMs?: number; firstToken?: () => void; onDelta?: (delta: string) => void } = {}) {
+async function callGemini(apiKey: string, payload: Record<string, unknown>, model = geminiPrimaryModel(), options: { version?: string; timeoutMs?: number; signal?: AbortSignal; firstToken?: () => void; onDelta?: (delta: string) => void } = {}) {
   const cleanKey = apiKey.trim();
   const version = options.version ?? "v1beta";
   const timeoutMs = options.timeoutMs ?? providerTimeoutMs;
   const response = await fetch(`https://generativelanguage.googleapis.com/${version}/models/${model}:${options.firstToken ? "streamGenerateContent?alt=sse&" : "generateContent?"}key=${encodeURIComponent(cleanKey)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": cleanKey },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     body: JSON.stringify(payload),
   });
   return options.firstToken ? readProviderStream(response, "gemini", options.firstToken, options.onDelta) : response;
@@ -823,6 +829,17 @@ async function chatReply(
       ];
 
   let generatedData: GeneratedResponse | null = null;
+  // Start the deadline at request entry so auth, context preparation and fallback share one budget.
+  const deadlineAt = requestStarted + CHAT_SERVER_DEADLINE_MS;
+  const deadline = AbortSignal.timeout(Math.max(0, deadlineAt - Date.now()));
+  const interactiveSignal = AbortSignal.any([request.signal, deadline]);
+  const hasProviderTime = () => !interactiveSignal.aborted && Date.now() + 500 < deadlineAt;
+  let providerTimedOut = false;
+  const recordFailure = (providerName: "groq" | "gemini", error: unknown) => {
+    const timeout = error instanceof Error && error.name === "TimeoutError";
+    providerTimedOut ||= timeout;
+    if (!request.signal.aborted) console.warn("Chat provider could not complete", { provider: providerName, timeout });
+  };
   let providerStarted = 0;
   const observeToken = (provider: string) => firstToken ? () => firstToken(provider, { preparationMs: providerStarted - requestStarted, providerMs: Date.now() - providerStarted }) : undefined;
 
@@ -851,7 +868,7 @@ async function chatReply(
       ? webSearchTool(lastUserText)
       : Promise.resolve(null);
 
-    if (!generatedData && groqApiKey) {
+    if (!generatedData && groqApiKey && hasProviderTime()) {
       let tts: TtsSessionLike | null = null;
       try {
         const visionSearchResult = await visionSearchPromise;
@@ -868,6 +885,7 @@ async function chatReply(
         activeTtsSession = tts;
         const res = await callGroq(groqApiKey, visionGroqMessages, groqVisionModel(), {
           timeoutMs: visionTimeoutMs,
+          signal: interactiveSignal,
           maxTokens: responseTokenLimit,
           firstToken: observeToken("groq"),
           onDelta: tts ? (delta) => { sawDeltaForActiveAttempt = true; tts!.pushDelta(delta); } : undefined,
@@ -881,7 +899,7 @@ async function chatReply(
         }
       } catch (err) {
         abortTtsAttempt(tts);
-        console.warn(`Groq Vision (${groqVisionModel()}) network error`, err);
+        recordFailure("groq", err);
       }
     } else if (!groqApiKey) {
       console.warn("Groq Vision unavailable: GROQ_API_KEY missing");
@@ -892,6 +910,7 @@ async function chatReply(
     const groqCandidates = [groqModelName()];
 
     for (const gModel of groqCandidates) {
+      if (!hasProviderTime()) break;
       let tts: TtsSessionLike | null = null;
       try {
         const msgs = [{ role: "system" as const, content: systemPrompt }, ...promptContents];
@@ -899,8 +918,8 @@ async function chatReply(
         tts = startTtsAttempt();
         activeTtsSession = tts;
         const onDelta = tts ? (delta: string) => { sawDeltaForActiveAttempt = true; tts!.pushDelta(delta); } : undefined;
-        let initialRes = await callGroq(groqApiKey, msgs, gModel, { timeoutMs: primaryProviderTimeoutMs, maxTokens: responseTokenLimit, firstToken: observeToken("groq"), onDelta });
-        if (initialRes.status === 413) {
+        let initialRes = await callGroq(groqApiKey, msgs, gModel, { timeoutMs: geminiApiKey ? primaryProviderTimeoutMs : providerTimeoutMs, signal: interactiveSignal, maxTokens: responseTokenLimit, firstToken: observeToken("groq"), onDelta });
+        if (initialRes.status === 413 && hasProviderTime()) {
           const errorBody = await initialRes.clone().json().catch(() => null) as { error?: { message?: string; type?: string; code?: string } } | null;
           console.warn(`Groq (${gModel}) returned 413; retrying once with compact context`, {
             errorType: errorBody?.error?.type?.slice(0, 80),
@@ -911,7 +930,8 @@ async function chatReply(
           });
           const compactMessages = compactGroqMessages(msgs);
           initialRes = await callGroq(groqApiKey, compactMessages, gModel, {
-            timeoutMs: primaryProviderTimeoutMs,
+            timeoutMs: fallbackProviderTimeoutMs,
+            signal: interactiveSignal,
             maxTokens: Math.min(responseTokenLimit, 1000),
             firstToken: observeToken("groq"),
             onDelta,
@@ -936,7 +956,7 @@ async function chatReply(
         });
       } catch (err) {
         abortTtsAttempt(tts);
-        console.warn(`Groq (${gModel}) error`, err);
+        recordFailure("groq", err);
       }
     }
   }
@@ -951,6 +971,7 @@ async function chatReply(
     ]));
 
     for (const model of geminiCandidates) {
+      if (!hasProviderTime()) break;
       let tts: TtsSessionLike | null = null;
       try {
         const payload = shouldSearch ? { ...geminiPayload, tools: [{ google_search: {} }] } : geminiPayload;
@@ -958,7 +979,8 @@ async function chatReply(
         tts = startTtsAttempt();
         activeTtsSession = tts;
         const res = await callGemini(geminiApiKey, payload, model, {
-          timeoutMs: hasImage ? visionTimeoutMs : providerTimeoutMs,
+          timeoutMs: fallbackProviderTimeoutMs,
+          signal: interactiveSignal,
           firstToken: observeToken("gemini"),
           onDelta: tts ? (delta) => { sawDeltaForActiveAttempt = true; tts!.pushDelta(delta); } : undefined,
         });
@@ -971,7 +993,7 @@ async function chatReply(
         console.warn(`Gemini (${model}) returned ${res.status}`);
       } catch (err) {
         abortTtsAttempt(tts);
-        console.warn(`Gemini (${model}) network error`, err);
+        recordFailure("gemini", err);
       }
     }
   }
@@ -979,8 +1001,11 @@ async function chatReply(
   if (!generatedData) {
     abortTtsAttempt(activeTtsSession);
     await refundIfNeeded();
-    console.error("All chat providers failed");
-    return NextResponse.json({ error: "ระบบตอบช้าเฉยเลย ลองส่งใหม่อีกทีน้า" }, { status: 504 });
+    if (request.signal.aborted) return new Response(null, { status: 499 });
+    const timedOut = deadline.aborted || providerTimedOut || !hasProviderTime();
+    const code = timedOut ? "CHAT_TIMEOUT" : "CHAT_UNAVAILABLE";
+    console.warn("All chat providers failed", { code, elapsedMs: Date.now() - requestStarted });
+    return NextResponse.json({ error: timedOut ? "Vivian ตอบไม่ทัน ลองส่งอีกครั้งนะ" : "Vivian ยังตอบไม่ได้ตอนนี้ ลองอีกครั้งสักพักนะ", code }, { status: timedOut ? 504 : 503 });
   }
 
   const data = generatedData;

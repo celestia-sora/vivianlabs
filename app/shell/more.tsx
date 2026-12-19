@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Brain, Cloud, History, Settings as Cog, Shirt, Image as ImageIcon, Volume2 } from "lucide-react";
-import Shell, { THEME_KEY } from "./shell";
-import ThemeToggle, { type ThemeToggleValue } from "@/components/ui/smoothui/theme-toggle";
+import Shell from "./shell";
 import MorphToggle from "@/components/ui/smoothui/morph-toggle";
 import MorphIcon from "@/components/ui/smoothui/morph-icon";
 
@@ -26,7 +25,6 @@ function MoreView() {
   const router = useRouter();
   const [pinned, setPinned] = useState<PanelKey[]>([]);
   const [list, setList] = useState(false);
-  const [theme, setTheme] = useState<ThemeToggleValue>("light");
   const holdTimer = useRef<number | undefined>(undefined);
   const held = useRef(false);
   useEffect(() => {
@@ -35,7 +33,6 @@ function MoreView() {
         const raw = JSON.parse(window.localStorage.getItem(PIN_KEY) ?? "[]");
         if (Array.isArray(raw)) setPinned(raw.filter((id): id is PanelKey => CARDS.some((card) => card.key === id)));
         setList(window.localStorage.getItem(LAYOUT_KEY) === "list");
-        setTheme(window.localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light");
       } catch { /* storage unavailable */ }
     });
   }, []);
@@ -54,12 +51,6 @@ function MoreView() {
   }
   const startHold = (key: PanelKey) => { held.current = false; holdTimer.current = window.setTimeout(() => { held.current = true; togglePin(key); }, HOLD_MS); };
   const endHold = () => window.clearTimeout(holdTimer.current);
-  function changeTheme(next: ThemeToggleValue) {
-    setTheme(next);
-    const resolved = next === "dark" ? "dark" : "light";
-    document.documentElement.dataset.vivianTheme = resolved;
-    try { window.localStorage.setItem(THEME_KEY, resolved); } catch { /* ignore */ }
-  }
   return (
     <div className="vs-more">
       <div className={`vs-cards ${list ? "is-list" : ""}`}>
@@ -82,7 +73,6 @@ function MoreView() {
         ))}
       </div>
       <section className="vs-prefs" aria-label="Preferences">
-        <div className="vs-pref-row"><span>Dark mode</span><ThemeToggle theme={theme} onThemeChange={changeTheme} variant="pill" size="sm" label="Theme" /></div>
         <div className="vs-pref-row">
           <span className="vs-pref-label"><MorphIcon variant={list ? "list" : "grid"} size={20} /> Card layout: {list ? "list" : "grid"}</span>
           <MorphToggle checked={list} variant="morph" size="sm" label="List layout" onChange={(value) => { setList(value); try { window.localStorage.setItem(LAYOUT_KEY, value ? "list" : "grid"); } catch { /* ignore */ } }} />

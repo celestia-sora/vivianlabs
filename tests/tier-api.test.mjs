@@ -637,6 +637,7 @@ function createHarness(options = {}) {
         "@/lib/auth/server": authServer,
         "@/lib/supabase-admin": supabaseAdminMod,
         "@/lib/companion": companion,
+        "@/lib/companion-store": companionStore,
         "@/lib/reset-companion": resetCompanion,
         "next/server": nextServerMod,
       },
@@ -645,6 +646,7 @@ function createHarness(options = {}) {
     consolidate: load(
       "../app/api/memory/consolidate/route.ts",
       {
+        "@/lib/memory-summary": load("../lib/memory-summary.ts", {}, globals),
         "@/lib/auth/server": authServer,
         "@/lib/supabase-admin": supabaseAdminMod,
         "@/lib/companion-store": companionStore,
@@ -658,6 +660,7 @@ function createHarness(options = {}) {
       "../app/api/chat/route.ts",
       {
         "@/lib/chat-stream": load("../lib/chat-stream.ts", {}, globals),
+        "@/lib/chat-deadline": load("../lib/chat-deadline.ts", {}, globals),
         "@/lib/chat-history": chatHistory,
         "@/lib/chat-history-store": chatHistoryStore,
         "@/lib/auth/server": authServer,
@@ -670,6 +673,7 @@ function createHarness(options = {}) {
         "@/lib/user-profile-store": userProfileStoreMod,
         "@/lib/companion-store": companionStore,
         "@/lib/elevenlabs-voice": elevenLabsVoice,
+        "@/lib/memory-summary": load("../lib/memory-summary.ts", {}, globals),
         "@/lib/tts-session-factory": { createTtsSession: () => ({ pushDelta() {}, async finish() {}, abort() {} }) },
         "@/lib/tts-stream-session": { StreamingTtsSession: class { pushDelta() {} async finish() {} abort() {} } },
         "@/lib/supabase-admin": supabaseAdminMod,
@@ -989,7 +993,7 @@ test("/api/chat enforces daily quota regardless of client body.mode, includes ch
   assert.equal(blockedBody.quota.remaining, 0);
   assert.equal(groqCalls, callsBeforeBlocked);
 
-  // Refund check: use another user, fail LLM (504) then empty reply (502), verify slots are refunded
+  // Refund check: use another user, fail LLM (503) then empty reply (502), verify slots are refunded
   h.setUser({ id: "u-refund", email: "refund@example.com" });
   groqMode = "fail";
   const failRes = await h.routes.chat.POST(
@@ -999,7 +1003,8 @@ test("/api/chat enforces daily quota regardless of client body.mode, includes ch
       body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }),
     }),
   );
-  assert.equal(failRes.status, 504);
+  assert.equal(failRes.status, 503);
+  assert.equal((await failRes.json()).code, "CHAT_UNAVAILABLE");
 
   groqMode = "empty";
   const emptyRes = await h.routes.chat.POST(
@@ -1303,4 +1308,45 @@ test("models, scenes, and storage/status enforce free, selected (512 MiB private
   assert.equal(soraStorage.cloudAllowed, true);
   assert.equal(soraStorage.r2.limitBytes, 8_000_000_000);
   assert.equal(soraStorage.supabase.usedBytes, 123456);
+});
+
+test("chat falls back immediately on a long upstream Retry-After", async () => {
+  const calls = [];
+  const h = createHarness({
+    env: { GEMINI_API_KEY: "fixture-gemini" }, initialUser: { id: "u-fallback", email: "fallback@example.test" },
+    fetch: async (url, init) => {
+      assert.equal(typeof init.signal.aborted, "boolean");
+      if (String(url).includes("groq.com")) {
+        calls.push("groq");
+        return Response.json({ error: "quota" }, { status: 429, headers: { "retry-after": "12" } });
+      }
+      if (String(url).includes(":generateContent")) {
+        calls.push("gemini");
+        return Response.json({ candidates: [{ content: { parts: [{ text: "backup reply" }] } }] });
+      }
+      throw new Error("Unexpected provider fixture");
+    },
+  });
+  const response = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }),
+  }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).text, "backup reply");
+  assert.deepEqual(calls, ["groq", "gemini"]);
+});
+
+test("chat reports a provider timeout and refunds an unanswered turn", async () => {
+  const h = createHarness({
+    initialUser: { id: "u-timeout", email: "timeout@example.test" },
+    fetch: async () => { throw new DOMException("fixture", "TimeoutError"); },
+  });
+  const response = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }),
+  }));
+  assert.equal(response.status, 504);
+  assert.equal((await response.json()).code, "CHAT_TIMEOUT");
+  const account = await h.routes.account.GET(new Request("https://vivian.example/api/account"));
+  assert.equal((await account.json()).chatQuota.used, 0);
 });

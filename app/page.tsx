@@ -1,8 +1,8 @@
-﻿import HomeView from "./shell/home";
+import AuthCallbackGate from "./login/callback-gate";
+import HomeRedirect from "./home-redirect";
 
 export const dynamic = "force-dynamic";
 
-// client gates on localStorage token and bounces to /login -> vivianAuth
 export default function Home(): React.JSX.Element {
-  return <HomeView />;
+  return <AuthCallbackGate><HomeRedirect /></AuthCallbackGate>;
 }

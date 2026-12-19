@@ -1785,7 +1785,7 @@
   }
 }
 
-@media (max-width: 760px) and (orientation: portrait) {
+@media (max-width: 540px), (max-width: 760px) and (orientation: portrait) {
   .floating-workspace.menu-window,
   .floating-overlay.is-visible .floating-workspace.menu-window {
     position: fixed;
@@ -1806,13 +1806,24 @@
 
   .menu-window .floating-panel-head {
     min-height: 60px;
-    padding: 12px 16px 12px max(12px, env(safe-area-inset-left));
+    gap: 8px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   }
 
   .menu-window .floating-panel-head > .settings-back {
     position: static;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
     transform: none;
-    margin-right: 4px;
+    margin: 0;
+  }
+
+  .menu-window .floating-panel-head > button:last-child {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    margin-left: 0;
   }
 
   .menu-window .floating-panel-head > div {
@@ -1820,7 +1831,8 @@
   }
 
   .menu-window .floating-panel-body {
-    padding: 16px max(16px, env(safe-area-inset-left)) max(28px, env(safe-area-inset-bottom));
+    padding: 14px max(14px, env(safe-area-inset-right)) 20px max(14px, env(safe-area-inset-left));
+    overscroll-behavior: contain;
   }
 
   .floating-overlay.is-live-preview .floating-workspace.menu-window,

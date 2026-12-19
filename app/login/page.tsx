@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { parseAuthCallback } from "@/lib/auth/callback";
 import { clearAuthToken, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
 
 const VIVIANAUTH_LOGIN_URL = "https://vivianauth.celestiasora.workers.dev/login";
@@ -78,6 +79,7 @@ async function verifySessionToken(token: string): Promise<VerifyOutcome> {
 // never auto-redirect back to vivianAuth on failure (avoids safari redirect loops)
 export default function LoginPage(): React.JSX.Element {
   const [phase, setPhase] = useState<LoginPhase>("checking");
+  const initialCallback = useRef<ReturnType<typeof parseAuthCallback> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,21 +118,24 @@ export default function LoginPage(): React.JSX.Element {
       return;
     }
 
-    const hash = window.location.hash;
-    const match = hash.match(/#token=([^&]+)/);
-    if (match?.[1]) {
-      let token = "";
-      try {
-        token = decodeURIComponent(match[1]);
-      } catch {
-        token = match[1];
-      }
+    // Keep the callback for this mount even after sanitizing browser history.
+    // React may replay the effect before the first outcome has rendered.
+    const callback = initialCallback.current ??= parseAuthCallback(window.location.hash);
+    if (callback.kind !== "none" && window.location.hash) {
       window.history.replaceState(null, "", window.location.pathname);
-      if (!token || !setAuthToken(token)) {
+    }
+
+    if (callback.kind === "invalid" || error === "invalid_callback") {
+      queueMicrotask(() => { if (!cancelled) setPhase("verification_failed"); });
+      return () => { cancelled = true; };
+    }
+
+    if (callback.kind === "token") {
+      if (!setAuthToken(callback.token)) {
         queueMicrotask(() => { if (!cancelled) setPhase("storage_unavailable"); });
         return () => { cancelled = true; };
       }
-      void verifySessionToken(token).then((outcome) => resolveOutcome(outcome, "verification_failed"));
+      void verifySessionToken(callback.token).then((outcome) => resolveOutcome(outcome, "verification_failed"));
       return () => { cancelled = true; };
     }
 

@@ -12,6 +12,7 @@ import { loadModelPreviews, removeModelPreview, saveModelPreview } from "@/lib/m
 import { faceCrop, SNAPSHOT_PREVIEW_PATH, snapshotToBlob } from "@/lib/model-snapshot";
 import { scheduleBackgroundWork } from "@/lib/startup-background";
 import { readChatResponse } from "@/lib/chat-stream";
+import { CHAT_CLIENT_TIMEOUT_MS } from "@/lib/chat-deadline";
 import { AudioStreamingManager, type AudioContextLike } from "@/lib/audio-streaming";
 import { startTiming, finishTiming, cancelTiming, type LocalTiming } from "@/lib/performance";
 import { shouldPauseModelStartup, clearModelLoadState } from "@/lib/model-startup";
@@ -86,6 +87,7 @@ import type { SceneDecision } from "@/lib/scenes";
 import { useMotionValue } from "motion/react";
 import CallScreen from "./shell/call-screen";
 import { BottomTabs } from "./shell/shell";
+import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import CoverflowCarousel, { type CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
 import PagePreloader from "@/components/ui/smoothui/page-preloader";
@@ -137,7 +139,6 @@ const BACKGROUNDS = { day: "/backgrounds/christmas-day-4x3.jpg", night: "/backgr
 const PRESET_SCENE_IMAGES = Object.values(BACKGROUNDS);
 const APP_CODENAME = "None";
 const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-const CHAT_TIMEOUT_MS = 35000;
 // server aborts tts at 14s; small margin so ui never stays stuck
 const TTS_TIMEOUT_MS = 17000;
 const STT_TIMEOUT_MS = 28000;
@@ -162,7 +163,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T) {
   ]).finally(() => { if (timer) window.clearTimeout(timer); });
 }
 
-export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId }: { accountEmail: string; accountId: string }) {
+type VivianView = "companion" | "setting" | "call";
+
+export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId, view = "companion", onCloseCall }: { accountEmail: string; accountId: string; view?: VivianView; onCloseCall?: () => void }) {
+  const isSettings = view === "setting";
+  const callOnly = view === "call";
   const [accountEmail, setAccountEmail] = useState(initialAccountEmail);
   const [accountId, setAccountId] = useState(initialAccountId);
   const [account, setAccount] = useState<AccountSummary | null>(null);
@@ -350,8 +355,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [memories, setMemories] = useState<Memory[]>([]);
   const [recording, setRecording] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
-  const [callOpen, setCallOpen] = useState(false);
-  const [callArmed, setCallArmed] = useState(false);
+  const [callOpen, setCallOpen] = useState(callOnly);
+  const [callArmed, setCallArmed] = useState(callOnly);
   const callOpenRef = useRef(false);
   callOpenRef.current = callOpen;
   const [muted, setMuted] = useState(false);
@@ -360,9 +365,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   // MotionValue avoids 60fps react re-renders
   const micAmplitude = useMotionValue(0);
   const [sttPreview, setSttPreview] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(isSettings);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(isSettings ? "settings" : null);
   const panelRef = useRef<Panel | null>(null);
   const sidebarOpenRef = useRef(false);
   const activeConversationRef = useRef("daily-talk");
@@ -506,7 +511,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [preferencesReady, setPreferencesReady] = useState(false);
   const avatar3d = useAvatar3D({
     enabled: avatarModeReady && avatarMode === "3d",
-    paused: callOpen,
+    paused: callOpen || isSettings,
     accountId,
     preferencesReady,
     canvasRef: canvas3dRef,
@@ -1074,12 +1079,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (event.key !== "Escape") return;
       if (requestModalOpen) { setRequestModalOpen(false); return; }
       if (limitModalOpen) { setLimitModalOpen(false); return; }
-      setPanel(null);
-      setSidebarOpen(false);
+      if (!isSettings) { setPanel(null); setSidebarOpen(false); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen, requestModalOpen, limitModalOpen]);
+  }, [isSettings, sidebarOpen, requestModalOpen, limitModalOpen]);
 
   useEffect(() => {
     const today = new Date().toISOString().slice(0, 10);
@@ -2145,7 +2149,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (streamWatchdog !== undefined) window.clearTimeout(streamWatchdog);
       streamWatchdog = window.setTimeout(() => chatAbort.abort(), ms);
     };
-    armWatchdog(CHAT_TIMEOUT_MS);
+    armWatchdog(CHAT_CLIENT_TIMEOUT_MS);
 
     let streamer: AudioStreamingManager | null = null;
     if (shouldStreamAudio) {
@@ -2921,6 +2925,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     openMenuHub();
   }
   function closeMenu() {
+    if (isSettings) { openMenuHub(); return; }
     panelRef.current = null;
     sidebarOpenRef.current = false;
     setPreviewConversationId(null);
@@ -2935,6 +2940,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   useEffect(() => { panelRef.current = panel; sidebarOpenRef.current = sidebarOpen; }, [panel, sidebarOpen]);
   useEffect(() => {
     try {
+      if (view !== "companion") return;
       const savedPanel = window.sessionStorage.getItem("vivian-open-panel");
       if (savedPanel && ["conversations", "memories", "character", "scenes", "voice", "status", "settings"].includes(savedPanel)) {
         panelRef.current = savedPanel as Panel;
@@ -2947,7 +2953,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     } catch { /* Storage restrictions do not block navigation. */ }
   }, []);
   useEffect(() => {
-    if (!sidebarOpen || !panel || !window.matchMedia("(max-width: 760px)").matches) return;
+    if (isSettings || !sidebarOpen || !panel || !window.matchMedia("(max-width: 760px)").matches) return;
     window.history.pushState({ vivianMenu: true, panel }, "");
     const onHardwareBack = () => {
       if (panelRef.current) {
@@ -2961,7 +2967,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
     window.addEventListener("popstate", onHardwareBack);
     return () => window.removeEventListener("popstate", onHardwareBack);
-  }, [sidebarOpen, panel]);
+  }, [isSettings, sidebarOpen, panel]);
   function selectConversation(conversation: Conversation) {
     if (sending || resettingRef.current || !history.ready) return;
     stopSpeech();
@@ -3030,7 +3036,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     if (!micEnabledRef.current) { micEnabledRef.current = true; setLiveMode(true); void startRecording(); }
   }
   function startCall(fromGesture: boolean) {
-    closeMenu();
+    if (!isSettings) closeMenu();
     closeComposer();
     setCallOpen(true);
     if (fromGesture) connectCall(); else setCallArmed(true);
@@ -3040,6 +3046,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     setCallArmed(false);
     stopSpeech();
     if (micEnabledRef.current) { micEnabledRef.current = false; setLiveMode(false); stopRecording(); }
+    onCloseCall?.();
   }
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -3058,8 +3065,16 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     ? avatar3d.isBusy
     : (startupModelPending || modelSwitchPending || modelStatus === "loading");
 
-  return <main className={`companion-shell${callOpen ? " is-calling" : ""}`}>
-    <PagePreloader
+  const callOverlay = callOpen ? (
+    <CallScreen name="Vivian" armed={callArmed} listening={liveMode} speaking={speaking} thinking={sending}
+      speakerOn={!muted} onConnect={connectCall} onToggleMic={toggleRecording}
+      onToggleSpeaker={() => setMuted((value) => { const next = !value; if (next) stopSpeech(); return next; })}
+      onEnd={endCall} />
+  ) : null;
+  if (callOnly) return callOverlay;
+
+  return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}`}>
+    {!isSettings && <><PagePreloader
       active={avatarLoading}
       variant="words"
       background="bg-background/90 backdrop-blur-sm"
@@ -3107,72 +3122,65 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           }}
         />
       </div>
-      <div className="speech-stack">
-        <KineticText store={userKinetic} variant="user" label="เธอพูดว่า" />
-        {sttPreview && <div className="speech-preview"><small>เธอพูดว่า</small>{sttPreview}</div>}
-        <output className={`vivian-speech ${sending && !speaking && !showKinetic ? "is-thinking" : ""}`} aria-live="polite">
-          {showKinetic
-            ? <><KineticText store={vivianKinetic} variant="vivian" /><span className="sr-only">{lastVivianMessage}</span></>
-            : sending && !speaking
-            ? <span className="speech-transition" key="thinking"><span>Vivian กำลังนึกคำอยู่</span><span className="thinking-dots" aria-hidden="true"><i/><i/><i/></span></span>
-            : !sending
-              ? <span className="speech-transition" key={lastVivianMessage}>{lastVivianMessage}</span>
-              : null}
-        </output>
-      </div>
       {errorNotice && <button className="error-notice" type="button" onClick={() => setErrorNotice(null)}>{errorNotice} ×</button>}
-      {attachedImage && (
-        <div className="attachment-preview" aria-label="รูปที่แนบมา">
-          <img src={attachedImage} alt="ตัวอย่างรูปที่แนบ" />
-          <span>แนบรูปเรียบร้อย</span>
-          <button type="button" onClick={() => setAttachedImage(null)} aria-label="ลบรูป">×</button>
+      <div className="companion-conversation">
+        <div className="speech-stack">
+          <KineticText store={userKinetic} variant="user" label="เธอพูดว่า" />
+          {sttPreview && <div className="speech-preview"><small>เธอพูดว่า</small>{sttPreview}</div>}
+          <output className={`vivian-speech ${sending && !speaking && !showKinetic ? "is-thinking" : ""}`} aria-live="polite">
+            {showKinetic
+              ? <><KineticText store={vivianKinetic} variant="vivian" /><span className="sr-only">{lastVivianMessage}</span></>
+              : sending && !speaking
+              ? <span className="speech-transition" key="thinking"><span>Vivian กำลังนึกคำอยู่</span><span className="thinking-dots" aria-hidden="true"><i/><i/><i/></span></span>
+              : !sending
+                ? <span className="speech-transition" key={lastVivianMessage}>{lastVivianMessage}</span>
+                : null}
+          </output>
         </div>
-      )}
-      {attachedFile && (
-        <div className="attachment-preview is-file" aria-label="ไฟล์ที่แนบมา">
-          <span className="attachment-file-badge" aria-hidden="true">ไฟล์</span>
-          <span>{attachedFile.name} · {Math.max(1, Math.round(attachedFile.size / 1024))} KB</span>
-          <button type="button" onClick={() => setAttachedFile(null)} aria-label="ลบไฟล์">×</button>
+
+        {(attachedImage || attachedFile) && <div className="companion-attachments">
+          {attachedImage && (
+            <div className="attachment-preview" aria-label="รูปที่แนบมา">
+              <img src={attachedImage} alt="ตัวอย่างรูปที่แนบ" />
+              <span>แนบรูปเรียบร้อย</span>
+              <button type="button" onClick={() => setAttachedImage(null)} aria-label="ลบรูป">×</button>
+            </div>
+          )}
+          {attachedFile && (
+            <div className="attachment-preview is-file" aria-label="ไฟล์ที่แนบมา">
+              <span className="attachment-file-badge" aria-hidden="true">ไฟล์</span>
+              <span>{attachedFile.name} · {Math.max(1, Math.round(attachedFile.size / 1024))} KB</span>
+              <button type="button" onClick={() => setAttachedFile(null)} aria-label="ลบไฟล์">×</button>
+            </div>
+          )}
+        </div>}
+        <div className="orb-dock">
+          <form className="composer-pill is-open" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
+            <button className="circle-control" type="button" onClick={() => fileInputRef.current?.click()} aria-label="แนบรูปหรือไฟล์"><Plus size={22} aria-hidden="true"/></button>
+            <input
+              value={message}
+              enterKeyHint="send"
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                  event.preventDefault();
+                  void sendMessage();
+                }
+              }}
+              placeholder={recording ? "กำลังฟังอยู่... พูดจบแล้วส่งเลย" : liveMode ? "Live Mode เปิดอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "ส่งข้อความถึง Vivian"}
+              aria-label="ข้อความถึง Vivian"
+              title="Ctrl + Enter เพื่อส่ง"
+            />
+            <button className={`circle-control${liveMode || recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-pressed={liveMode} aria-label={liveMode ? "ปิด Live Mode (หยุดฟังต่อเนื่อง)" : "เปิด Live Mode (พูดจบส่งเลย)"}><Icon name={liveMode || recording ? "micOff" : "mic"} size={20}/></button>
+            <button className="send-text" type="submit" disabled={sending || !history.ready || (!message.trim() && !attachedImage && !attachedFile)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
+          </form>
+          <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
         </div>
-      )}
-      <div className="orb-dock">
-        <form className="composer-pill is-open" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
-          <button className="circle-control" type="button" onClick={() => fileInputRef.current?.click()} aria-label="แนบรูปหรือไฟล์"><Plus size={22} aria-hidden="true"/></button>
-          <input
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                void sendMessage();
-              }
-            }}
-            placeholder={recording ? "กำลังฟังอยู่... พูดจบแล้วส่งเลย" : liveMode ? "Live Mode เปิดอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "ส่งข้อความถึง Vivian"}
-            aria-label="ข้อความถึง Vivian"
-            title="Ctrl + Enter เพื่อส่ง"
-          />
-          <button className={`circle-control${liveMode || recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-pressed={liveMode} aria-label={liveMode ? "ปิด Live Mode (หยุดฟังต่อเนื่อง)" : "เปิด Live Mode (พูดจบส่งเลย)"}><Icon name={liveMode || recording ? "micOff" : "mic"} size={20}/></button>
-          <button className="send-text" type="submit" disabled={sending || !history.ready || (!message.trim() && !attachedImage)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
-        </form>
-        <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
       </div>
-    </section>
+    </section></>}
     <BottomTabs className="vs-tabs-overlay" />
-    {callOpen && (
-      <CallScreen
-        name="Vivian"
-        armed={callArmed}
-        listening={liveMode}
-        speaking={speaking}
-        thinking={sending}
-        speakerOn={!muted}
-        onConnect={connectCall}
-        onToggleMic={toggleRecording}
-        onToggleSpeaker={() => setMuted((value) => { const next = !value; if (next) stopSpeech(); return next; })}
-        onEnd={endCall}
-      />
-    )}
-    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen}>
+    {callOverlay}
+    <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${!isSettings && sidebarOpen && panel === "character" && (characterTab === "expression" || characterTab === "pose") ? " is-live-preview" : ""}`} aria-hidden={!sidebarOpen || callOpen} inert={!sidebarOpen || callOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={closeMenu} aria-label="ปิดเมนู" />
       <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
         <section className="floating-panel" role="dialog" aria-modal={!(panel === "character" && (characterTab === "expression" || characterTab === "pose"))} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
@@ -3275,7 +3283,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               </p>
             </div>
             {panel === "character" && (characterTab === "expression" || characterTab === "pose") && <span className="live-preview-badge">พรีวิวสด</span>}
-            <button type="button" onClick={closeNavigation} aria-label="ปิดเมนู"><Icon name="close" size={18}/></button>
+            {isSettings
+              ? <button type="button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={20} aria-hidden="true" /></button>
+              : <button type="button" onClick={closeNavigation} aria-label="ปิดเมนู"><Icon name="close" size={18}/></button>}
           </div>
           {((avatarMode === "3d" ? avatar3d.modelImporting : modelImporting) && panel === "character") && (() => {
             const pct = avatarMode === "3d" ? avatar3d.displayedImportPercent : displayedImportPercent;
@@ -3729,6 +3739,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             })()}
              {panel === "status" && <StorageStatusPanel account={account} onRequestSelected={() => setRequestModalOpen(true)}/>}
               {panel === "settings" && <>
+                <VivianThemeSetting />
                 <TierSettingsCard account={account} accountEmail={accountEmail} accountId={accountId} loading={accountLoading} onOpenRequest={() => setRequestModalOpen(true)} />
                 <UserProfileSettingsCard
                   profile={userProfile}

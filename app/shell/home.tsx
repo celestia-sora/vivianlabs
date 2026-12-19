@@ -8,6 +8,7 @@ import AIReasoning from "@/components/ui/smoothui/ai-reasoning";
 import AIArtifact from "@/components/ui/smoothui/ai-artifact";
 import { authFetch } from "@/lib/auth/fetch";
 import { readChatResponse } from "@/lib/chat-stream";
+import { CHAT_CLIENT_TIMEOUT_MS } from "@/lib/chat-deadline";
 import { historyMessage } from "@/lib/chat-history";
 import { startPcmCapture, type PcmCapture } from "@/lib/pcm-capture";
 import { ScribeRealtimeClient } from "@/lib/scribe-realtime";
@@ -16,7 +17,6 @@ import type { SpeechLanguage } from "@/lib/voice-preferences";
 
 const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAYS_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
-const CHAT_TIMEOUT_MS = 35000;
 
 interface ChatPayload { text?: string; error?: string; code?: string }
 
@@ -36,7 +36,7 @@ function renderText(text: string) {
 }
 
 function HomeChat() {
-  const { history, setBusy } = useShell();
+  const { history, setBusy, calling } = useShell();
   const { language } = useVoicePreferences();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +63,7 @@ function HomeChat() {
     setSending(true); setBusy(true); setError(null);
     const abort = new AbortController();
     abortRef.current = abort;
-    const timer = window.setTimeout(() => abort.abort(), CHAT_TIMEOUT_MS);
+    const timer = window.setTimeout(() => abort.abort(), CHAT_CLIENT_TIMEOUT_MS);
     try {
       const response = await authFetch("/api/chat", {
         method: "POST",
@@ -91,7 +91,9 @@ function HomeChat() {
       const code = caught instanceof Error ? caught.message : "";
       const notice = code.includes("RATE_LIMITED") ? (thai ? "รัวแชตเกินไปแล้ว พักแป๊บนะ" : "Too many messages, take a short break.")
         : code === "QUOTA_EXCEEDED" ? (thai ? "โควตาข้อความวันนี้หมดแล้ว ดูแพ็กเกจที่หน้า More" : "Chat quota reached. See your plan in More.")
-        : (thai ? "ส่งไม่สำเร็จ ลองใหม่อีกครั้งนะ" : "Could not send. Please try again.");
+        : code === "CHAT_TIMEOUT" || abort.signal.aborted ? (thai ? "Vivian ตอบไม่ทัน ข้อความยังอยู่ในแชตนะ" : "Vivian took too long. Your message is still in the chat.")
+        : code === "CHAT_UNAVAILABLE" ? (thai ? "Vivian ยังตอบไม่ได้ตอนนี้ ลองใหม่อีกสักพักนะ" : "Vivian is temporarily unavailable. Try again in a moment.")
+        : (thai ? "ยังส่งไม่สำเร็จ ข้อความยังอยู่ในแชตนะ" : "Could not send. Your message is still in the chat.");
       setError(notice);
     } finally {
       window.clearTimeout(timer);
@@ -125,7 +127,7 @@ function HomeChat() {
         <HomeComposer
           placeholder={placeholder}
           language={language}
-          disabled={!history.ready}
+          disabled={!history.ready || calling}
           sending={sending}
           onSubmit={(value) => void send(value)}
         />
@@ -188,6 +190,9 @@ function HomeComposer({
   const [dictating, setDictating] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const { setMicBusy } = useShell();
+  useEffect(() => { setMicBusy(dictating || transcribing); }, [dictating, setMicBusy, transcribing]);
+  useEffect(() => () => setMicBusy(false), [setMicBusy]);
 
   const draftRef = useRef("");
   const dictatingRef = useRef(false);
@@ -475,6 +480,7 @@ function HomeComposer({
       >
         <input
           value={draft}
+          enterKeyHint="send"
           onChange={(event) => {
             const next = event.target.value;
             setDraft(next);
