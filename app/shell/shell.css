@@ -457,3 +457,218 @@
 @media (prefers-reduced-motion: reduce) {
   :is(.vs-round, .vs-tab, .vs-card, .vs-drawer-panel, .vs-drawer-scrim) { transition: none; }
 }
+
+/* Frost app chrome, not the message bubbles, cards, or backdrop scrim.
+   The solid defaults also cover browsers that cannot sample the backdrop. */
+:root {
+  --vs-glass-control: var(--vs-surface);
+  --vs-glass-rail: var(--vs-bg);
+  --vs-glass-drawer: var(--vs-bg);
+  --vs-glass-highlight: transparent;
+  --vs-glass-filter: none;
+  --vs-glass-overlap: 0px;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --vs-glass-control: rgb(255 255 255 / .89);
+    --vs-glass-rail: rgb(248 248 248 / .91);
+    --vs-glass-drawer: rgb(248 248 248 / .90);
+    --vs-glass-highlight: rgb(255 255 255 / .80);
+    --vs-glass-filter: blur(12px) saturate(115%);
+    --vs-glass-overlap: 18px;
+  }
+
+  [data-vivian-theme="dark"] {
+    --vs-glass-control: rgb(34 34 37 / .88);
+    --vs-glass-rail: rgb(21 21 23 / .89);
+    --vs-glass-drawer: rgb(21 21 23 / .89);
+    --vs-glass-highlight: rgb(255 255 255 / .11);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root, [data-vivian-theme="dark"] {
+    --vs-glass-control: var(--vs-surface);
+    --vs-glass-rail: var(--vs-bg);
+    --vs-glass-drawer: var(--vs-bg);
+    --vs-glass-highlight: transparent;
+    --vs-glass-filter: none;
+    --vs-glass-overlap: 0px;
+  }
+}
+
+/* Let scrolling content move under a short strip of glass. Matching padding
+   keeps the first and last rows clear of the chrome at the scroll limits. */
+.vs-chat:not(.is-empty), .vs-more {
+  margin-block: calc(0px - var(--vs-glass-overlap));
+  scroll-padding-block: var(--vs-glass-overlap);
+}
+
+.vs-chat:not(.is-empty) {
+  padding-block: calc(8px + var(--vs-glass-overlap)) calc(10px + var(--vs-glass-overlap));
+}
+
+.vs-more {
+  padding-block: calc(20px + var(--vs-glass-overlap)) calc(12px + var(--vs-glass-overlap));
+}
+
+.vs-page > .vs-header, .vs-tabs-overlay { background: var(--vs-bg); }
+
+/* Replace the old 22px composer blur rather than applying another one. */
+.vs-composer .composer-pill, .companion-conversation .composer-pill {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.vs-page:has(.vs-chat:not(.is-empty), .vs-more) :is(.vs-composer, .vs-more-search-rail) {
+  z-index: 1;
+  background: linear-gradient(to bottom, transparent, var(--vs-bg) 68%);
+}
+
+/* Drawer and call make their background inert; those surfaces stop filtering
+   while a different foreground layer is displayed. */
+.vs-page:has(.vs-chat:not(.is-empty), .vs-more):not([inert]) > .vs-header:not([inert]) {
+  background: var(--vs-glass-rail);
+  -webkit-backdrop-filter: var(--vs-glass-filter);
+  backdrop-filter: var(--vs-glass-filter);
+}
+
+.vs-page:not([inert]) > .vs-body:not([inert]) :is(.vs-composer .composer-pill, .vs-more-search) {
+  background: var(--vs-glass-control);
+  box-shadow: inset 0 1px var(--vs-glass-highlight), var(--vs-shadow);
+  -webkit-backdrop-filter: var(--vs-glass-filter);
+  backdrop-filter: var(--vs-glass-filter);
+}
+
+.vs-drawer.is-open .vs-drawer-panel {
+  background: var(--vs-glass-drawer);
+  box-shadow: inset -1px 0 var(--vs-glass-highlight), var(--vs-shadow);
+  -webkit-backdrop-filter: var(--vs-glass-filter);
+  backdrop-filter: var(--vs-glass-filter);
+}
+
+/* The avatar is rendered behind these individual glass surfaces. More of its
+   color can show through on the stage than under the quiet Chat chrome. */
+.companion-shell {
+  --vs-scene-control: var(--vs-surface);
+  --vs-scene-caption: var(--vs-surface);
+  --vs-scene-rail: var(--vs-bg);
+  --vs-scene-highlight: transparent;
+  --vs-scene-active: rgb(23 34 51 / .11);
+  --vs-scene-muted: #283446;
+  --vs-scene-action: #064b73;
+  --vs-scene-filter: none;
+}
+
+[data-vivian-theme="dark"] .companion-shell {
+  --vs-scene-active: rgb(245 249 255 / .15);
+  --vs-scene-muted: #edf3ff;
+  --vs-scene-action: #e0f3ff;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .companion-shell {
+    --vs-scene-control: rgb(247 250 255 / .67);
+    --vs-scene-caption: rgb(249 249 255 / .72);
+    --vs-scene-rail: rgb(246 249 253 / .65);
+    --vs-scene-highlight: rgb(255 255 255 / .66);
+    --vs-scene-filter: blur(16px) saturate(130%);
+  }
+
+  [data-vivian-theme="dark"] .companion-shell {
+    --vs-scene-control: rgb(22 27 38 / .69);
+    --vs-scene-caption: rgb(22 27 38 / .73);
+    --vs-scene-rail: rgb(19 24 34 / .69);
+    --vs-scene-highlight: rgb(255 255 255 / .20);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .companion-shell, [data-vivian-theme="dark"] .companion-shell {
+    --vs-scene-control: var(--vs-surface);
+    --vs-scene-caption: var(--vs-surface);
+    --vs-scene-rail: var(--vs-bg);
+    --vs-scene-highlight: transparent;
+    --vs-scene-filter: none;
+  }
+}
+
+.companion-stage :is(.companion-menu-button, .brand-menu, .companion-call, .companion-conversation .composer-pill),
+.companion-stage .companion-conversation .speech-stack:has(.speech-preview, .kinetic-text:not(.is-empty), .speech-transition:not(:empty)) {
+  border: 1px solid var(--vs-border);
+  background: var(--vs-scene-control);
+  color: var(--vs-fg);
+  box-shadow: inset 0 1px var(--vs-scene-highlight), var(--vs-shadow);
+  -webkit-backdrop-filter: var(--vs-scene-filter);
+  backdrop-filter: var(--vs-scene-filter);
+}
+
+.companion-stage :is(.companion-menu-button, .brand-menu, .companion-call) {
+  border-radius: 999px;
+}
+
+.companion-stage .brand-menu:hover { background: var(--vs-scene-control); }
+
+.companion-stage .companion-call.is-on {
+  color: var(--vs-scene-action);
+  box-shadow: inset 0 0 0 2px var(--vs-scene-action), var(--vs-shadow);
+}
+
+.companion-stage .companion-conversation .speech-stack:has(.speech-preview, .kinetic-text:not(.is-empty), .speech-transition:not(:empty)) {
+  padding: 8px 12px;
+  border-radius: 17px;
+  background: var(--vs-scene-caption);
+}
+
+.companion-stage .speech-stack :is(.vivian-speech, .speech-preview, .kinetic-text),
+.companion-stage .companion-conversation .composer-pill :is(input, .circle-control:not(.is-recording)) { color: var(--vs-fg); }
+
+.companion-stage .speech-stack :is(.speech-preview small, .kinetic-label),
+.companion-stage .companion-conversation .composer-pill input::placeholder {
+  color: var(--vs-scene-muted);
+  opacity: 1;
+}
+
+.companion-shell:not(.is-settings-surface, .is-calling) > .vs-tabs-overlay {
+  background: var(--vs-scene-rail);
+  -webkit-backdrop-filter: var(--vs-scene-filter);
+  backdrop-filter: var(--vs-scene-filter);
+}
+
+.companion-shell:not(.is-settings-surface) > .vs-tabs-overlay .vs-tab {
+  color: var(--vs-scene-muted);
+}
+
+.companion-shell:not(.is-settings-surface) > .vs-tabs-overlay .vs-tab.is-active {
+  background: var(--vs-scene-active);
+  color: var(--vs-fg);
+}
+
+/* Only the foreground drawer is frosted while it is open. Opaque modal
+   panels and the call screen also turn off the glass behind them. */
+.companion-stage[inert],
+.companion-shell:has(> .floating-overlay.is-visible:not(.is-live-preview), > .chat-backdrop) > :is(.companion-stage, .vs-tabs-overlay),
+.companion-shell > .vs-tabs-overlay[inert] {
+  --vs-scene-filter: none;
+}
+
+.companion-stage[inert] :is(.camera-pip, .attachment-preview, .error-notice),
+.companion-shell:has(> .floating-overlay.is-visible:not(.is-live-preview), > .chat-backdrop) > .companion-stage :is(.camera-pip, .attachment-preview, .error-notice) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .companion-stage :is(.camera-pip, .attachment-preview, .error-notice) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Keep focused glass controls just as clear as their opaque counterparts. */
+.vs-page:not([inert]) > .vs-body:not([inert]) .vs-composer .composer-pill:focus-within,
+.companion-stage:not([inert]) .companion-conversation .composer-pill:focus-within {
+  outline: 2px solid var(--vs-accent);
+  outline-offset: -1px;
+}
