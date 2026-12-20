@@ -14,7 +14,7 @@ test("Next route verifies Vivian bearer, hides non-owner, honors origin, exact c
     }}]});
   const env={NODE_ENV:"production",VERCEL_ENV:"production",VIVIAN_TASKS_PROD_ENABLED:"1",VIVIAN_TASKS_OWNER_EMAIL:"owner@example.test",
     VIVIAN_TASKS_OAUTH_CLIENT_ID:"demo-1234.apps.googleusercontent.com",VIVIAN_TASKS_OAUTH_CLIENT_SECRET:"fixture-only-secret",VIVIAN_TASKS_VAULT_KEY:randomBytes(32).toString("base64"),
-    VIVIANAUTH_URL:"https://auth.example.test",VIVIAN_INTERNAL_TOKEN:"synthetic-only",DEV_BYPASS_LOGIN:"false",NEXT_PUBLIC_DEV_BYPASS_LOGIN:"false"};
+    VIVIAN_TASKS_OAUTH_PERSONAL_MODE:"0",VIVIAN_TASKS_PERSONAL_CLIENT_ID:"",VIVIAN_TASKS_PERSONAL_CLIENT_SECRET:"",VIVIANAUTH_URL:"https://auth.example.test",VIVIAN_INTERNAL_TOKEN:"synthetic-only",DEV_BYPASS_LOGIN:"false",NEXT_PUBLIC_DEV_BYPASS_LOGIN:"false"};
   const prior=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));const native=globalThis.fetch;
   const {exports:route}=(()=>{const m={exports:{}};new Function("require","module","exports",compiled.outputFiles[0].text)(require,m,m.exports);return m;})();
   const base="https://vivianlabs.vercel.app";let dbWrites=0, row=null;
@@ -57,5 +57,16 @@ test("Next route verifies Vivian bearer, hides non-owner, honors origin, exact c
     assert.deepEqual(await (await make("status","owner")).json(),{connected:false});
     const stale=await route.GET(new Request(base+"/api/google/tasks/callback?state=invalid",{headers:{host:"vivianlabs.vercel.app"}}),{params:Promise.resolve({action:"callback"})});
     assert.equal(stale.status,303);assert.equal(stale.headers.get("location"),base+"/integrations/google-tasks?oauth=cancelled");
+    process.env.VIVIAN_TASKS_OAUTH_PERSONAL_MODE="1";
+    assert.equal((await make("start","owner")).status,404);
+    process.env.VIVIAN_TASKS_PERSONAL_CLIENT_ID="separate-personal.apps.googleusercontent.com";
+    process.env.VIVIAN_TASKS_PERSONAL_CLIENT_SECRET="never-exposed-personal-fixture";
+    assert.equal((await make("start","other")).status,404);
+    const personalStart=await make("start","owner");assert.equal(personalStart.status,200);
+    const p=await personalStart.text();assert.equal(p.includes(process.env.VIVIAN_TASKS_PERSONAL_CLIENT_SECRET),false);
+    const personalAuth=new URL(JSON.parse(p).url);
+    assert.equal(personalAuth.searchParams.get("client_id"),process.env.VIVIAN_TASKS_PERSONAL_CLIENT_ID);
+    assert.equal(personalAuth.searchParams.get("redirect_uri"),auth.searchParams.get("redirect_uri"));
+    assert.equal(personalAuth.searchParams.get("scope"),auth.searchParams.get("scope"));
   }finally{globalThis.fetch=native;delete globalThis.__syntheticTasksDb;for(const[k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });

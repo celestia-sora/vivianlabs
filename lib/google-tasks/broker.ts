@@ -9,11 +9,12 @@ export type Store = {
   remove(filter: Partial<Row>): Promise<void>;
 };
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const SEVEN_DAYS = 7*86400_000;
+const DAY = 86400_000;
+const TESTING_CAP = 7*DAY, PERSONAL_CAP = 90*DAY;
 const REFRESH_LOCK = 15_000;
 const NETWORK_TIMEOUT = 5_000;
 const net = () => ({redirect:"error",cache:"no-store",signal:AbortSignal.timeout(NETWORK_TIMEOUT)} as const);
-const context = (r: Row, c: Config) => JSON.stringify([CALLBACK,c.clientId,c.email,r.owner_id,r.txn,r.session_hash,r.browser_hash,r.phase,new Date(r.expires_at).getTime()]);
+const context = (r: Row, c: Config) => JSON.stringify([CALLBACK,c.clientId,c.email,r.owner_id,r.txn,r.session_hash,r.browser_hash,r.phase,new Date(r.expires_at).getTime(),...(c.personalMode ? ["google-personal-v1"] : [])]);
 export class Failure extends Error { code: string; constructor(code: string) { super(code); this.code=code; } }
 const fail = (code: string): never => { throw new Failure(code); };
 type Payload = { v: 1; access: string; accessAt: number; refresh: string; waitUntil: number };
@@ -28,7 +29,7 @@ function grantExpiry(t: Record<string, unknown>, issuedAt: number, limit: number
   if (!Object.hasOwn(t,"refresh_token_expires_in")) return limit;
   const sec = t.refresh_token_expires_in;
   if (typeof sec !== "number" || !Number.isSafeInteger(sec) || sec < 1) return fail("unavailable");
-  return Math.min(limit,issuedAt+Math.min(sec,604800)*1000);
+  return Math.min(limit,issuedAt+Math.min(sec,PERSONAL_CAP/1000)*1000);
 }
 export function broker(c: Config, db: Store, fetcher: typeof fetch = fetch, now = Date.now) {
   const active = (r: Row) => Date.parse(r.expires_at) > now()+2000;
@@ -73,7 +74,7 @@ export function broker(c: Config, db: Store, fetcher: typeof fetch = fetch, now 
       if (!t || !exactGrant(t.scope)) return fail("scope");
       const accessAt=accessExpiry(t,issuedAt);
       if (!credential(t.refresh_token)) return fail("consent");
-      const deadline=grantExpiry(t,issuedAt,issuedAt+SEVEN_DAYS);
+      const deadline=grantExpiry(t,issuedAt,issuedAt+(c.personalMode ? PERSONAL_CAP : TESTING_CAP));
       const who=await fetcher("https://openidconnect.googleapis.com/v1/userinfo",{...net(),headers:{Authorization:"Bearer "+t.access_token}});
       if (!who.ok) return fail("provider");
       const id=await who.json();

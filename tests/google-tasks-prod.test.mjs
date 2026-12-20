@@ -20,6 +20,14 @@ async function pending(options){const db=store(),b=broker(c,db,provider(options)
 test("strict production config: preview/dev/bypass/missing or malformed vault key disabled",()=>{
   for(const v of [{NODE_ENV:"development"},{VERCEL_ENV:"preview"},{VIVIAN_TASKS_PROD_ENABLED:"0"},{DEV_BYPASS_LOGIN:"true"},{NEXT_PUBLIC_DEV_BYPASS_LOGIN:"true"},{VIVIAN_TASKS_VAULT_KEY:"secret"},{VIVIAN_TASKS_OWNER_EMAIL:""}])assert.equal(config({...env,...v}),null);
   assert.ok(c);
+  assert.equal(c.personalMode,false);
+  assert.equal(config({...env,VIVIAN_TASKS_OAUTH_PERSONAL_MODE:"true"}).personalMode,false);
+  const personalEnv={...env,VIVIAN_TASKS_OAUTH_PERSONAL_MODE:"1",VIVIAN_TASKS_PERSONAL_CLIENT_ID:"personal-test.apps.googleusercontent.com",VIVIAN_TASKS_PERSONAL_CLIENT_SECRET:"different-fixture-secret"};
+  assert.equal(config({...env,VIVIAN_TASKS_OAUTH_PERSONAL_MODE:"1"}),null);
+  assert.equal(config({...personalEnv,VIVIAN_TASKS_PERSONAL_CLIENT_SECRET:undefined}),null);
+  assert.equal(config({...personalEnv,VIVIAN_TASKS_PERSONAL_CLIENT_ID:env.VIVIAN_TASKS_OAUTH_CLIENT_ID}),null);
+  const p=config(personalEnv);assert.equal(p.personalMode,true);assert.equal(p.clientId,personalEnv.VIVIAN_TASKS_PERSONAL_CLIENT_ID);assert.equal(p.secret,personalEnv.VIVIAN_TASKS_PERSONAL_CLIENT_SECRET);
+  const rollback=config({...personalEnv,VIVIAN_TASKS_OAUTH_PERSONAL_MODE:"0"});assert.equal(rollback.clientId,env.VIVIAN_TASKS_OAUTH_CLIENT_ID);assert.equal(rollback.secret,env.VIVIAN_TASKS_OAUTH_CLIENT_SECRET);
 });
 test("requires real, confirmed Vivian identity and the one exact owner; no tier-wide permission",()=>{
   for(const x of [{id:""},{email:"another@example.test"},{email_confirmed_at:null},{is_anonymous:true},{id:"dev-local-preview"}])assert.equal(owner(c,{...u,...x},"session"),null);

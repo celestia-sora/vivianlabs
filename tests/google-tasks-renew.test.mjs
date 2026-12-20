@@ -6,7 +6,7 @@ import {config,owner,SCOPES,seal,CALLBACK} from "../lib/google-tasks/policy.ts";
 const c=config({NODE_ENV:"production",VERCEL_ENV:"production",VIVIAN_TASKS_PROD_ENABLED:"1",VIVIAN_TASKS_OWNER_EMAIL:"owner@example.test",VIVIAN_TASKS_OAUTH_CLIENT_ID:"test-client.apps.googleusercontent.com",VIVIAN_TASKS_OAUTH_CLIENT_SECRET:"test-secret-000",VIVIAN_TASKS_VAULT_KEY:randomBytes(32).toString("base64")});
 const a=owner(c,{id:"fixture-owner",email:c.email,email_confirmed_at:"verified"},"old-vivian-session");
 const hour=3_600_000, day=24*hour;
-async function fixture(handler,initialTokenExtra={}) {
+async function fixture(handler,initialTokenExtra={},cfg=c) {
   let now=Date.parse("2026-12-20T06:00:00Z"), row=null, requests=[];
   const tick=(ms)=>{now+=ms;};
   const matches=f=>row && Object.entries(f).every(([k,v])=>row[k]===v);
@@ -24,7 +24,7 @@ async function fixture(handler,initialTokenExtra={}) {
     requests.push(fields.get("refresh_token"));
     return handler(fields.get("refresh_token"),requests.length);
   };
-  const b=broker(c,store,fetcher,()=>now);
+  const b=broker(cfg,store,fetcher,()=>now);
   const s=await b.start(a);
   const p=new URL(s.url).searchParams;assert.equal(p.get("access_type"),"offline");assert.ok(p.get("prompt").includes("consent"));
   assert.ok(await b.returned(new URLSearchParams({code:"fixture-code",state:p.get("state")}),s.binder));
@@ -110,4 +110,37 @@ test("a late database claim cannot start a provider request past the lock budget
   f.store.advance=async (...args)=>{const ok=await advance(...args);f.tick(11_000);return ok;};
   await assert.rejects(f.b.lease(a),error=>error.code==="retry");
   assert.equal(f.requests.length,0);
+});
+test("Personal grants survive day seven but not Vivian's absolute ninety-day window",async()=>{
+  const personal={...c,personalMode:true};
+  const f=await fixture(()=>good("personal-rotated-refresh"),{},personal);
+  assert.equal(Date.parse(f.row.expires_at)-f.now(),90*day);
+  f.tick(day*8);
+  assert.equal(await f.b.status(a),true);assert.equal(f.requests.length,0);
+  assert.equal((await f.b.lease(a)).accessToken,"synthetic-renewed-access");assert.equal(f.requests.length,1);
+  f.tick(day*82);assert.equal(await f.b.lease(a),null);assert.equal(f.requests.length,1);
+});
+test("Personal honors shorter expiry at original consent and on rotation",async()=>{
+  const personal={...c,personalMode:true};
+  const f=await fixture(()=>Response.json({token_type:"Bearer",expires_in:3600,access_token:"personal-rotated-access",
+    refresh_token_expires_in:2*86400}),{refresh_token_expires_in:30*86400},personal);
+  assert.equal(Date.parse(f.row.expires_at)-f.now(),30*day);
+  f.tick(day*8);assert.ok(await f.b.lease(a));
+  assert.equal(Date.parse(f.row.expires_at)-f.now(),2*day);
+  f.tick(2*day);assert.equal(await f.b.lease(a),null);assert.equal(f.requests.length,1);
+});
+test("mode and client changes cannot reuse existing grants or consume pending OAuth codes",async()=>{
+  const personal={...c,personalMode:true},never=()=>assert.fail("must not contact provider");
+  const f=await fixture(never);
+  assert.equal(await f.b.status(a),true);
+  assert.equal(await broker(personal,f.store,never,f.now).lease(a),null);
+  const pf=await fixture(never,{},personal);
+  assert.equal(await broker(c,pf.store,never,pf.now).lease(a),null);
+  assert.equal(await broker({...personal,clientId:"different.apps.googleusercontent.com"},pf.store,never,pf.now).lease(a),null);
+  const s=await f.b.start(a),params=new URLSearchParams({code:"fixture-code",state:new URL(s.url).searchParams.get("state")});
+  const swap=broker(personal,f.store,never,f.now);
+  await assert.rejects(swap.returned(params,s.binder));assert.equal(await swap.status(a),false);
+  assert.ok(await f.b.returned(params,s.binder));
+  await assert.rejects(swap.finish(a,s.binder));assert.equal(await swap.status(a),false);
+  assert.equal(pf.requests.length+f.requests.length,0);
 });

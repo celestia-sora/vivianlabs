@@ -20,12 +20,13 @@ const words={
   more:["ยังมีงานอีกใน Google Tasks","More tasks are available in Google Tasks.","Google Tasks に他のタスクがあります。","Google Tasks에 다른 작업이 더 있어요.","更多任务请在 Google Tasks 中查看。"],
   ready:["เชื่อมแล้ว · อ่านอย่างเดียว","Connected · read-only","接続済み · 読み取り専用","연결됨 · 읽기 전용","已连接 · 只读"],
   testing:["Google ยังอยู่ในโหมดทดสอบ ต้องเชื่อมใหม่ทุก 7 วัน หรือเร็วกว่านั้นถ้าสิทธิ์ถูกยกเลิก","Google is in testing mode. Reconnect every 7 days, or sooner if access is revoked.","Google はテストモードです。7日ごと、またはアクセスが取り消された場合に再接続してください。","Google은 테스트 모드예요. 7일마다 또는 권한이 취소되면 다시 연결하세요.","Google 目前处于测试模式。请每 7 天重新连接；如果访问权被撤销，请提前重连。"],
+  personal:["โหมดส่วนตัวสำหรับเจ้าของบัญชีเท่านั้น Vivian ให้เชื่อมได้นานสูงสุด 90 วัน ถ้า Google ตัดสิทธิ์ก่อน ให้เชื่อมใหม่อีกครั้ง","Personal mode is for the owner only. Vivian keeps the connection for up to 90 days. Reconnect sooner if Google ends access.","個人モードはアカウント所有者専用です。Vivian での接続期間は最大90日です。Google がアクセスを終了した場合は再接続してください。","개인 모드는 계정 소유자만 사용할 수 있어요. Vivian 연결은 최대 90일 유지돼요. Google이 권한을 먼저 종료하면 다시 연결하세요.","个人模式仅限账号所有者。Vivian 最多保留连接 90 天；若 Google 提前终止访问，请重新连接。"],
   reconnect:["สิทธิ์ Google หมดอายุหรือถูกยกเลิก กดเชื่อมใหม่ได้เลย","Google access expired or was revoked. Connect again to continue.","Google のアクセスが期限切れか取り消されました。再接続してください。","Google 권한이 만료되었거나 취소되었어요. 다시 연결하세요.","Google 授权已过期或被撤销，请重新连接。"],
   retry:["Google Tasks ยังไม่พร้อม ลองดูงานอีกครั้งในอีกสักครู่","Google Tasks isn’t responding yet. Try showing tasks again in a moment.","Google Tasks に接続できません。少し待ってから再試行してください。","Google Tasks에 연결할 수 없어요. 잠시 후 다시 시도하세요.","暂时无法连接 Google Tasks，请稍后重试。"],
   consent:["ยังไม่ได้สิทธิ์ต่ออายุจาก Google กรุณากดเชื่อมใหม่แล้วอนุญาตอีกครั้ง","Google didn’t grant renewal access. Connect again and approve access.","更新の許可を取得できませんでした。再接続して許可してください。","Google이 갱신 권한을 주지 않았어요. 다시 연결하고 승인하세요.","Google 未授权续期，请重新连接并允许访问。"],
   cancelled:["การเชื่อมต่อถูกยกเลิกหรือหมดเวลา","Connection cancelled or expired.","接続を中止したか、有効期限が切れました。","연결이 취소되었거나 만료되었어요.","连接已取消或过期。"],
 } as const;
-export default function Tasks(){
+export default function Tasks({personalMode}: {personalMode:boolean}){
   const {label}=useVivianLocale(), [connected,setConnected]=useState(false), [busy,setBusy]=useState(true);
   const [notice,setNotice]=useState<"fail"|"cancelled"|"login"|"denied"|"reconnect"|"retry"|"consent"|null>(null);
   const [rows,setRows]=useState<Task[]|null>(null),[more,setMore]=useState(false);
@@ -59,7 +60,7 @@ export default function Tasks(){
   },[run]);
   return <main className={styles.main}>
     <Link href="/more">{label(words.back)}</Link>
-    <h1>Google Tasks</h1><p>{label(words.detail)}</p><p>{label(words.testing)}</p>
+    <h1>Google Tasks</h1><p>{label(words.detail)}</p><p>{label(personalMode ? words.personal : words.testing)}</p>
     <p role="status" aria-live="polite">{busy?label(words.wait):notice?label(words[notice]):connected?label(words.ready):null}</p>
     <div className={styles.actions}>
     {notice==="login"?<Link href="/login">{label(words.login)}</Link>:notice!=="denied" && <>

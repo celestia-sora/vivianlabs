@@ -7,19 +7,21 @@ export const SCOPE = "https://www.googleapis.com/auth/tasks.readonly";
 export const SCOPES = ["openid","email",SCOPE] as const;
 export const opaque = () => randomBytes(32).toString("base64url");
 export const hash = (str: string) => createHash("sha256").update(str).digest("base64url");
-export type Config = { email: string; clientId: string; secret: string; key: Buffer };
+export type Config = { email: string; clientId: string; secret: string; key: Buffer; personalMode: boolean };
 export function config(env: Record<string,string|undefined> = process.env): Config | null {
   if (env.NODE_ENV !== "production" || env.VERCEL_ENV !== "production" || env.VIVIAN_TASKS_PROD_ENABLED !== "1" ||
       env.DEV_BYPASS_LOGIN === "true" || env.NEXT_PUBLIC_DEV_BYPASS_LOGIN === "true") return null;
   const email = env.VIVIAN_TASKS_OWNER_EMAIL?.trim().toLowerCase() ?? "";
-  const clientId = env.VIVIAN_TASKS_OAUTH_CLIENT_ID ?? "";
-  const secret = env.VIVIAN_TASKS_OAUTH_CLIENT_SECRET ?? "";
+  const personalMode = env.VIVIAN_TASKS_OAUTH_PERSONAL_MODE === "1";
+  const clientId = (personalMode ? env.VIVIAN_TASKS_PERSONAL_CLIENT_ID : env.VIVIAN_TASKS_OAUTH_CLIENT_ID) ?? "";
+  const secret = (personalMode ? env.VIVIAN_TASKS_PERSONAL_CLIENT_SECRET : env.VIVIAN_TASKS_OAUTH_CLIENT_SECRET) ?? "";
+  if (personalMode && clientId === env.VIVIAN_TASKS_OAUTH_CLIENT_ID) return null;
   const key64 = env.VIVIAN_TASKS_VAULT_KEY ?? "";
   if (!/^[A-Za-z0-9_-]{5,128}\.apps\.googleusercontent\.com$/.test(clientId) || !/^[\x21-\x7e]{10,512}$/.test(secret) ||
       email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^[A-Za-z0-9+/]{43}=$/.test(key64)) return null;
   const key = Buffer.from(key64,"base64");
   if (key.length !== 32 || key.toString("base64") !== key64) return null;
-  return {email,clientId,secret,key};
+  return {email,clientId,secret,key,personalMode};
 }
 export type Actor = { id: string; session: string };
 type User = { id: string; email?: string|null; email_confirmed_at?: string|null; is_anonymous?: boolean };
