@@ -3691,7 +3691,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                       <div className="preview-title"><strong>{preview.title}</strong><small>Vivian · ออนไลน์ตลอด</small></div>
                     </div>
                     <div className="preview-messages chat-history">
-                      {preview.messages.slice(-30).map((message, index) => <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{message.from === "me" ? "เธอ" : "Vivian"}</small><p>{message.from === "vivian" ? displayAssistantText(message.text) : message.text}</p></div>)}
+                      {preview.messages.slice(-30).map((message, index) => {
+                        const isUser = message.from === "me";
+                        const text = isUser ? message.text : displayAssistantText(message.text);
+                        if (!isUser && !text.trim()) return null;
+                        return <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{isUser ? "เธอ" : "Vivian"}</small><p>{text}</p></div>;
+                      })}
                     </div>
                     <div className="preview-actions">
                       <button type="button" className="ghost-btn primary" onClick={() => selectConversation(preview)}>เปิดแชตนี้</button>

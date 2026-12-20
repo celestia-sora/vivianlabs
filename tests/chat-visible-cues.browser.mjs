@@ -19,10 +19,12 @@ test("saved and fresh chat replies and Companion hide voice cues without rewriti
     const ctx = await browser.newContext({ viewport: { width: 384, height: 832 }, isMobile: true, hasTouch: true,
       reducedMotion: "reduce", serviceWorkers: "block" });
     const thread = { id: randomUUID(), title: "Display QA", updatedAt: Date.now(), messages: [] };
-    const savedText = "[playful] ข้อความเก่าราคา 15 บาท [slightly flustered] [1]";
+    const savedText = "[playful] ข้อความเก่าราคา 15 บาท [slightly flustered] [1] [slight";
+    const incompleteId = randomUUID();
     const freshText = "[whispering] ข้อความใหม่ [sighs] ตามนี้\n\n```js\nconst tone = '[playful]';\n```";
     const saved = [
-      { id: randomUUID(), from: "me", text: "ชอบแท็ก [playful]", timestamp: new Date(Date.now() - 1000).toISOString() },
+      { id: randomUUID(), from: "me", text: "ชอบแท็ก [playful] และ [slight", timestamp: new Date(Date.now() - 2000).toISOString() },
+      { id: incompleteId, from: "vivian", text: "[slight", timestamp: new Date(Date.now() - 1000).toISOString() },
       { id: randomUUID(), from: "vivian", text: savedText, timestamp: new Date().toISOString() },
     ];
     const posts = [];
@@ -62,12 +64,14 @@ test("saved and fresh chat replies and Companion hide voice cues without rewriti
     await page.goto(new URL("/companion", base).href);
     const bubble = page.locator(".vivian-speech");
     await bubble.getByText("ข้อความเก่าราคา 15 บาท [1]", { exact: true }).waitFor({ timeout: 30_000 });
-    assert.doesNotMatch(await bubble.textContent(), /playful|slightly flustered/u);
+    assert.doesNotMatch(await bubble.textContent(), /playful|slight/u);
 
     await page.goto(new URL("/chat", base).href);
     const log = page.getByRole("log");
     await log.getByText("ข้อความเก่าราคา 15 บาท [1]", { exact: true }).waitFor();
-    await log.getByText("ชอบแท็ก [playful]", { exact: true }).waitFor();
+    await log.getByText("ชอบแท็ก [playful] และ [slight", { exact: true }).waitFor();
+    assert.equal(await log.locator(`[data-chat-message-id="${incompleteId}"]`).count(), 0);
+    assert.equal(await log.getByText("ข้อความเก่าราคา 15 บาท [1] [slight", { exact: true }).count(), 0);
     await page.locator(".vs-composer input").fill("ลองตอบใหม่หน่อย");
     await page.getByRole("button", { name: "ส่งข้อความ", exact: true }).tap();
     const fresh = log.locator(".vs-message-vivian").filter({ hasText: "ข้อความใหม่" });
@@ -77,6 +81,6 @@ test("saved and fresh chat replies and Companion hide voice cues without rewriti
     await fresh.locator("button.ai-message-action-agent[aria-label=Copy]").click({ force: true });
     assert.equal(await page.evaluate(() => window.copiedFixtureText),
       "ข้อความใหม่ ตามนี้\n\n```js\nconst tone = '[playful]';\n```");
-    assert.equal(posts[0].messages.find(({ role }) => role === "assistant").content, savedText);
+    assert.deepEqual(posts[0].messages.filter(({ role }) => role === "assistant").map(({ content }) => content), ["[slight", savedText]);
   } finally { await browser.close(); }
 });

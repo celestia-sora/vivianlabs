@@ -13,6 +13,22 @@ test("assistant display and clipboard remove known voice cues without speech tra
   assert.match(speechTextWithAudioTags(raw, "th"), /\[PLAYFUL\].*\[slightly flustered\].*\[sighs\]/u);
 });
 
+test("assistant display hides distinctive unfinished cue fragments without inventing a reply", () => {
+  assert.equal(displayAssistantText("[slight"), "");
+  assert.equal(displayAssistantText("[PLAYFUL] [SLIGHTLY FLUS"), "");
+  assert.equal(displayAssistantText("ข้อความที่อ่านได้ [whisper"), "ข้อความที่อ่านได้");
+  assert.equal(displayAssistantText("ข้อความที่อ่านได้\n[slight\n"), "ข้อความที่อ่านได้\n");
+  assert.equal(displayAssistantText("[playful][slightly flustered"), "");
+});
+
+test("assistant display preserves unfinished semantic brackets, markup, and code", () => {
+  for (const text of [
+    "[play", "[playground", "[content", "[slight chance", "[1", "หมายเหตุ [รายการ",
+    "\\[slight", "[label][slight", "example[slight", "[note [slight", "[label](../abc/[slight",
+    "[label](../abc [slight", "`[slight`", "```text\n[slight", "    [slight",
+  ]) assert.equal(displayAssistantText(text), text, text);
+});
+
 test("assistant display preserves semantic brackets, markdown and code verbatim", () => {
   const syntax = [
     "[1] [A, B] [custom marker] [ไฟล์แนบ: a.txt] (ฉบับ 2)",

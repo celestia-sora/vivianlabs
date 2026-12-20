@@ -19,6 +19,15 @@ const elevenLabsAudioTags = /\[([^\]\n]{1,120})\]/gu;
 const displayVoiceCue = /^\[(?:sad|happy|annoyed|embarrassed|(?:slightly )?flustered|hesitant|teasing|rushed|softly|whispers?|whispering|shouts?|shouting|laughs?|laughing|chuckles?|chuckling|giggles?|giggling|sighs?|sighing|clears throat|inhales?|exhales?|gasps?|coughs?|sniffles?|crying|weeping|whimpers?)\]$/iu;
 const displayCode = /^ {0,3}(\x60{3,}|~{3,})[^\r\n]*(?:\r?\n|(?![\s\S]))[\s\S]*?(?:^ {0,3}\1[\x60~]*[ \t]*\r?$|(?![\s\S]))|(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\2(?!\x60)|^(?: {4}|\t)[^\r\n]*/gm;
 
+// Only distinctive prefixes of familiar delivery cues are treated as truncation.
+// For example, "[slight" is recognizable here, but ordinary "[play" or "[content" is not.
+const danglingDisplayCues = [
+  ["slight", "slightly flustered"], ["flust", "flustered"], ["playf", "playful"],
+  ["whisper", "whispering"], ["whisper", "whispers"], ["chuckl", "chuckling"], ["chuckl", "chuckles"],
+  ["giggl", "giggling"], ["giggl", "giggles"], ["sighs", "sighs"], ["sighi", "sighing"],
+  ["hesit", "hesitant"], ["embarr", "embarrassed"],
+];
+
 export function displayAssistantText(value: string): string {
   if (!value.includes("[")) return value;
 
@@ -28,9 +37,19 @@ export function displayAssistantText(value: string): string {
   const cuts: Array<{ start: number; end: number }> = [];
   let codeIndex = 0;
   const isCue = (tag: string) => elevenLabsEmotionTag.test(tag) || displayVoiceCue.test(tag);
-  for (const match of value.matchAll(/\[([^\[\]\r\n]{1,120})\]/gu)) {
+  // Only a suffix with no closing bracket or later prose can be a dropped tail.
+  const candidates = [...value.matchAll(/\[([^\[\]\r\n]{1,120})\]/gu)];
+  const tail = /\[([a-z]{5,24}(?:[ \t]+[a-z]{1,24})?)(?=\s*(?![\s\S]))/iu.exec(value);
+  if (tail) {
+    const fragment = tail[1].replace(/\s+/gu, " ").toLowerCase();
+    if (danglingDisplayCues.some(([stem, cue]) => fragment.startsWith(stem) && cue.startsWith(fragment))) {
+      candidates.push(tail);
+    }
+  }
+  for (const match of candidates) {
     const [tag, label] = match;
-    if (!isCue(tag)) continue;
+    const dangling = match === tail;
+    if (!dangling && !isCue(tag)) continue;
     const start = match.index, end = start + tag.length;
     while (code[codeIndex] && code[codeIndex].index + code[codeIndex][0].length <= start) codeIndex += 1;
     if (code[codeIndex]?.index <= start) continue;
@@ -43,6 +62,8 @@ export function displayAssistantText(value: string): string {
     // In a reference link both [label] or [ref] can happen to spell a known cue.
     // Adjacent standalone cues are allowed and removed together.
     const previousLabel = preceding.match(/\[[^\[\]\r\n]*\]$/u)?.[0];
+    if (dangling && !previousLabel &&
+      (!/(?:^|\s)$/u.test(preceding) || /\[[^\[\]\r\n]*$|\]\([^)\r\n]*$/u.test(preceding))) continue;
     const nextLabel = following.match(/^\[[^\[\]\r\n]*\]/u)?.[0];
     if ((previousLabel && !isCue(previousLabel)) || (nextLabel && !isCue(nextLabel))) continue;
     const prior = cuts.at(-1);
