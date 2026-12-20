@@ -995,6 +995,24 @@ test("saved summary survives fresh chat, compact Groq and Gemini fallback with m
   assert.equal(prompts.length, before);
 });
 
+test("private-memory search on a fresh chat uses saved notes without invoking any web-search service", async () => {
+  const outbound = [];
+  let answerPrompt = "";
+  const h = createHarness({ env: { TAVILY_API_KEY: "fixture-web-search" }, fetch: async (url, options) => {
+    outbound.push(new URL(url).hostname);
+    if (String(url).includes("groq.com")) {
+      answerPrompt = JSON.parse(options.body).messages[0].content;
+      return Response.json({ choices: [{ message: { content: "fixture reply" } }] });
+    }
+    throw new Error("Unexpected network destination");
+  } });
+  h.setUser({ id: "recall-source", email: "recall-source@example.invalid" });
+  assert.equal((await h.routes.consolidate.PATCH(saveSummaryRequest("Synthetic project: violet bicycle"))).status, 200);
+  assert.equal((await h.routes.chat.POST(recallRequest("Search my memories for my old project name"))).status, 200);
+  assert.match(answerPrompt, /violet bicycle/);
+  assert.deepEqual(outbound, ["api.groq.com"]);
+});
+
 test("account recall distinguishes unavailable reads from an empty account and still answers", async () => {
   let captured = "";
   const h = createHarness({

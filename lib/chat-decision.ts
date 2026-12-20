@@ -1,4 +1,4 @@
-import { detectTools, type ToolName } from "@/lib/tools";
+import { detectTools, isPrivateMemoryLookup, type ToolName } from "@/lib/tools";
 import { jevConfidenceThreshold, type BooleanDecision, type JevContext, type VivianDecision } from "@/lib/jev";
 import { AUTO_SCENE_ENABLED, findSceneLabelMatch } from "@/lib/scenes";
 
@@ -18,7 +18,7 @@ function confidentYes(decision: BooleanDecision | undefined): boolean {
 
 export function resolveChatPlan(context: JevContext, decision: VivianDecision | null, passive: boolean): ChatPlan {
   const localTools = passive ? [] : detectTools(context.message);
-  const shouldSearch = !passive && (localTools.includes("web_search") || (context.capabilities.search && confidentYes(decision?.freshInformation)));
+  const shouldSearch = !passive && !isPrivateMemoryLookup(context.message) && (localTools.includes("web_search") || (context.capabilities.search && confidentYes(decision?.freshInformation)));
   if (shouldSearch && !localTools.includes("web_search")) localTools.push("web_search");
   if (!passive) {
     for (const name of ["time", "weather", "calculator"] as const) {

@@ -5,6 +5,15 @@ const weatherIntent = /อากาศ|ฝน|อุณหภูมิ|พยา
 const timeIntent = /กี่โมง|กี่นาฬิกา|ตอนนี้เวลา|เวลา(?:ตอนนี้|ปัจจุบัน|เท่าไหร่)|ขอ(?:ดู)?เวลา|เช็[กค]เวลา|วันที่เท่าไหร่|วันอะไร|วันที่วันนี้|วันนี้วันที่|what(?:'s| is)? (?:the )?(?:current )?time|how late is it|time (?:now|zone)|current time|date today|today.?s date|timezone|(?:GMT|UTC)\s*\+\s*7/i;
 const calcIntent = /คำนวณ|เท่ากับเท่าไหร่|calculate|เท่าไหร่\s*[0-9]|[0-9]+\s*[\+\-\*x×÷\/]/i;
 const memoryIntent = /จำได้ไหม|เคยบอก|ที่เล่าไว้|recall|what did I tell|remember when/i;
+// “Search my memories” names a private data source, not a request for internet search.
+// Keep mixed requests (“… and search the web”) on their normal routing path.
+const privateMemoryTarget = /\b(?:search|check|read|open|retrieve|review|recall|look (?:up|in|through))\s+(?:(?:in|through|from)\s+)?(?:(?:my|your|our)\s+(?:saved\s+)?(?:memor(?:y|ies)|saved notes|chat history)|(?:the\s+)?(?:saved memor(?:y|ies)|memory summar(?:y|ies)))\b|\b(?:in|from)\s+(?:my|your|our)\s+(?:saved\s+)?memor(?:y|ies)\b|(?:ค้น(?:หา)?|หา|ดู|อ่าน|เปิด|เรียก(?:ดู)?|เช็ก|เช็ค|ดึง)\s*(?:(?:ดู|ข้อมูล|ให้หน่อย|ให้ที)\s*)?(?:(?:ใน|จาก)\s*)?(?:สรุป\s*)?(?:ความจำ|ความทรงจำ|บันทึกความจำ|memory\s*summary|เมมโมรี)|(?:จาก|ใน)\s*(?:memory\s*summary|ความจำ(?:ของ(?:ฉัน|เรา|เธอ|คุณ)))|(?:ค้น(?:หา)?|ดู)\s*(?:ใน|จาก)\s*memory\b/i;
+const explicitWebSource = /\b(?:search|check|browse|consult|use|look (?:up|on)|from|on)\s+(?:(?:also|the)\s+)?(?:web|internet|google|bing|online)\b|\b(?:search|look it up) online\b|\b(?:and|then|also)\s+(?:also\s+)?(?:search|check|find|look up)\s+(?:(?:the|its)\s+)?(?:current|latest|price|news|weather)\b|(?:ค้น(?:หา)?|หา|เช็ค|เช็ก|เปิด|ดู)\s*(?:ข้อมูล\s*)?(?:ใน|บน|จาก|ทาง)?\s*(?:เว็บ|เน็ต|อินเทอร์เน็ต|กูเกิล|google|ออนไลน์)|(?:แล้ว|และ|พร้อมกับ)\s*(?:ช่วย)?(?:เช็ค|เช็ก|หา|ค้น(?:หา)?|ดู)\s*(?:ราคา|ข่าว|ข้อมูลล่าสุด)/i;
+
+export function isPrivateMemoryLookup(text: string): boolean {
+  return privateMemoryTarget.test(text) && !explicitWebSource.test(text);
+}
+
 export const searchIntent = /(ค้นหา|search|หาให้หน่อย|ข่าว|ล่าสุด|ราคา|current|latest|look up|ออนไลน์|บนเว็บ|ในเน็ต)/i;
 export const visionSearchIntent = /(นี่คือใคร|นี่ใคร|คนนี้คือ|ตัวละครนี้|นี่คืออะไร|นี่อะไร|ภาพนี้คือ|รู้จักไหม|คือใคร|who is|who's this|what is this|identify|recognize|character name|anime character)/i;
 
@@ -26,11 +35,11 @@ const weatherCodes: Record<number, string> = {
 
 export function detectTools(userText: string): ToolName[] {
   const tools: ToolName[] = [];
-  if (searchIntent.test(userText)) tools.push("web_search");
+  if (searchIntent.test(userText) && !isPrivateMemoryLookup(userText)) tools.push("web_search");
   if (timeIntent.test(userText)) tools.push("time");
   if (weatherIntent.test(userText)) tools.push("weather");
   if (calcIntent.test(userText)) tools.push("calculator");
-  if (memoryIntent.test(userText)) tools.push("memory_retrieval");
+  if (memoryIntent.test(userText) || privateMemoryTarget.test(userText)) tools.push("memory_retrieval");
   return tools;
 }
 

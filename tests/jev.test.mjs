@@ -45,6 +45,25 @@ function context(message = "Hello Vivian", overrides = {}) {
 }
 const plan = (ctx, values, passive = false) => harness.resolveChatPlan(ctx, jev.parseJevDecision(answers(values)), passive);
 
+test("searching private memory never triggers web search, including a false-positive intent classifier", () => {
+  const mistakenFreshIntent = { needs_current_information: 0.99, needs_memory: 0.01, recalls_memory: 0.01 };
+  for (const message of [
+    "Search my memories for the website I once mentioned", "look up that name in my saved memory",
+    "Please check our chat history", "ค้นหาจาก memory summary ว่าเมื่อก่อนเราเล่นเกมอะไร",
+    "ช่วยค้นในความจำที่เล่าไว้ให้ที", "อ่านสรุปความจำของเรา",
+  ]) {
+    const routed = plan(context(message), mistakenFreshIntent);
+    assert.equal(routed.shouldSearch, false, message);
+    assert.equal(routed.retrieveMemory, true, message);
+    assert.ok(!routed.localTools.includes("web_search"), message);
+  }
+  for (const message of [
+    "Search my memories and search the web for the current price",
+    "Search my memories and look up the latest news", "ค้นความจำแล้วค้นในเว็บเพิ่มด้วย",
+    "search for memory allocation in Python", "ค้นหาข่าวล่าสุด",
+  ]) assert.equal(plan(context(message), mistakenFreshIntent).shouldSearch, true, message);
+});
+
 test("normal companion chat retains memory, text providers, and Vivian's default response mode", () => {
   const result = plan(context(), { needs_memory: 0.99 });
   assert.equal(result.shouldSearch, false);
