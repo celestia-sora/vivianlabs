@@ -209,6 +209,7 @@ test("Pick, remove, and send photos without leaking bytes to history or another 
 
     await switchTo("Companion");
     await switchTo("Chat");
+    await sent.nth(2).waitFor();
     assert.equal(await sent.count(), 3);
     await switchTo("Companion");
     await page.evaluate(() => localStorage.setItem("vivian_auth_token", "different-fixture-account"));
