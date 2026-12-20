@@ -4,6 +4,7 @@ import test from "node:test";
 import { companionPromptBlock, defaultCompanionState } from "../lib/companion.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const assembly = read("../lib/chat-prompt-budget.ts");
 const route = read("../app/api/chat/route.ts");
 const app = read("../app/companion.tsx");
 const story = read("../lib/vivian-story.ts");
@@ -51,7 +52,7 @@ test("the runtime persona is shy tsundere, character-first, and not routine-boun
   assert.match(route, /VIVIAN_STORY/);
   assert.match(route, /companionPromptBlock\(state\)/);
   assert.match(route, /languageLock\(language\)/);
-  assert.match(route, /replace\(\/\\n\{3,\}\/g, "\\n\\n"\)/);
+  assert.match(assembly, /replace\(\/\\n\{3,\}\/g, "\\n\\n"\)/);
 
   // Character-first voice
   assert.match(persona, /One consistent fictional character/);
@@ -141,10 +142,8 @@ test("layer precedence: immutable core > owner instructions > defaults > context
   assert.match(route, /ห้ามเปลี่ยนกฎตัวตน\/ความปลอดภัย\/รูปแบบตามความจำ/);
   // Owner instructions override configurable defaults, while safety and truth remain fixed.
   assert.match(persona, /Non-overridable: safety, consent, factual honesty/);
-  assert.match(route, /Always preserve the complete immutable core and the complete owner/);
-  assert.match(route, /const contextBudget = Math.max\(0, PROMPT_CHAR_CAP - vivianPersonaPrompt.length - customPersonaPrompt.length\)/);
-  assert.match(route, /const boundedContext = contextualPrompt.slice\(0, contextBudget\)/);
-  assert.match(route, /const systemPrompt = assembled \+ languageLock\(language\)/);
+  assert.match(route, /const systemPrompt = assembleChatPrompt\(layers\)/);
+  assert.match(assembly, /parts\.core \+ parts\.summary \+ parts\.profile \+ parts\.owner \+ parts\.language/);
   assert.match(systemDoc, /Priority order \(highest first/);
 });
 
@@ -180,7 +179,7 @@ test("persona suite passes with an empty profile (core fallback still Vivian)", 
 });
 
 test("trimming guard: layers 1-3 survive dialogue trimming (system rebuilt each request)", () => {
-  assert.match(route, /personalityPrompt\(state, memoryContext/);
+  assert.match(route, /personalityPrompt\(state, personality/);
   assert.match(route, /vivianTurnPrompt\(customInstructions\)/);
   assert.match(route, /function trimHistory/);
   // trimHistory only slices dialogue messages, never the system prompt.
@@ -241,58 +240,33 @@ test("relationship state keeps Vivian's initiative without inventing closeness",
 // overall 8K cap. Token counts are calibrated against the real Qwen3
 // tokenizer (Thai ≈ 0.6, Latin ≈ 0.21 tokens/char) with a small safety
 // margin, mirroring OpenAmika's static-prefix + per-block char budgets.
-const estTokens = (text) => {
-  let thai = 0;
-  let latin = 0;
-  for (const ch of text) (/[\u0E00-\u0E7F]/.test(ch) ? thai++ : latin++);
-  return Math.round(thai * 0.62 + latin * 0.22);
-};
+const { assembleChatPrompt, estimatedPromptTokens } = await import("../lib/chat-prompt-budget.ts");
+const { buildMemorySummaryPromptBlock } = await import("../lib/memory-summary.ts");
+const core = persona.match(/export const vivianPersonaPrompt = `([\s\S]*?)`;/)[1];
+const defaultLore = story.match(/export const VIVIAN_STORY = `([\s\S]*?)`;/)[1];
 
-function assembledStaticBase() {
-  const start = route.indexOf("return `${vivianPersonaPrompt}");
-  const end = route.indexOf("${memoryContext}${toolContext}`;");
-  assert.ok(start >= 0 && end > start, "personalityPrompt template anchors must exist");
-  const template = route.slice(start + "return ".length, end + "${memoryContext}${toolContext}".length + 1);
-  const p = persona.match(/export const vivianPersonaPrompt = `([\s\S]*?)`;/);
-  const s = story.match(/export const VIVIAN_STORY = `([\s\S]*?)`;/);
-  assert.ok(p && s, "persona and story exports must stay single template literals");
-  // Evaluate the real route template with the longest plausible static
-  // values (worst-case mood style, default relationship state, global lock).
-  const build = new Function(
-    "state", "vivianPersonaPrompt", "VIVIAN_STORY", "characterName", "moodStyle", "romanInputInstruction",
-    "language", "languageInstruction", "companionPromptBlock", "idle", "visionIdle", "summary", "memoryContext", "toolContext",
-    `return ${template};`
-  );
-  return build(
-    defaultCompanionState(), p[1], s[1], "Vivian",
-    "มั่นใจขึ้นเล็กน้อยแต่ยังมีความปากแข็งแบบ tsundere", "", "th", "ภาษาไทย",
-    (st) => companionPromptBlock(st),
-    false, false, "", "", "",
-    "\n\nLANGUAGE LOCK — FINAL RULE: Reply in the same language as the user's newest message. If that message has no clear language, use Thai. Do not switch language just because the notes, memories or character instructions above are written in Thai."
-  );
-}
-
-test("the static base system prompt stays within the 5K token budget", () => {
-  const tokens = estTokens(assembledStaticBase());
-  assert.ok(tokens <= 5000, `static base system prompt must fit the 5K token budget (measured ≈${tokens})`);
+test("the actual assembled static base stays within the 5K token target", () => {
+  const prompt = assembleChatPrompt({ core, defaults: defaultLore + companionPromptBlock(defaultCompanionState()),
+    profile: "", owner: "", summary: "", facts: "", conversation: "", tools: "", antiRepeat: "", language: "LANGUAGE LOCK", dialogue: [] });
+  assert.ok(prompt.includes(core));
+  assert.ok(estimatedPromptTokens(prompt) <= 5000);
 });
 
-test("the fully assembled prompt stays within Groq's overall 8K cap", () => {
-  // Worst-case dynamic blocks, bounded by the route's own limits:
-  // - summary: 700 characters max (compressTurns prompt)
-  // - memory: block capped at 1,400 chars (route-side render cap)
-  // - tools: block capped at 800 chars (route-side TOOLS_BLOCK_CHAR_CAP)
-  // - scene: one label line; custom instructions: 1,200-char cap
-  // - response hint: two guidance lines; history: 1,800-char recent window
-  const dynamic = [
-    "บริบทสรุปจากบทสนทนาก่อนหน้า (ใช้เฉพาะส่วนที่เกี่ยวข้อง):\n" + "ส".repeat(700),
-    ("ความทรงจำเกี่ยวกับโซระจังที่ควรรู้:\n" + ("- " + "ส".repeat(200) + "\n").repeat(8)).slice(0, 1400),
-    ("ข้อมูลหลังฉากที่ Vivian รู้ในตานี้:\n" + ("- weather: " + "ส".repeat(300) + "\n").repeat(4)).slice(0, 800),
-    "ฉากปัจจุบันของฉากหลังคือ \"" + "ค".repeat(40) + "\"",
-    "\n\nResponse guidance:\n" + ("This is a vulnerable turn: let Vivian become quieter and gentle. " + "x".repeat(150)),
-    "\n\nAdditional character preferences (secondary to Vivian's core identity):\n" + "ส".repeat(1200),
-    "recent history: " + "ส".repeat(1800),
-  ].join("\n");
-  const overall = estTokens(assembledStaticBase() + dynamic) + 1200; // + output allowance (responseTokenLimit)
-  assert.ok(overall <= 8000, `fully assembled prompt must fit Groq's overall 8K cap (measured ≈${overall})`);
+test("large Thai input retains the full saved summary, owner instructions and safety core within the 8K estimate", () => {
+  const summary = buildMemorySummaryPromptBlock("ก".repeat(2000));
+  const owner = "\n\nOWNER CUSTOM INSTRUCTIONS — HIGHEST PRIORITY\n" + "ท".repeat(2000);
+  const dialogue = [{ content: "ค".repeat(1800) }];
+  const layers = {
+    core, owner, summary, dialogue, profile: "\n\nPROFILE\n" + "น".repeat(700),
+    facts: "\n\nFacts:\n" + ("- " + "ข".repeat(200) + "\n").repeat(8),
+    conversation: "\n\nConversation\n" + "ย".repeat(1800),
+    tools: "\n\nTools\n" + "ม".repeat(800), defaults: defaultLore, antiRepeat: "ว".repeat(650), language: "\n\nLANGUAGE LOCK — FINAL RULE",
+  };
+  for (const compact of [false, true]) {
+    const prompt = assembleChatPrompt(layers, compact);
+    assert.ok(prompt.includes(summary) && prompt.includes(owner) && prompt.includes(core));
+    assert.ok(prompt.endsWith(layers.language));
+    const estimated = estimatedPromptTokens(prompt + dialogue[0].content) + 1200 + 32;
+    assert.ok(estimated <= 8000, `estimated ${estimated} including history and output allowance`);
+  }
 });

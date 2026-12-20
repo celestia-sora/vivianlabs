@@ -668,6 +668,7 @@ function createHarness(options = {}) {
       "../app/api/chat/route.ts",
       {
         "@/lib/chat-stream": load("../lib/chat-stream.ts", {}, globals),
+        "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts", {}, globals),
         "@/lib/chat-deadline": load("../lib/chat-deadline.ts", {}, globals),
         "@/lib/chat-history": chatHistory,
         "@/lib/chat-history-store": chatHistoryStore,
@@ -930,6 +931,89 @@ test("admin tier-requests endpoints enforce Sorachan-only access, list non-Sorac
   );
   assert.equal(soraGuard.status, 400);
   assert.equal((await soraGuard.json()).code, "ADMIN_REQUIRED");
+});
+
+const recallRequest = (text = "จำได้ไหมว่าเราเคยบอกอะไรบ้าง", more = {}) => new Request("https://vivian.example/api/chat", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ messages: [{ role: "user", content: text }], ...more }),
+});
+const saveSummaryRequest = (summary) => new Request("https://vivian.example/api/memory/consolidate", {
+  method: "PATCH", body: JSON.stringify({ summary }),
+});
+
+test("saved summary survives fresh chat, compact Groq and Gemini fallback with max owner instructions; no cross-account recall", async () => {
+  const prompts = [];
+  const groqStatus = [413, 200, 503, 200, 200];
+  const h = createHarness({ env: { GEMINI_API_KEY: "fixture-gemini" }, fetch: async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (String(url).includes(":embedContent")) return Response.json({ embedding: { values: [1, 0] } });
+    if (String(url).includes("groq.com")) {
+      prompts.push(["groq", body.messages[0].content]);
+      const status = groqStatus.shift() ?? 200;
+      return status !== 200 ? new Response(null, { status }) : Response.json({ choices: [{ message: { content: "fixture reply" } }] });
+    }
+    if (String(url).includes(":generateContent")) {
+      prompts.push(["gemini", body.systemInstruction.parts[0].text]);
+      return Response.json({ candidates: [{ content: { parts: [{ text: "fixture answer" }] } }] });
+    }
+    assert.fail("No live model or storage service is permitted in this fixture");
+  } });
+  const a = { id: "recall-a", email: "recall-a@example.invalid" };
+  const b = { id: "recall-b", email: "recall-b@example.invalid" };
+  const sentinel = "fixture teal comet";
+  const summary = "ม".repeat(2000 - sentinel.length) + sentinel;
+  const owner = "ท".repeat(1990) + "owner-tail";
+  h.setUser(a);
+  assert.equal((await h.routes.consolidate.PATCH(saveSummaryRequest(summary))).status, 200);
+  h.db.tables.vivian_user_custom_instructions.push({ user_id: a.id, instructions: owner });
+  assert.equal((await h.routes.chat.POST(recallRequest())).status, 200);
+  assert.equal((await h.routes.chat.POST(recallRequest("What was my project called?"))).status, 200);
+  assert.deepEqual(prompts.map(([provider]) => provider), ["groq", "groq", "groq", "gemini"]);
+  for (const [, prompt] of prompts) {
+    assert.ok(prompt.includes(summary), "even the last fact in the 2,000-character account summary reaches the provider");
+    assert.ok(prompt.includes(owner), "the whole owner block survives");
+    assert.match(prompt, /Capability truth/);
+    assert.match(prompt, /LANGUAGE LOCK — FINAL RULE/);
+    assert.doesNotMatch(prompt, /ไม่พบความจำที่ตรงกับคำถามนี้/);
+  }
+  h.setUser(b);
+  assert.equal((await h.routes.chat.POST(recallRequest(undefined, { userId: a.id, userKey: a.id }))).status, 200);
+  assert.doesNotMatch(prompts.at(-1)[1], /fixture teal comet|owner-tail/);
+  assert.match(prompts.at(-1)[1], /No saved account notes/);
+  assert.equal((await h.routes.consolidate.PATCH(saveSummaryRequest("B likes plum pudding"))).status, 200);
+  assert.equal((await h.routes.chat.POST(recallRequest())).status, 200);
+  assert.match(prompts.at(-1)[1], /B likes plum pudding/);
+  assert.doesNotMatch(prompts.at(-1)[1], /fixture teal comet/);
+  h.setUser(null);
+  const before = prompts.length;
+  assert.equal((await h.routes.chat.POST(recallRequest())).status, 401);
+  assert.equal(prompts.length, before);
+});
+
+test("account recall distinguishes unavailable reads from an empty account and still answers", async () => {
+  let captured = "";
+  const h = createHarness({
+    supabaseClient: (db) => ({ ...db, from(table) {
+      const query = db.from(table);
+      if (table !== "companion_state") return query;
+      return { ...query, select(columns) {
+        if (columns === "memory_summary") throw new Error("fixture offline");
+        return query.select(columns);
+      } };
+    } }),
+    fetch: async (_url, options) => {
+      captured = JSON.parse(options.body).messages[0].content;
+      return Response.json({ choices: [{ message: { content: "fixture answer" } }] });
+    },
+  });
+  h.setUser({ id: "recall-c", email: "recall-c@example.invalid" });
+  assert.equal((await h.routes.chat.POST(recallRequest())).status, 200);
+  assert.match(captured, /Account recall is temporarily unavailable/);
+  assert.doesNotMatch(captured, /No saved account notes|ไม่พบความจำที่ตรงกับคำถามนี้/);
+  h.db.tables.memories.push({ id: 7001, user_key: "recall-c", memory: "My bike is heliotrope", category: "fact", importance: 5 });
+  assert.equal((await h.routes.chat.POST(recallRequest("จำได้ไหม My bike?"))).status, 200);
+  assert.match(captured, /My bike is heliotrope/);
+  assert.doesNotMatch(captured, /No saved account notes|ไม่พบความจำที่ตรงกับคำถามนี้/);
 });
 
 test("/api/chat enforces daily quota regardless of client body.mode, includes chatQuota in JSON & NDJSON, refunds on error, and isolates user data", async () => {
