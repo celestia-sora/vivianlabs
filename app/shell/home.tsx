@@ -152,7 +152,7 @@ function HomeChat() {
 
   const empty = messages.length === 0;
   const fresh = recentMessages?.conversationId === history.activeConversationId ? recentMessages : null;
-  const visibleFailure = failure?.turn.conversationId === history.activeConversationId && failure.turn.userMessageId === lastId ? failure : null;
+  const visibleFailure = failure?.turn.conversationId === history.activeConversationId && failure.turn.userMessageId === messages.at(-1)?.id ? failure : null;
   const typing = work === "check"
     ? (thai ? "กำลังเช็กคำตอบเดิม…" : "Checking for the saved reply…")
     : (thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…");
