@@ -1,4 +1,5 @@
 import { authFetch } from "@/lib/auth/fetch";
+import { connectorKeys, type Connector } from "./chat-connectors.ts";
 import type { HistoryConversation, HistoryMessage } from "@/lib/chat-history";
 
 export class HistoryRequestError extends Error {
@@ -13,11 +14,12 @@ async function requestHistory(url: string, init: RequestInit = {}) {
   if (!response.ok) throw new HistoryRequestError(data.error ?? "Chat history is temporarily unavailable.", response.status);
   return data;
 }
-export async function fetchHistory(signal?: AbortSignal): Promise<HistoryConversation[]> {
+export async function fetchHistory(signal?: AbortSignal, onConnectorAvailability?: (products: Connector[]) => void): Promise<HistoryConversation[]> {
   const result: HistoryConversation[] = [];
   let offset: number | null = 0;
   while (offset !== null) {
     const page = await requestHistory(`/api/conversations?offset=${offset}`, { signal });
+    if (offset===0) onConnectorAvailability?.(connectorKeys(page.connectorAvailability));
     result.push(...page.conversations);
     offset = page.nextOffset;
   }

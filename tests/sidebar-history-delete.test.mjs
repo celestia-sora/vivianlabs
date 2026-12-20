@@ -37,7 +37,7 @@ function fixture({ unsaved = false, saved } = {}) {
     useCallback(fn) { return fn; }, useEffect(fn) { session.effects.push(fn); },
   };
   const loaded = loadSceneModule('../lib/use-conversation-history.ts', {
-    react, '@/lib/chat-history': contract, '@/lib/history-mutations': mutations, '@/lib/chat-history-client': client,
+    react, '@/lib/auth/fetch': {getAuthToken:()=>identity,TOKEN_KEY:'vivian_auth_token'}, '@/lib/chat-history': contract, '@/lib/history-mutations': mutations, '@/lib/chat-history-client': client,
     '@/lib/startup-background': { scheduleBackgroundWork: () => () => {} },
   }, globals);
   const mount = async () => {

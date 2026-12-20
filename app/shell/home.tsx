@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { ArrowUp, Loader2, Mic, Plus, Square, X } from "lucide-react";
 import Image from "next/image";
 import Shell, { useShell } from "./shell";
@@ -25,6 +25,8 @@ import { displayAssistantText } from "@/lib/speech";
 import type { SpeechLanguage } from "@/lib/voice-preferences";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { APP_LOCALE_TAGS, translateMessage, type AppLocale } from "@/lib/i18n/locale";
+import { ChatConnectorButton, ChatConnectorPane } from "./chat-connectors";
+import { connectorIntent, type ConnectorIntent } from "@/lib/chat-connectors";
 import { CHAT_MESSAGES } from "@/lib/i18n/chat";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 
@@ -53,6 +55,13 @@ function HomeChat() {
   const [photoMemory] = useState(getChatPhotoMemory);
   const [work, setWork] = useState<"reply" | "check" | null>(null);
   const sending = work !== null;
+  const [connector,setConnector]=useState<{scope:string;intent:ConnectorIntent;id:string}|null>(null);
+  const connectorScope=history.activeConversationId+":"+history.googleConnectors.join(",");
+  const closeConnector=useCallback(()=>setConnector(null),[]);
+  useEffect(() => {
+    queueMicrotask(()=>setConnector(current=>current?.scope===connectorScope?current:null));
+  }, [connectorScope]);
+  const openConnector=(intent:ConnectorIntent)=>setConnector({scope:connectorScope,intent,id:crypto.randomUUID()});
   const [failure, setFailure] = useState<FailedTurn | null>(null);
   const [recentMessages, setRecentMessages] = useState<{ conversationId: string; sentId?: string; replyId?: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -89,6 +98,9 @@ function HomeChat() {
     const caption = value.trim();
     if ((!caption && !photo) || abortRef.current || !history.ready || !history.activeConversationId || calling) return false;
     if (photo && getChatPhotoMemory() !== photoMemory) return false;
+    const action=photo?null:connectorIntent(caption);
+    if(action){openConnector(action);return true;}
+    closeConnector();
     const turn: ChatTurn = {
       conversationId: history.activeConversationId,
       userMessageId: crypto.randomUUID(),
@@ -217,6 +229,9 @@ function HomeChat() {
       </div>
       <p className="sr-only" role="status">{sending ? typing : ""}</p>
       <div className={`vs-composer ${roomMotion.chatComposer}`}>
+        {connector?.scope===connectorScope ?
+          <ChatConnectorPane key={connector.id} intent={connector.intent} eligible={history.googleConnectors} onClose={closeConnector}/> :
+          history.googleConnectors.length>0 && <ChatConnectorButton disabled={sending || calling || !history.ready} onClick={()=>openConnector({kind:"choose"})}/>}
         <HomeComposer
           key={history.activeConversationId}
           conversationId={history.activeConversationId}

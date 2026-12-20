@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { webcrypto } from "node:crypto";
 import { loadSceneModule as load } from "./scene-module-loader.mjs";
+const connectors = load("../lib/chat-connectors.ts");
 const history = load("../lib/chat-history.ts", {}, { crypto: webcrypto });
 const store = load("../lib/chat-history-store.ts", { "@/lib/chat-history": history });
 const id = "00000000-0000-4000-8000-000000000001";
@@ -81,7 +82,7 @@ test("chat history store scopes save, list, read, and delete by userKey", async 
 });
 test("cloud loader follows conversation and message cursors past the first page", async () => {
   const calls = [];
-  const client = load("../lib/chat-history-client.ts", { "@/lib/auth/fetch": { authFetch: async (url) => {
+  const client = load("../lib/chat-history-client.ts", { "./chat-connectors.ts":connectors, "@/lib/auth/fetch": { authFetch: async (url) => {
     calls.push(url);
     if (url.includes("offset=0")) return Response.json({ conversations: [{ id, title: "Title", updatedAt: 1000, messages: [] }], nextOffset: 50 });
     if (url.includes("offset=50")) return Response.json({ conversations: [], nextOffset: null });
@@ -93,15 +94,16 @@ test("cloud loader follows conversation and message cursors past the first page"
   assert.equal(result[0].cloud, true); assert.equal(result[0].messages[0].synced, true); assert.equal(calls.length, 4);
 });
 test("unavailable cloud data and failed writes throw with HTTP status instead of claiming successful sync", async () => {
-  const client = load("../lib/chat-history-client.ts", { "@/lib/auth/fetch": { authFetch: async () => Response.json({ error: "Unavailable" }, { status: 503 }) } });
+  const client = load("../lib/chat-history-client.ts", { "./chat-connectors.ts":connectors, "@/lib/auth/fetch": { authFetch: async () => Response.json({ error: "Unavailable" }, { status: 503 }) } });
   await assert.rejects(client.fetchHistory(), (err) => err instanceof client.HistoryRequestError && err.status === 503 && /Unavailable/.test(err.message));
   await assert.rejects(client.appendHistory({ id, title: "Title" }, [msg], true), (err) => err instanceof client.HistoryRequestError && err.status === 503 && /Unavailable/.test(err.message));
-  const conflictClient = load("../lib/chat-history-client.ts", { "@/lib/auth/fetch": { authFetch: async () => Response.json({ error: "Conversation no longer exists." }, { status: 409 }) } });
+  const conflictClient = load("../lib/chat-history-client.ts", { "./chat-connectors.ts":connectors, "@/lib/auth/fetch": { authFetch: async () => Response.json({ error: "Conversation no longer exists." }, { status: 409 }) } });
   await assert.rejects(conflictClient.appendHistory({ id, title: "Title" }, [msg], false), (err) => err instanceof conflictClient.HistoryRequestError && err.status === 409);
 });
 test("history route rejects signed-out requests before body parsing or database access and scopes calls by user.id", async () => {
   const denied = Response.json({ code: "AUTH_REQUIRED" }, { status: 401 });
   const route = load("../app/api/conversations/route.ts", {
+    "@/lib/chat-connectors-server": { chatConnectorEligibility:()=>assert.fail("No connector eligibility before auth") },
     "@/lib/auth/server": { requireAuthorizedUser: async () => ({ user: null, denied }) },
     "@/lib/supabase-admin": { getSupabaseAdmin: () => assert.fail("No DB access") },
     "@/lib/chat-history-store": store,
@@ -115,6 +117,7 @@ test("history route rejects signed-out requests before body parsing or database 
   const seenUserIds = [];
   let activeUser = { id: "user-a", email: "a@example.com" };
   const scopedRoute = load("../app/api/conversations/route.ts", {
+    "@/lib/chat-connectors-server": { chatConnectorEligibility:()=>[] },
     "@/lib/auth/server": { requireAuthorizedUser: async () => ({ user: activeUser, denied: null }) },
     "@/lib/supabase-admin": { getSupabaseAdmin: () => ({}) },
     "@/lib/chat-history-store": {

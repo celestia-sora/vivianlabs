@@ -1,12 +1,15 @@
 "use client";
 import { scheduleBackgroundWork } from "@/lib/startup-background";
 import { useCallback, useEffect, useRef, useReducer, type SetStateAction } from "react";
+import { getAuthToken, TOKEN_KEY } from "@/lib/auth/fetch";
+import type { Connector } from "@/lib/chat-connectors";
 import { historyMutations, type RemovalEvent } from "@/lib/history-mutations";
 import { appendHistory, deleteCloudHistory, fetchHistory, HistoryRequestError } from "@/lib/chat-history-client";
 import { HISTORY_ACTIVE_KEY, HISTORY_CACHE_KEY, mergeHistory, normalizeHistory, type HistoryConversation, type HistoryMessage } from "@/lib/chat-history";
 
 interface HistoryView {
   messages: HistoryMessage[];
+  googleConnectors: Connector[];
   conversations: HistoryConversation[];
   activeConversationId: string;
   ready: boolean;
@@ -32,6 +35,7 @@ type HistoryAction =
   | { kind: "messages"; value: SetStateAction<HistoryMessage[]>; pendingText: string }
   | { kind: "conversations"; value: HistoryConversation[] }
   | { kind: "active"; value: string }
+  | { kind: "googleConnectors"; value: Connector[] }
   | { kind: "ready"; value: boolean }
   | { kind: "notice"; value: string | null };
 function historyReducer(view: HistoryView, action: HistoryAction): HistoryView {
@@ -56,14 +60,15 @@ function historyReducer(view: HistoryView, action: HistoryAction): HistoryView {
   }
   if (action.kind === "conversations") return { ...view, conversations: action.value };
   if (action.kind === "active") return { ...view, activeConversationId: action.value };
+  if (action.kind === "googleConnectors") return view.googleConnectors.join(",")===action.value.join(",") ? view : {...view,googleConnectors:action.value};
   if (action.kind === "ready") return { ...view, ready: action.value };
   return { ...view, notice: action.value };
 }
 export function useConversationHistory(initial: HistoryMessage | null, pendingText: string, busy: boolean) {
   const initialRef = useRef(initial);
   const cloudRestoreId = useRef<string | null>(null);
-  const [view, dispatch] = useReducer(historyReducer, { messages: initial ? [initial] : [], conversations: [], activeConversationId: "", ready: false, notice: null, deleteNotice: null });
-  const { messages, conversations, activeConversationId, ready, notice } = view;
+  const [view, dispatch] = useReducer(historyReducer, { messages: initial ? [initial] : [], googleConnectors: [], conversations: [], activeConversationId: "", ready: false, notice: null, deleteNotice: null });
+  const { messages, conversations, googleConnectors, activeConversationId, ready, notice } = view;
   const setMessages = useCallback((value: SetStateAction<HistoryMessage[]>) => dispatch({ kind: "messages", value, pendingText }), [pendingText]);
   const setConversations = useCallback((value: HistoryConversation[]) => dispatch({ kind: "conversations", value }), []);
   const setActiveConversationId = useCallback((value: string) => dispatch({ kind: "active", value }), []);
@@ -150,10 +155,14 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     const currentGeneration = generation.current;
     const mutations = historyMutations(), revision = mutations.revision;
     try {
-      const result = await fetchHistory(signal);
+      const token=getAuthToken();
+      let connectors: Connector[]=[];
+      const result = await fetchHistory(signal, value=>{connectors=value;});
       if (mutations !== historyMutations() || mutations.revision !== revision) return;
       const cloud = result.filter(item => !mutations.hidden.has(item.id));
       if (!mounted.current || signal?.aborted || generation.current !== currentGeneration || paused.current) return;
+      const eligible=token===getAuthToken()?connectors:[];
+      dispatch({kind:"googleConnectors",value:eligible});
       cloudAvailable.current = true;
       for (const conversation of cloud) {
         known.current.add(conversation.id);
@@ -235,9 +244,11 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       cancelInitial = scheduleBackgroundWork(() => { void refresh(controller.signal); });
     });
     const retry = () => { void sync().then(() => refresh(controller.signal)); };
+    const authChanged=(event:StorageEvent)=>{if(event.key===TOKEN_KEY||event.key===null)dispatch({kind:"googleConnectors",value:[]});};
+    window.addEventListener("storage",authChanged);
     window.addEventListener("online", retry); window.addEventListener("focus", retry);
     const timer = window.setInterval(retry, 30_000);
-    return () => { mutations.listeners.delete(onRemoval); cancelInitial?.(); mounted.current = false; refreshCount.current += 1; refreshing.current = false; controller.abort(); clearInterval(timer); window.removeEventListener("online", retry); window.removeEventListener("focus", retry); };
+    return () => { mutations.listeners.delete(onRemoval); cancelInitial?.(); window.removeEventListener("storage",authChanged); mounted.current = false; refreshCount.current += 1; refreshing.current = false; controller.abort(); clearInterval(timer); window.removeEventListener("online", retry); window.removeEventListener("focus", retry); };
   }, [cache, refresh, sync, setConversations, setActiveConversationId, setMessages, setReady]);
   useEffect(() => {
     if (!ready || !activeConversationId || paused.current) return;
@@ -251,6 +262,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
   }, [conversations, ready, sync]);
   const pause = useCallback(async () => { paused.current = true; generation.current += 1; await saving.current; }, []);
   const clear = useCallback(() => {
+    dispatch({kind:"googleConnectors",value:[]});
     acknowledged.current.clear(); known.current.clear();
     setNotice(null);
     setConversations([]); setActiveConversationId(crypto.randomUUID()); setMessages([]);
@@ -293,5 +305,5 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     return mutations.remove({ thread, index, fallbackId: crypto.randomUUID() }, () => deleteCloudHistory(id));
   }, []);
   const resume = useCallback(() => { paused.current = false; }, []);
-  return { messages, setMessages, conversations, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
+  return { messages, setMessages, conversations, googleConnectors, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
 }
