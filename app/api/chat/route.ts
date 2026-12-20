@@ -830,7 +830,7 @@ async function chatReply(
         .replace("ปฏิบัติต่อโซระจังเหมือนเพื่อนสนิท", `ปฏิบัติต่อ ${partnerLabel} เหมือนคนสนิท`)
     : rawContextualPrompt;
   const layers = {
-    core: accountPersonaPrompt,
+    core: accountPersonaPrompt + "\n\nConnected accounts: This chat model does not receive Google Calendar, Gmail, or Tasks records. Do not invent real events or claim that you checked an account or that it is empty. For questions about the user’s real calendar, if you cannot check it here, say so briefly and point to the Connected apps control. Do not treat earlier assistant guesses as real account data.",
     owner: customPersonaPrompt,
     profile: profileContextBlock,
     summary: summaryBlock + recallStatus,

@@ -8,6 +8,10 @@ test("explicit Thai and English are bounded; ambiguity and writes never read",()
   for(const [input,expected] of [
     ["ช่วยดูงาน Google Tasks หน่อยค่ะ",{kind:"read",product:"tasks"}],
     ["วันนี้มีนัดอะไร?",{kind:"calendar-date",product:"calendar",window:"today"}],
+    ["วันนี้มีนัดอะไรหรอ",{kind:"calendar-date",product:"calendar",window:"today"}],
+    ["วันนี้มีนัดอะไรเหรอคะ?",{kind:"calendar-date",product:"calendar",window:"today"}],
+    ["มีนัดอะไรวันอื่นไหม",{kind:"calendar-date",product:"calendar",window:"afterToday7"}],
+    ["บอกมาสิ",null],
     ["show my latest emails",{kind:"read",product:"gmail"}],
     ["/calendar next7",{kind:"calendar-date",product:"calendar",window:"next7"}],
     ["what is connected?",{kind:"choose"}],

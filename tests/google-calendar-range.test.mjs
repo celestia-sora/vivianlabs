@@ -11,6 +11,10 @@ test("Calendar ranges start at local midnight, skip DST drift, and keep the last
     {calendar:"primary",range:"today",timeZone:"Asia/Bangkok",firstDay:"2026-12-21",lastDay:"2026-12-21",
       startTime:"2026-12-21T00:00:00",endTime:"2026-12-22T00:00:00"});
   const inSpring=new Date("2027-03-12T02:30:00Z"); // Mar 11 locally, across US DST Mar 14
+  const other=buildCalendarWindow({range:"afterToday7",timeZone:"America/New_York"},inSpring);
+  const today=buildCalendarWindow({range:"today",timeZone:"America/New_York"},inSpring);
+  assert.equal(other.startTime,today.endTime);
+  assert.equal((Date.parse(other.lastDay)-Date.parse(other.firstDay))/86400000,6);
   const short=buildCalendarWindow({range:"next7",timeZone:"America/New_York"},inSpring);
   assert.equal(short.firstDay,"2027-03-11"); assert.equal(short.endTime,"2027-03-18T00:00:00");
   assert.equal(short.lastDay,"2027-03-17");

@@ -12,7 +12,7 @@ test("chat Google connector fixture: explicit reads only, correct date contract,
     const context=await browser.newContext({viewport:{width:384,height:832},isMobile:true,hasTouch:true,timezoneId:"Asia/Bangkok",serviceWorkers:"block"});
     const connectorCalls=[], ordinary=[], saves=[];
     let calendarRange=true, owner=true;
-    const rawTask="PRIVATE TASK <not-an-element>", rawMail="PRIVATE MAIL SUBJECT", rawDay="PRIVATE TODAY EVENT";
+    const rawTask="PRIVATE TASK <not-an-element>", rawMail="PRIVATE MAIL SUBJECT", rawDay="PRIVATE TODAY EVENT", rawOther="PRIVATE NEXT EVENT";
     await context.route("**/*", async route=>{
       const req=route.request(),url=new URL(req.url());
       if(url.origin!==base.origin)return route.abort();
@@ -33,9 +33,13 @@ test("chat Google connector fixture: explicit reads only, correct date contract,
       if(url.pathname==="/api/google/tasks/read")return route.fulfill({json:{connected:true,tasks:[{title:rawTask,notes:"strip this task note"}]}});
       if(url.pathname==="/api/google/workspace/gmail/read")return route.fulfill({json:{connected:true,items:[{title:rawMail,body:"strip this email body",date:"2026-12-20"}]}});
       if(url.pathname==="/api/google/workspace/calendar/read"){
-        assert.equal(calendarRange,true);assert.deepEqual(req.postDataJSON(),{range:"today",timeZone:"Asia/Bangkok"});
-        return route.fulfill({json:{connected:true,items:[{title:rawDay,start:"2026-12-20"}],calendarWindow:{
-          calendar:"primary",range:"today",timeZone:"Asia/Bangkok",firstDay:"2026-12-20",lastDay:"2026-12-20"}}});
+        assert.equal(calendarRange,true);
+        const range=req.postDataJSON().range;
+        assert.ok(["today","afterToday7"].includes(range));
+        assert.deepEqual(req.postDataJSON(),{range,timeZone:"Asia/Bangkok"});
+        const today=range==="today", firstDay=today?"2026-12-20":"2026-12-21";
+        return route.fulfill({json:{connected:true,items:[{title:today?rawDay:rawOther,start:firstDay}],calendarWindow:{
+          calendar:"primary",range,timeZone:"Asia/Bangkok",firstDay,lastDay:today?firstDay:"2026-12-27"}}});
       }
       assert.fail("not a read-only action: "+url.pathname);
     });
@@ -63,6 +67,11 @@ test("chat Google connector fixture: explicit reads only, correct date contract,
     assert.equal(await page.getByRole("log").getByText(rawTask).count(),0);
     await command("วันนี้มีนัดอะไร?");
     await pane.getByText(rawDay,{exact:true}).waitFor();
+    await command("วันนี้มีนัดอะไรหรอ");
+    await pane.getByText(rawDay,{exact:true}).waitFor();
+    await command("มีนัดอะไรวันอื่นไหม");
+    await pane.getByText(rawOther,{exact:true}).waitFor();
+    assert.equal(ordinary.length,1);
     const before=connectorCalls.length;
     calendarRange=false;
     await command("วันนี้มีนัดอะไร?");
@@ -85,7 +94,7 @@ test("chat Google connector fixture: explicit reads only, correct date contract,
     await pane.waitFor({state:"hidden"});
     assert.equal(ordinary.length,2);
     const present=await page.evaluate(()=>JSON.stringify(Object.assign({},localStorage)));
-    for(const privateText of [rawMail,rawTask,rawDay])assert.ok(![...ordinary,...saves,...logs,present].join(" ").includes(privateText));
+    for(const privateText of [rawMail,rawTask,rawDay,rawOther])assert.ok(![...ordinary,...saves,...logs,present].join(" ").includes(privateText));
     const priorCalls=connectorCalls.length;
     owner=false;
     await page.reload();

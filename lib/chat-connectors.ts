@@ -8,7 +8,7 @@ export type ConnectorIntent =
   | {kind:"choose"}
   | {kind:"read"; product:Connector}
   | {kind:"manage"; product:Connector}
-  | {kind:"calendar-date"; product:"calendar"; window:"today"|"next7"|"tomorrow"|"week"};
+  | {kind:"calendar-date"; product:"calendar"; window:"today"|"next7"|"afterToday7"|"tomorrow"|"week"};
 
 export function connectorKeys(input: unknown): Connector[] {
   if (!Array.isArray(input)) return [];
@@ -25,6 +25,9 @@ export function connectorIntent(input: string): ConnectorIntent | null {
   if (/^(?:\/tasks|(?:show|list) (?:my )?(?:open )?google tasks|ดู(?:งาน ?google tasks|รายการงาน ?google tasks|งานที่ค้าง)|ขอดู(?:งาน|รายการงาน) ?google tasks|มีงานอะไรค้างบ้าง)$/.test(t)) return {kind:"read",product:"tasks"};
   if (/^(?:\/gmail|(?:show|read|check) (?:my )?(?:latest|recent) (?:gmail|emails?|mail)(?: inbox)?|latest (?:gmail|emails?)|(?:ดู|เช็ก|เช็ค|อ่าน)(?:เมล|อีเมล)ล่าสุด|เมลล่าสุด|ขอดู(?:เมล|อีเมล)ล่าสุด|gmail ล่าสุด)$/.test(t)) return {kind:"read",product:"gmail"};
   if (/^(?:\/calendar|(?:show|list) (?:my )?google calendar|ดู(?:ปฏิทิน|นัดหมาย) ?google calendar|ดูปฏิทิน)$/.test(t)) return {kind:"read",product:"calendar"};
+  // Explicit calendar questions still count with colloquial Thai endings.
+  if (/^(?:วันนี้ ?(?:เรา|ฉัน|ผม)?มีนัด(?:หมาย)?(?:อะไร(?:บ้าง)?|ไหม|มั้ย)?|(?:เรา|ฉัน|ผม)?มีนัดอะไร(?:บ้าง)? ?วันนี้)\s*(?:เหรอ|หรอ|หรือเปล่า|รึเปล่า|ไหม|มั้ย|นะ|อะ|อ่ะ|อ่อ|อะเหรอ|อ่ะเหรอ)?\s*(?:ครับ|คะ|ค่ะ|จ๊ะ|จ้า|สิ|ซิ)?$/.test(t)) return {kind:"calendar-date",product:"calendar",window:"today"};
+  if (/^(?:\/calendar other|(?:มีนัด(?:หมาย)?อะไร(?:บ้าง)? ?วันอื่น|วันอื่น ?(?:เรา|ฉัน|ผม)?มีนัด(?:หมาย)?(?:อะไร(?:บ้าง)?)?)(?:ไหม|มั้ย|หรือเปล่า|รึเปล่า|เหรอ|หรอ|บ้าง)?\s*(?:นะ|ครับ|คะ|ค่ะ|จ๊ะ|จ้า|สิ|ซิ)?)$/.test(t)) return {kind:"calendar-date",product:"calendar",window:"afterToday7"};
   if (/^(?:\/calendar today|what(?:'s| is) on my calendar today|today(?:'s)? (?:calendar|agenda)|show today(?:'s)? (?:calendar|appointments)|วันนี้มีนัด(?:อะไร|ไหม|มั้ย|อะไรบ้าง)|ดู(?:นัด|ปฏิทิน)(?:ของ)?วันนี้)$/.test(t)) return {kind:"calendar-date",product:"calendar",window:"today"};
   if (/^(?:\/calendar next7|calendar next 7 days|(?:show )?(?:my )?(?:calendar|appointments) (?:for the )?next 7 days|ดู(?:นัดหมาย|ปฏิทิน) ?7 ?วันข้างหน้า)$/.test(t)) return {kind:"calendar-date",product:"calendar",window:"next7"};
   if (/^(?:\/calendar tomorrow|tomorrow(?:'s)? (?:calendar|agenda)|what(?:'s| is) on my calendar tomorrow|พรุ่งนี้มีนัด(?:อะไร|ไหม|มั้ย|อะไรบ้าง)|ดู(?:นัด|ปฏิทิน)(?:ของ)?พรุ่งนี้)$/.test(t)) return {kind:"calendar-date",product:"calendar",window:"tomorrow"};

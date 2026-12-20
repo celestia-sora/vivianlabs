@@ -93,7 +93,8 @@ export function ChatConnectorPane({intent,eligible,onClose}:{intent:ConnectorInt
         if(r.status!==200 || typeof r.data?.connected!=="boolean"){apply({stage:r.status===404?"unavailable":"retry",product});return;}
         if(!r.data.connected){apply({stage:"missing",product});return;}
         if(r.data.calendarRange!==true){apply({stage:"notDate",product});return;}
-        params={range:target.kind==="calendar-date"&&target.window==="today"?"today":"next7",timeZone:browserZone()};
+        const range=target.kind==="calendar-date"&&(target.window==="today"||target.window==="afterToday7")?target.window:"next7";
+        params={range,timeZone:browserZone()};
       }
       const r=await call(product,"read",params);
       if(r.status!==200){
