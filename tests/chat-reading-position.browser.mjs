@@ -19,6 +19,7 @@ const threads = [
   { id: threadId, title: "Reading position fixture", updatedAt: 2, cloud: true, messages: Array.from({ length: 42 }, (_, i) => msg(i)) },
   { id: otherId, title: "Another chat fixture", updatedAt: 1, cloud: true, messages: Array.from({ length: 33 }, (_, i) => msg(i + 50)) },
 ];
+const profile = { displayName: "Reading fixture", relationship: "close_friend", onboarded: true };
 const selector = (message) => `[data-chat-message-id="${message.id}"]`;
 
 async function bottom(page) {
@@ -69,8 +70,8 @@ test("A55 Chat preserves a reading anchor across Companion, cloud refresh and br
       }
       if (!url.pathname.startsWith("/api/")) return route.continue();
       switch (url.pathname) {
-        case "/api/account": return route.fulfill({ json: { user: { id: "reading-fixture" }, userProfile: { onboarded: true } } });
-        case "/api/user-profile": return route.fulfill({ json: { userId: "reading-fixture", profile: { onboarded: true } } });
+        case "/api/account": return route.fulfill({ json: { user: { id: "reading-fixture" }, userProfile: profile } });
+        case "/api/user-profile": return route.fulfill({ json: { userId: "reading-fixture", profile } });
         case "/api/voice/preferences": return route.fulfill({ json: { speechLanguage: "th" } });
         case "/api/models": return route.fulfill({ json: { userId: "reading-fixture", models: [], preference: null } });
         case "/api/conversations": {
@@ -91,6 +92,7 @@ test("A55 Chat preserves a reading anchor across Companion, cloud refresh and br
       }
     }, [threadId, threads]);
     const page = await context.newPage();
+    page.setDefaultTimeout(8000);
     await page.goto(new URL("/chat", base).href);
     const nav = page.getByRole("navigation", { name: "Main", exact: true });
     const chat = nav.getByRole("link", { name: "Chat", exact: true });
