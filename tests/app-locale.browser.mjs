@@ -33,13 +33,14 @@ const profile = { displayName: "Locale QA", relationship: "close_friend", onboar
 const historyText = "รูปแมว neko 猫 🐾";
 const outgoingText = "วันนี้ chat しよう！";
 const replyText = "The message is still in English.";
+const nextInput = "こんにちは Vivian วันนี้เป็นไง?";
+const mixedReply = "こんにちは! วันนี้ chill มาก.";
 const conversation = { id: randomUUID(), title: "Locale QA", updatedAt: Date.now(), messages: [] };
 const saved = [{ id: randomUUID(), from: "me", text: historyText, timestamp: new Date().toISOString() }];
 const responseFixtures = {
   "/api/account": { user, tier: "free", storage: { usedBytes: 0, limitBytes: null }, userProfile: profile,
     capabilities: { canUseCloudModels: false, canUseCloudScenes: false, canViewSharedModels: false } },
   "/api/user-profile": { userId: user.id, profile },
-  "/api/voice/preferences": { speechLanguage: lockedReply },
   "/api/models": { userId: user.id, models: [], tier: "free", cloudAllowed: false, usage: null, preference: null },
   "/api/scenes": { scenes: [], preferences: { preset: "day", autoScene: false, activeSceneId: null, revision: "fixture" } },
 };
@@ -85,6 +86,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
       isMobile: true, hasTouch: true, locale: "en-US", serviceWorkers: "block", reducedMotion: "reduce",
     });
     const posts = [], replyWrites = [], jsErrors = [];
+    let replyMode = lockedReply, allowReplyWrite = false;
     await context.addInitScript(({ replyKey, lockedReply }) => {
       localStorage.setItem("vivian_auth_token", "app-locale-test-only");
       if (!localStorage.getItem(replyKey)) localStorage.setItem(replyKey, lockedReply);
@@ -94,13 +96,20 @@ test("Five UI languages persist across Settings and Chat independently of the re
       if (url.origin !== base.origin) return route.abort();
       if (!url.pathname.startsWith("/api/")) return method === "GET" ? route.continue() : route.abort();
       // No API request, including unknown routes and mutations, reaches the server.
-      if (url.pathname === "/api/voice/preferences" && method !== "GET") {
-        replyWrites.push({ method, data: request.postDataJSON() });
+      if (url.pathname === "/api/voice/preferences") {
+        if (method === "GET") return route.fulfill({ json: { speechLanguage: replyMode } });
+        const data = request.postDataJSON();
+        replyWrites.push({ method, data });
+        if (allowReplyWrite && method === "PATCH" && data?.speechLanguage === "global") {
+          replyMode = "global";
+          return route.fulfill({ json: { speechLanguage: replyMode } });
+        }
         return route.fulfill({ status: 409, json: { error: "Unexpected reply preference change" } });
       }
       if (url.pathname === "/api/chat" && method === "POST") {
-        posts.push(request.postDataJSON());
-        return route.fulfill({ json: { text: replyText, historySaved: true } });
+        const body = request.postDataJSON();
+        posts.push(body);
+        return route.fulfill({ json: { text: body.language === "global" ? mixedReply : replyText, historySaved: true } });
       }
       if (url.pathname === "/api/conversations") {
         if (method === "PUT") return route.fulfill({ json: { ok: true } });
@@ -168,6 +177,33 @@ test("Five UI languages persist across Settings and Chat independently of the re
     assert.deepEqual(posts[0].messages.filter(({ role }) => role === "user").map(({ content }) => content),
       [historyText, outgoingText], "UI language changes neither stored content nor the sent draft");
     assert.deepEqual(replyWrites, [], "app locale never writes the separate reply preference endpoint");
+
+    // The converse also holds: choosing Global alters the reply preference,
+    // not the current app locale, and the composer sends ordinary mixed text.
+    await page.goto(new URL("/setting?panel=voice", base).href, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /^回复语言/u }).tap();
+    const choices = page.locator(".language-sheet .language-options").getByRole("button");
+    await choices.first().waitFor();
+    assert.deepEqual((await choices.evaluateAll((buttons) => buttons.map((b) => b.dataset.replyLanguageOption))).sort(),
+      ["en", "global", "ja", "ko", "th", "zh"]);
+    assert.equal(await choices.and(page.locator('[data-reply-language-option="en"]')).getAttribute("aria-pressed"), "true");
+    allowReplyWrite = true;
+    const wrote = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/voice/preferences"
+      && response.request().method() === "PATCH");
+    await choices.and(page.locator('[data-reply-language-option="global"]')).tap();
+    assert.equal((await wrote).ok(), true);
+    assert.deepEqual(replyWrites, [{ method: "PATCH", data: { speechLanguage: "global" } }]);
+    assert.deepEqual(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), [localeKey, replyKey]),
+      [current.code, "global"]);
+
+    await page.goto(new URL("/chat", base).href, { waitUntil: "domcontentloaded" });
+    await waitForLanguage(page, current);
+    await field.fill(nextInput);
+    await field.press("Enter");
+    await page.getByRole("log").getByText(mixedReply, { exact: true }).waitFor();
+    assert.equal(posts.length, 2);
+    assert.equal(posts[1].language, "global");
+    assert.equal(posts[1].messages.at(-1).content, nextInput);
     assert.deepEqual(jsErrors, []);
   } finally { await browser.close(); }
 });
