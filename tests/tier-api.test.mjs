@@ -1134,6 +1134,117 @@ test("account recall distinguishes unavailable reads from an empty account and s
   assert.doesNotMatch(captured, /No saved account notes|ไม่พบความจำที่ตรงกับคำถามนี้/);
 });
 
+test("an HTTP-success partial voice tag is not a successful chat, and Gemini fallback saves only the full answer", async () => {
+  for (const choice of [
+    { finish_reason: "stop", message: { content: "[slight" } },
+    { finish_reason: "length", message: { content: "[slight" } },
+    { finish_reason: "length", message: { content: "คำที่ดูเหมือนประโยคจบแล้วค่ะ" } },
+    { finish_reason: "stop", message: { content: "[playful] [sighs]" } },
+  ]) {
+    const providers = [];
+    const h = createHarness({ env: { GEMINI_API_KEY: "fixture-gemini" }, fetch: async (url) => {
+      assert.ok(url);
+      if (String(url).includes(":embedContent")) return Response.json({ embedding: { values: [1] } });
+      if (String(url).includes("groq.com")) {
+        providers.push("groq");
+        return Response.json({ choices: [choice] });
+      }
+      assert.ok(String(url).includes("generativelanguage.googleapis.com"));
+      providers.push("gemini");
+      return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [
+        { thought: true, text: "never return thought" }, { text: "[thoughtful] วันนี้เรามาคุยกันต่อไหมคะ" },
+      ] } }] });
+    } });
+    h.setUser({ id: "partial-fallback", email: "partial-fallback@example.invalid" });
+    const assistantMessageId = randomUUID();
+    const res = await h.routes.chat.POST(recallRequest("วันนี้เป็นยังไง", {
+      conversationId: randomUUID(), userMessageId: randomUUID(), assistantMessageId, conversationCreate: true,
+    }));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.text, "[thoughtful] วันนี้เรามาคุยกันต่อไหมคะ");
+    assert.equal(body.chatQuota.used, 1);
+    assert.deepEqual(providers, ["groq", "gemini"]);
+    assert.equal(h.db.tables.messages.find((row) => row.client_message_id === assistantMessageId).content, body.text);
+  }
+});
+
+test("failure after a bounded invalid reply retry refunds exactly once and does not write chat history", async () => {
+  let calls = 0;
+  let refunds = 0;
+  const h = createHarness({
+    supabaseClient: (db) => ({ ...db, rpc(name, args) {
+      if (name === "vivian_refund_chat_quota") refunds++;
+      return db.rpc(name, args);
+    } }),
+    fetch: async () => {
+      calls++;
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: "[slight" } }] });
+    },
+  });
+  h.setUser({ id: "partial-recovery", email: "partial-recovery@example.invalid" });
+  const res = await h.routes.chat.POST(recallRequest("เป็นยังไงบ้าง", {
+    conversationId: randomUUID(), userMessageId: randomUUID(), assistantMessageId: randomUUID(), conversationCreate: true,
+  }));
+  assert.equal(res.status, 502);
+  const body = await res.json();
+  assert.equal(body.code, "CHAT_UNAVAILABLE");
+  assert.equal(body.canRetry, true);
+  assert.equal(body.text, undefined);
+  assert.equal(calls, 2);
+  assert.equal(refunds, 1);
+  assert.equal(h.db.tables.vivian_daily_chat_usage[0].used_count, 0);
+  assert.equal(h.db.tables.messages.length, 0);
+  assert.equal(h.afterCallbacks.length, 0);
+});
+
+test("Gemini MAX_TOKENS never passes even with actual text and a blocked response doesn't trigger more providers", async () => {
+  for (const finishReason of ["MAX_TOKENS", "SAFETY"]) {
+    let calls = 0;
+    const h = createHarness({ env: { GROQ_API_KEY: "", GEMINI_API_KEY: "fixture-gemini" }, fetch: async (url) => {
+      if (String(url).includes(":embedContent")) return Response.json({ embedding: { values: [1] } });
+      calls++;
+      return Response.json({ candidates: [{ finishReason, content: { parts: [{ text: "ดูเหมือนคำตอบเต็มแต่ยังไม่เสร็จ" }] } }] });
+    } });
+    h.setUser({ id: "gemini-incomplete", email: "gemini-incomplete@example.invalid" });
+    const res = await h.routes.chat.POST(recallRequest("เล่าให้ฟังหน่อย"));
+    assert.equal(res.status, 502);
+    assert.equal((await res.json()).canRetry, true);
+    assert.equal(calls, finishReason === "SAFETY" ? 1 : 2);
+    assert.equal(h.db.tables.vivian_daily_chat_usage[0].used_count, 0);
+  }
+});
+
+test("streaming partial opening tag is not voiced and fallback still streams a complete Thai answer", async () => {
+  const spoken = [];
+  const h = createHarness({
+    env: { GEMINI_API_KEY: "fixture-gemini" },
+    createTtsSession: () => ({ pushDelta(text) { spoken.push(text); }, async finish() {}, abort() {} }),
+    fetch: async (url) => {
+      if (String(url).includes(":embedContent")) return Response.json({ embedding: { values: [1] } });
+      const tokens = String(url).includes("groq.com")
+        ? [{ choices: [{ delta: { content: "[slight" } }] }, { choices: [{ finish_reason: "stop" }] }, "[DONE]"]
+        : [{ candidates: [{ content: { parts: [{ text: "[playful]" }] } }] },
+          { candidates: [{ content: { parts: [{ text: " ก็สบายดีนะคะ" }] } }] },
+          { candidates: [{ finishReason: "STOP" }] }];
+      return new Response(tokens.map((token) => "data: " + (typeof token === "string" ? token : JSON.stringify(token)) + "\n\n").join(""), {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    },
+  });
+  h.setUser({ id: "stream-partial", email: "stream-partial@example.invalid" });
+  const response = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    body: JSON.stringify({ language: "th", streamAudio: true, messages: [{role: "user", content: "สบายดีไหม"}] }),
+  }));
+  const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(events.some((event) => event.event === "first_token"));
+  const event = events.find((event) => event.event === "reply");
+  assert.equal(event.status, 200);
+  assert.equal(event.data.text, "[playful] ก็สบายดีนะคะ");
+  assert.deepEqual(spoken, [event.data.text]);
+});
+
 test("/api/chat enforces daily quota regardless of client body.mode, includes chatQuota in JSON & NDJSON, refunds on error, and isolates user data", async () => {
   let groqMode = "ok";
   let groqCalls = 0;

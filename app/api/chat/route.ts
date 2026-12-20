@@ -39,7 +39,7 @@ import { decideVivian, type JevContext } from "@/lib/jev";
 import { loadSceneContext, executeSceneDecision } from "@/lib/scene-store";
 import { AUTO_SCENE_ENABLED, findSceneLabelMatch, sceneLabelForId, type SceneDecision } from "@/lib/scenes";
 import { resolveChatPlan } from "@/lib/chat-decision";
-import { limitReplyCharacters, replyCharacterLimit } from "@/lib/speech";
+import { displayAssistantText, limitReplyCharacters, replyCharacterLimit } from "@/lib/speech";
 import {
   COMPRESSION_JSON_SCHEMA,
   COMPRESSION_SCHEMA_NAME,
@@ -121,12 +121,57 @@ type GeneratedResponse = {
     finish_reason?: string;
   }>;
   candidates?: Array<{
-    content?: { parts?: Array<{ text?: string }> };
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
     groundingMetadata?: { groundingChunks?: GeneratedSourceItem[] };
     finishReason?: string;
   }>;
   usage?: Record<string, unknown>;
+  promptFeedback?: { blockReason?: string };
 } & Record<string, unknown>;
+
+type ProviderName = "groq" | "gemini";
+type ReplyIssue = "length" | "blocked" | "incomplete" | "invalid";
+type AcceptedReply = { data: GeneratedResponse; text: string; provider: ProviderName };
+
+// A 2xx status and some bytes do not necessarily constitute an answer.
+async function validateProviderReply(response: Response, provider: ProviderName):
+  Promise<{ reply: AcceptedReply } | { issue: ReplyIssue }> {
+  const data = await response.json().catch(() => null) as GeneratedResponse | null;
+  if (!data || typeof data !== "object") return { issue: "invalid" };
+  const direct = Array.isArray(data.choices) ? data.choices[0] : undefined;
+  const candidate = Array.isArray(data.candidates) ? data.candidates[0] : undefined;
+  const reason = provider === "groq" ? direct?.finish_reason : candidate?.finishReason;
+  if (provider === "gemini" && data.promptFeedback?.blockReason) return { issue: "blocked" };
+  if (reason === "length" || reason === "MAX_TOKENS") return { issue: "length" };
+  if (typeof reason === "string" && /^(?:content_filter|SAFETY|RECITATION|BLOCKLIST|PROHIBITED_CONTENT|SPII|IMAGE_SAFETY|IMAGE_PROHIBITED_CONTENT|IMAGE_RECITATION)$/i.test(reason)) {
+    return { issue: "blocked" };
+  }
+  // The SSE parser requires terminal frames; some JSON-compatible deployments omit the optional field.
+  if (reason != null && reason !== (provider === "groq" ? "stop" : "STOP")) return { issue: "incomplete" };
+  const parts = candidate?.content?.parts;
+  const raw = provider === "groq" ? direct?.message?.content : Array.isArray(parts)
+    ? parts.filter((part) => part && !part.thought && typeof part.text === "string").map((part) => part.text).join("")
+    : "";
+  if (typeof raw !== "string" || !raw.trim()) return { issue: "invalid" };
+  const text = removeEmoji(raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim());
+  // Reject an unclosed output-only cue such as "[slight", even with finish=stop.
+  // Closed Markdown links, backticks, array literals, and translated replies are valid.
+  if (/<\/?think>/i.test(text) || /(?:^|[\s.!?,。！？])\[[A-Za-z][A-Za-z ,.'’\-]{0,90}$/u.test(text) || text === "[") {
+    return { issue: "incomplete" };
+  }
+  const display = displayAssistantText(text).trim();
+  // Voice-only tags (including unfamiliar all-English cues) aren't a chat message.
+  if (!/[\p{L}\p{N}]/u.test(display) || /^(?:\[[A-Za-z][A-Za-z ,.'’\-]{0,90}\][\s.!?,。！？…]*)+$/u.test(display)) {
+    return { issue: "invalid" };
+  }
+  return { reply: { data, text, provider } };
+}
+
+function providerStreamIssue(error: unknown): ReplyIssue | null {
+  if (!error || typeof error !== "object" || !("name" in error) || error.name !== "ChatProviderOutputError" || !("code" in error)) return null;
+  const code = error.code;
+  return code === "length" || code === "blocked" || code === "incomplete" || code === "invalid" ? code : null;
+}
 
 async function callGroq(
   apiKey: string,
@@ -585,11 +630,11 @@ async function chatReply(
   const userKey = user.id;
   let replyProduced = false;
   let refund: Promise<boolean> | undefined;
-  let activeTtsSession: TtsSessionLike | null = null;
-  const abortTtsAttempt = (session: TtsSessionLike | null) => {
-    if (!session) return;
-    session.abort(true);
-    if (activeTtsSession === session) activeTtsSession = null;
+  type VoiceAttempt = { session: TtsSessionLike; pushed: boolean };
+  let voice: VoiceAttempt | null = null;
+  const abortVoice = () => {
+    voice?.session.abort(true);
+    voice = null;
   };
   const refundIfNeeded = async (): Promise<boolean> => {
     if (replyProduced) return false;
@@ -814,7 +859,7 @@ async function chatReply(
   }
 
   const responseTokenLimit = 1200;
-  let provider: "groq" | "gemini" = "gemini";
+
 
   const buildGeminiContents = () => {
     return promptContents.map((item, index) => {
@@ -858,14 +903,34 @@ async function chatReply(
         ...promptContents,
       ];
 
-  let generatedData: GeneratedResponse | null = null;
+  let accepted: AcceptedReply | null = null;
+  let replyIssue: ReplyIssue | null = null;
+  let blockedOutput = false;
+  const noteReplyIssue = (provider: ProviderName, issue: ReplyIssue) => {
+    replyIssue = issue;
+    blockedOutput ||= issue === "blocked";
+    if (!request.signal.aborted) console.warn("Chat provider reply rejected", { provider, issue });
+  };
+  const accept = async (response: Response, provider: ProviderName) => {
+    const result = await validateProviderReply(response, provider);
+    if ("issue" in result) {
+      noteReplyIssue(provider, result.issue);
+      return null;
+    }
+    return result.reply;
+  };
   // Start the deadline at request entry so auth, context preparation and fallback share one budget.
   const deadlineAt = requestStarted + CHAT_SERVER_DEADLINE_MS;
   const deadline = AbortSignal.timeout(Math.max(0, deadlineAt - Date.now()));
   const interactiveSignal = AbortSignal.any([request.signal, deadline]);
   const hasProviderTime = () => !interactiveSignal.aborted && Date.now() + 500 < deadlineAt;
   let providerTimedOut = false;
-  const recordFailure = (providerName: "groq" | "gemini", error: unknown) => {
+  const recordFailure = (providerName: ProviderName, error: unknown) => {
+    const issue = providerStreamIssue(error);
+    if (issue) {
+      noteReplyIssue(providerName, issue);
+      return;
+    }
     const timeout = error instanceof Error && error.name === "TimeoutError";
     providerTimedOut ||= timeout;
     if (!request.signal.aborted) console.warn("Chat provider could not complete", { provider: providerName, timeout });
@@ -876,65 +941,72 @@ async function chatReply(
   const baseTurnId = typeof body.turnId === "string" && body.turnId.trim()
     ? body.turnId.trim().slice(0, 64)
     : crypto.randomUUID();
-  let attemptCounter = 0;
-  let sawDeltaForActiveAttempt = false;
-  const startTtsAttempt = () => {
-    if (!streamAudio || !elevenLabsKey || !effectiveVoiceId || !streamControl) return null;
-    sawDeltaForActiveAttempt = false;
-    return createTtsSession({
+  let voiceAttempt = 0;
+  const startVoice = () => {
+    if (!streamAudio || !elevenLabsKey || !effectiveVoiceId || !streamControl) return undefined;
+    const session = createTtsSession({
       apiKey: elevenLabsKey,
       voiceId: effectiveVoiceId,
       language,
-      turnId: `${baseTurnId}:${attemptCounter++}`,
+      turnId: `${baseTurnId}:${voiceAttempt++}`,
       signal: request.signal,
       emit: streamControl.emit,
     });
+    const attempt: VoiceAttempt = { session, pushed: false };
+    voice = attempt;
+    // A correction turn must still be checked as a whole before it can reach speech.
+    if (turnGrounding.rejected) return undefined;
+    let onset = "";
+    return (delta: string) => {
+      if (attempt.pushed) { session.pushDelta(delta); return; }
+      onset += delta;
+      const speakable = onset.replace(/\[[^\]\n]*\]/gu, "").replace(/\[[^\]\n]*$/u, "");
+      if (!/[\p{L}\p{N}]/u.test(speakable)) return;
+      attempt.pushed = true;
+      session.pushDelta(onset);
+      onset = "";
+    };
   };
 
-  // A correction turn is validated as a complete reply before any of its words reach speech.
-  const relayTtsDelta = (tts: TtsSessionLike | null) => tts && !turnGrounding.rejected
-    ? (delta: string) => { sawDeltaForActiveAttempt = true; tts.pushDelta(delta); }
-    : undefined;
-
-  // vision stays on groq qwen only (no gemini fallback)
+  // Vision remains on Groq; an unusable reply gets at most one fresh attempt.
   if (plan.modelRoute === "vision") {
-    const needsVisionSearch = hasImage && lastUserText && visionSearchIntent.test(lastUserText);
-    const visionSearchPromise = needsVisionSearch && process.env.TAVILY_API_KEY
-      ? webSearchTool(lastUserText)
-      : Promise.resolve(null);
-
-    if (!generatedData && groqApiKey && hasProviderTime()) {
-      let tts: TtsSessionLike | null = null;
-      try {
-        const visionSearchResult = await visionSearchPromise;
-        const visionContextNote = visionSearchResult?.ok
-          ? `\n\n[ผลค้นหาเพิ่มเติม — ใช้เป็นข้อมูลประกอบภาพ]:\n${visionSearchResult.content}`
-          : "";
-        const visionGroqMessages = visionContextNote
-          ? [{ role: "user" as const, content: (groqMessages[0]?.content as Array<{type:string;text?:string;image_url?:{url:string}}>)?.map(part =>
-              part.type === "text" ? { ...part, text: (part.text ?? "") + visionContextNote } : part
-            ) ?? groqMessages[0].content }]
-          : groqMessages;
-        providerStarted = Date.now();
-        tts = startTtsAttempt();
-        activeTtsSession = tts;
-        const res = await callGroq(groqApiKey, visionGroqMessages, groqVisionModel(), {
-          timeoutMs: visionTimeoutMs,
-          signal: interactiveSignal,
-          maxTokens: responseTokenLimit,
-          firstToken: observeToken("groq"),
-          onDelta: relayTtsDelta(tts),
-        });
-        if (res.ok) {
-          generatedData = await res.json();
-          provider = "groq";
-        } else {
-          abortTtsAttempt(tts);
-          console.warn(`Groq Vision (${groqVisionModel()}) returned ${res.status}`);
+    if (groqApiKey && hasProviderTime()) {
+      const needsVisionSearch = hasImage && lastUserText && visionSearchIntent.test(lastUserText);
+      const visionSearchResult = needsVisionSearch && process.env.TAVILY_API_KEY
+        ? await webSearchTool(lastUserText) : null;
+      const visionContextNote = visionSearchResult?.ok
+        ? `\n\n[ผลค้นหาเพิ่มเติม — ใช้เป็นข้อมูลประกอบภาพ]:\n${visionSearchResult.content}` : "";
+      const visionGroqMessages = visionContextNote
+        ? [{ role: "user" as const, content: (groqMessages[0]?.content as Array<{type:string;text?:string;image_url?:{url:string}}>)?.map(part =>
+            part.type === "text" ? { ...part, text: (part.text ?? "") + visionContextNote } : part
+          ) ?? groqMessages[0].content }]
+        : groqMessages;
+      for (let attempt = 0; attempt < 2 && hasProviderTime() && !blockedOutput; attempt++) {
+        try {
+          providerStarted = Date.now();
+          const onDelta = startVoice();
+          const res = await callGroq(groqApiKey, visionGroqMessages, groqVisionModel(), {
+            timeoutMs: visionTimeoutMs,
+            signal: interactiveSignal,
+            singleAttempt: true,
+            maxTokens: responseTokenLimit,
+            firstToken: observeToken("groq"),
+            onDelta,
+          });
+          if (!res.ok) {
+            abortVoice();
+            console.warn(`Groq Vision (${groqVisionModel()}) returned ${res.status}`);
+            await res.body?.cancel().catch(() => {});
+            break;
+          }
+          accepted = await accept(res, "groq");
+          if (accepted) break;
+          abortVoice();
+        } catch (error) {
+          abortVoice();
+          recordFailure("groq", error);
+          if (!providerStreamIssue(error)) break;
         }
-      } catch (err) {
-        abortTtsAttempt(tts);
-        recordFailure("groq", err);
       }
     } else if (!groqApiKey) {
       console.warn("Groq Vision unavailable: GROQ_API_KEY missing");
@@ -943,25 +1015,27 @@ async function chatReply(
 
   const tryGroqText = async (apiKey: string, messages: GroqMessage[], rateRetry = false) => {
     const model = groqModelName();
-    let tts: TtsSessionLike | null = null;
     try {
       const run = (input: GroqMessage[], timeoutMs: number, maxTokens = responseTokenLimit) => callGroq(apiKey, input, model, {
         timeoutMs, signal: interactiveSignal, maxTokens, singleAttempt: true, firstToken: observeToken("groq"),
-        onDelta: relayTtsDelta(tts),
+        onDelta: startVoice(),
       });
       providerStarted = Date.now();
-      tts = startTtsAttempt();
-      activeTtsSession = tts;
       const timeoutMs = rateRetry ? fallbackProviderTimeoutMs : geminiApiKey ? primaryProviderTimeoutMs : providerTimeoutMs;
       let response = await run(messages, timeoutMs);
       if (response.status === 413 && !rateRetry && hasProviderTime()) {
         console.warn("Groq text needs compact context", { status: response.status, originalMessages: messages.length });
+        abortVoice();
         await response.body?.cancel().catch(() => {});
         messages = compactGroqMessages(messages, assembleChatPrompt(layers, true));
         response = await run(messages, fallbackProviderTimeoutMs, Math.min(responseTokenLimit, 1000));
       }
-      if (response.ok) return { data: await response.json() as GeneratedResponse, status: response.status, messages };
-      abortTtsAttempt(tts);
+      if (response.ok) {
+        const reply = await accept(response, "groq");
+        if (!reply) abortVoice();
+        return { reply, invalidOutput: !reply, status: response.status, messages };
+      }
+      abortVoice();
       const retryAfter = response.status === 429 ? chatRetryAt(response.headers.get("retry-after"), Date.now()) : undefined;
       const limitTokens = Number(response.headers.get("x-ratelimit-limit-tokens"));
       const remainingTokens = Number(response.headers.get("x-ratelimit-remaining-tokens"));
@@ -978,24 +1052,21 @@ async function chatReply(
       await response.body?.cancel().catch(() => {});
       return { status: response.status, retryAfter, messages };
     } catch (err) {
-      abortTtsAttempt(tts);
+      abortVoice();
       recordFailure("groq", err);
-      return { messages };
+      return { invalidOutput: Boolean(providerStreamIssue(err)), messages };
     }
   };
 
   let groqOutcome: Awaited<ReturnType<typeof tryGroqText>> | undefined;
-  if (!generatedData && groqApiKey && plan.modelRoute === "text" && hasProviderTime()) {
+  if (!accepted && groqApiKey && plan.modelRoute === "text" && hasProviderTime()) {
     groqOutcome = await tryGroqText(groqApiKey, [{ role: "system", content: systemPrompt }, ...promptContents]);
-    if (groqOutcome.data) {
-      generatedData = groqOutcome.data;
-      provider = "groq";
-    }
+    accepted = groqOutcome.reply ?? null;
   }
 
   let geminiAttempts = 0;
   let geminiLastOutcome: number | "timeout" | "error" | undefined;
-  if (!generatedData && geminiApiKey && plan.modelRoute !== "vision") {
+  if (!accepted && !blockedOutput && geminiApiKey && plan.modelRoute !== "vision") {
     const geminiCandidates = Array.from(new Set([
       geminiPrimaryModel(),
       "gemini-2.5-flash",
@@ -1004,32 +1075,33 @@ async function chatReply(
       "gemini-2.5-pro",
     ]));
 
+    let unusableGeminiReplies = 0;
     for (const model of geminiCandidates) {
-      if (!hasProviderTime()) break;
-      let tts: TtsSessionLike | null = null;
+      if (!hasProviderTime() || blockedOutput || unusableGeminiReplies >= 2) break;
       try {
         const payload = shouldSearch ? { ...geminiPayload, tools: [{ google_search: {} }] } : geminiPayload;
         providerStarted = Date.now();
-        tts = startTtsAttempt();
-        activeTtsSession = tts;
         geminiAttempts += 1;
         const res = await callGemini(geminiApiKey, payload, model, {
           timeoutMs: fallbackProviderTimeoutMs,
           signal: interactiveSignal,
           firstToken: observeToken("gemini"),
-          onDelta: relayTtsDelta(tts),
+          onDelta: startVoice(),
         });
         geminiLastOutcome = res.status;
         if (res.ok) {
-          generatedData = await res.json();
-          provider = "gemini";
-          break;
+          accepted = await accept(res, "gemini");
+          if (accepted) break;
+          abortVoice();
+          unusableGeminiReplies++;
+          continue;
         }
-        abortTtsAttempt(tts);
+        abortVoice();
         console.warn(`Gemini (${model}) returned ${res.status}`);
         await res.body?.cancel().catch(() => {});
       } catch (err) {
-        abortTtsAttempt(tts);
+        abortVoice();
+        if (providerStreamIssue(err)) unusableGeminiReplies++;
         geminiLastOutcome = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "error";
         recordFailure("gemini", err);
       }
@@ -1038,7 +1110,7 @@ async function chatReply(
 
   // Try configured fallbacks first. A real Retry-After may justify one more Groq text request.
   let groqRetried = false;
-  if (!generatedData && groqApiKey && groqOutcome?.status === 429 && !interactiveSignal.aborted) {
+  if (!accepted && !blockedOutput && groqApiKey && groqOutcome?.status === 429 && !interactiveSignal.aborted) {
     const retryAt = groqOutcome.retryAfter;
     const delay = chatRetryDelayMs(retryAt, deadlineAt, Date.now());
     if (delay !== null) {
@@ -1046,16 +1118,21 @@ async function chatReply(
       if (ready && !interactiveSignal.aborted && chatRetryDelayMs(retryAt, deadlineAt, Date.now()) !== null) {
         groqRetried = true;
         groqOutcome = await tryGroqText(groqApiKey, groqOutcome.messages, true);
-        if (groqOutcome.data) {
-          generatedData = groqOutcome.data;
-          provider = "groq";
-        }
+        accepted = groqOutcome.reply ?? null;
       }
     }
   }
 
-  if (!generatedData) {
-    abortTtsAttempt(activeTtsSession);
+  // A single fresh Groq attempt can recover a malformed 2xx when no fallback
+  // succeeded. Do not also retry a blocked output or stack a retry after 429.
+  if (!accepted && !blockedOutput && !groqRetried && groqApiKey && groqOutcome?.invalidOutput && hasProviderTime()) {
+    groqRetried = true;
+    groqOutcome = await tryGroqText(groqApiKey, compactGroqMessages(groqOutcome.messages, assembleChatPrompt(layers, true)), true);
+    accepted = groqOutcome.reply ?? null;
+  }
+
+  if (!accepted) {
+    abortVoice();
     const canRetry = await refundIfNeeded();
     if (request.signal.aborted) return new Response(null, { status: 499 });
     const timedOut = deadline.aborted || providerTimedOut || !hasProviderTime();
@@ -1063,7 +1140,7 @@ async function chatReply(
     const code = timedOut ? "CHAT_TIMEOUT" : upstreamBusy ? "CHAT_UPSTREAM_BUSY" : "CHAT_UNAVAILABLE";
     console.warn("All chat providers failed", {
       code, elapsedMs: Date.now() - requestStarted, modelRoute: plan.modelRoute,
-      groqStatus: groqOutcome?.status, groqRetried, geminiConfigured: Boolean(geminiApiKey), geminiAttempts, geminiLastOutcome,
+      groqStatus: groqOutcome?.status, groqRetried, geminiConfigured: Boolean(geminiApiKey), geminiAttempts, geminiLastOutcome, replyIssue,
     });
     if (upstreamBusy) {
       const seconds = Math.ceil(((groqOutcome?.retryAfter ?? 0) - Date.now()) / 1000);
@@ -1076,15 +1153,12 @@ async function chatReply(
         status: 503, headers: retryAfterSeconds ? { "Retry-After": String(retryAfterSeconds) } : undefined,
       });
     }
-    return NextResponse.json({ error: timedOut ? "Vivian ตอบไม่ทัน ลองส่งอีกครั้งนะ" : "Vivian ยังตอบไม่ได้ตอนนี้ ลองอีกครั้งสักพักนะ", code, canRetry }, { status: timedOut ? 504 : 503 });
+    return NextResponse.json({ error: timedOut ? "Vivian ตอบไม่ทัน ลองส่งอีกครั้งนะ" : "Vivian ยังตอบไม่ได้ตอนนี้ ลองอีกครั้งสักพักนะ", code, canRetry }, { status: timedOut ? 504 : replyIssue ? 502 : 503 });
   }
 
-  const data = generatedData;
+  const { data, text: generatedText, provider } = accepted;
   const message = data.choices?.[0]?.message;
   const candidate = data.candidates?.[0];
-  const generatedText = (provider === "gemini"
-    ? candidate?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("") ?? ""
-    : typeof message?.content === "string" ? message.content : "").trim();
   // Do not repeat a rejected remark to the user or send it to voice/history.
   const repeatedRejectedReply = Boolean(turnGrounding.rejected && repeatsRejectedReply(generatedText, turnGrounding.rejected));
   const groundedText = repeatedRejectedReply ? correctionAcknowledgment(language, lastUserText) : generatedText;
@@ -1096,7 +1170,7 @@ async function chatReply(
     .slice(0, 3);
   const text = removeEmoji(sources.length ? `${replyText}\n\nแหล่งข้อมูล:\n${sources.map((source: { title: string; uri: string }) => `- ${source.title}: ${source.uri}`).join("\n")}` : replyText);
   if (!text) {
-    abortTtsAttempt(activeTtsSession);
+    abortVoice();
     const canRetry = await refundIfNeeded();
     return NextResponse.json({ error: "Chat provider returned no text", code: "CHAT_UNAVAILABLE", canRetry }, { status: 502 });
   }
@@ -1217,17 +1291,20 @@ async function chatReply(
     memories,
     chatQuota,
   };
-  const finalTtsSession: TtsSessionLike | null = activeTtsSession;
-  if (finalTtsSession && streamControl) {
+  const acceptedVoice = voice as VoiceAttempt | null;
+  if (acceptedVoice && streamControl) {
     streamControl.emitReply(200, payload);
-    if (!sawDeltaForActiveAttempt && replyText) {
-      finalTtsSession.pushDelta(replyText);
+    try {
+      if (!acceptedVoice.pushed) acceptedVoice.session.pushDelta(replyText);
+      await acceptedVoice.session.finish();
+    } catch {
+      abortVoice();
+      // An audio failure after delivery cannot invalidate the accepted chat.
     }
-    await finalTtsSession.finish().catch(() => {});
   }
   return NextResponse.json(payload);
   } catch (error) {
-    abortTtsAttempt(activeTtsSession);
+    abortVoice();
     await refundIfNeeded();
     throw error;
   }
