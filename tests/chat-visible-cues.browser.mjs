@@ -72,7 +72,7 @@ test("saved and fresh chat replies and Companion hide voice cues without rewriti
     await log.getByText("ชอบแท็ก [playful] และ [slight", { exact: true }).waitFor();
     assert.equal(await log.locator(`[data-chat-message-id="${incompleteId}"]`).count(), 0);
     assert.equal(await log.getByText("ข้อความเก่าราคา 15 บาท [1] [slight", { exact: true }).count(), 0);
-    await page.locator(".vs-composer input").fill("ลองตอบใหม่หน่อย");
+    await page.locator(".vs-composer input:not([type=file])").fill("ลองตอบใหม่หน่อย");
     await page.getByRole("button", { name: "ส่งข้อความ", exact: true }).tap();
     const fresh = log.locator(".vs-message-vivian").filter({ hasText: "ข้อความใหม่" });
     await fresh.getByText("ข้อความใหม่ ตามนี้", { exact: true }).waitFor();

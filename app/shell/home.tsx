@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Loader2, Mic, Square } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
+import { ArrowUp, Loader2, Mic, Plus, Square, X } from "lucide-react";
+import Image from "next/image";
 import Shell, { useShell } from "./shell";
 import roomMotion from "./conversation-motion.module.css";
 import { useChatReadingPosition } from "./use-chat-reading-position";
+import { CHAT_PHOTO_ACCEPT, EMPTY_CHAT_DRAFT, chatPhotoErrorText, getChatPhotoMemory, prepareChatPhoto, type ChatPhoto } from "./chat-photo";
+import photoStyles from "./chat-photo.module.css";
 import AIMessage from "@/components/ui/smoothui/ai-message";
 import { InlineLoading } from "@/app/components/loading-indicators";
 import AIArtifact from "@/components/ui/smoothui/ai-artifact";
@@ -23,7 +26,7 @@ import type { SpeechLanguage } from "@/lib/voice-preferences";
 const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAYS_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 
-interface ChatTurn { conversationId: string; userMessageId: string; replyId: string }
+interface ChatTurn { conversationId: string; userMessageId: string; replyId: string; photo?: ChatPhoto }
 interface FailedTurn extends ChatReplyNotice { turn: ChatTurn }
 
 const FENCE = /```(\w*)\n([\s\S]*?)```/g;
@@ -44,6 +47,7 @@ function renderText(text: string) {
 function HomeChat() {
   const { history, setBusy, calling } = useShell();
   const { language } = useVoicePreferences();
+  const [photoMemory] = useState(getChatPhotoMemory);
   const [work, setWork] = useState<"reply" | "check" | null>(null);
   const sending = work !== null;
   const [failure, setFailure] = useState<FailedTurn | null>(null);
@@ -79,18 +83,27 @@ function HomeChat() {
     return () => window.clearTimeout(timer);
   }, [failure]);
 
-  function send(value: string) {
-    const text = value.trim();
-    if (!text || abortRef.current || !history.ready || !history.activeConversationId || calling) return;
-    const turn = { conversationId: history.activeConversationId, userMessageId: crypto.randomUUID(), replyId: crypto.randomUUID() };
+  function send(value: string, photo: ChatPhoto | null): boolean {
+    const caption = value.trim();
+    if ((!caption && !photo) || abortRef.current || !history.ready || !history.activeConversationId || calling) return false;
+    if (photo && getChatPhotoMemory() !== photoMemory) return false;
+    const turn: ChatTurn = {
+      conversationId: history.activeConversationId,
+      userMessageId: crypto.randomUUID(),
+      replyId: crypto.randomUUID(),
+      ...(photo ? { photo } : {}),
+    };
+    const text = caption || (thai ? "[ส่งรูป]" : "[Sent a photo]");
     const next = [...messages, historyMessage("me", text, turn.userMessageId)];
+    if (photo) photoMemory.rememberPhoto(turn.conversationId, turn.userMessageId, { photo, hasCaption: Boolean(caption) });
     setRecentMessages({ conversationId: turn.conversationId, sentId: turn.userMessageId });
     history.setMessages(next);
     void requestReply(turn, next);
+    return true;
   }
 
   async function requestReply(turn: ChatTurn, context: HistoryMessage[], checkOnly = false) {
-    if (abortRef.current) return;
+    if (abortRef.current || (turn.photo && getChatPhotoMemory() !== photoMemory)) return;
     const { conversationId, userMessageId, replyId } = turn;
     const abort = new AbortController();
     abortRef.current = abort;
@@ -122,6 +135,7 @@ function HomeChat() {
             userMessageId,
             assistantMessageId: replyId,
             messages: context.map((item) => ({ role: item.from === "me" ? "user" : "assistant", content: item.text })),
+            image: turn.photo?.src,
             character: "Miss",
             language,
             streamAudio: false,
@@ -131,6 +145,12 @@ function HomeChat() {
         const { data, ok } = await readChatResponse<ChatReplyPayload>(response, () => {});
         if (abortRef.current !== abort) return;
         if (!ok || !data?.text?.trim()) {
+          if (turn.photo && (data?.code === "CHAT_IMAGE_INVALID" || data?.code === "CHAT_REQUEST_TOO_LARGE" || response.status === 413)) {
+            setFailure({ turn, action: null, text: thai
+              ? "Vivian เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่นหรือรูปที่เล็กกว่านะ"
+              : "Vivian couldn't open this photo. Try another photo or a smaller one." });
+            return;
+          }
           setFailure({ turn, ...chatReplyFailure(data, response.status, response.headers.get("Retry-After"), thai, Date.now()) });
           return;
         }
@@ -166,11 +186,16 @@ function HomeChat() {
           <ul ref={listRef} className="vs-messages">
             {messages.map((item) => {
               const isUser = item.from === "me";
-              const text = isUser ? item.text : displayAssistantText(item.text);
+              const attachment = isUser ? photoMemory.photo(history.activeConversationId, item.id) : undefined;
+              const text = isUser ? attachment?.hasCaption === false ? "" : item.text : displayAssistantText(item.text);
               if (!isUser && !text.trim()) return null;
               return (
                 <li key={item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
-                  <AIMessage from={isUser ? "user" : "assistant"} className={isUser ? "vs-message-user" : "vs-message-vivian"} copyText={text}>{renderText(text)}</AIMessage>
+                  <AIMessage from={isUser ? "user" : "assistant"} className={isUser ? "vs-message-user" : "vs-message-vivian"} copyText={text}>
+                    {attachment && <Image unoptimized className={photoStyles.sentImage} data-chat-photo-sent src={attachment.photo.src}
+                      width={attachment.photo.width} height={attachment.photo.height} alt={thai ? "รูปที่ส่งในแชต" : "Photo sent in chat"} />}
+                    {attachment && text ? <div className={photoStyles.sentCaption}>{renderText(text)}</div> : renderText(text)}
+                  </AIMessage>
                 </li>
               );
             })}
@@ -193,11 +218,14 @@ function HomeChat() {
       <p className="sr-only" role="status">{sending ? typing : ""}</p>
       <div className={`vs-composer ${roomMotion.chatComposer}`}>
         <HomeComposer
+          key={history.activeConversationId}
+          conversationId={history.activeConversationId}
+          photoMemory={photoMemory}
           placeholder={placeholder}
           language={language}
           disabled={!history.ready || calling}
           sending={sending}
-          onSubmit={(value) => void send(value)}
+          onSubmit={send}
         />
       </div>
     </>
@@ -242,19 +270,32 @@ function stopRecorderToBlob(
 }
 
 function HomeComposer({
+  conversationId,
+  photoMemory,
   placeholder,
   language,
   disabled,
   sending,
   onSubmit,
 }: {
+  conversationId: string;
+  photoMemory: ReturnType<typeof getChatPhotoMemory>;
   placeholder: string;
   language: SpeechLanguage;
   disabled: boolean;
   sending: boolean;
-  onSubmit: (value: string) => void;
+  onSubmit: (value: string, photo: ChatPhoto | null) => boolean;
 }) {
-  const [draft, setDraft] = useState("");
+  const [chatDraft, setChatDraft] = useState(() => photoMemory.draft(conversationId));
+  const { text: draft, photo } = chatDraft;
+  const [photoPending, setPhotoPending] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoButtonRef = useRef<HTMLButtonElement>(null);
+  const photoGeneration = useRef(0);
+  const photoPendingRef = useRef(false);
+  const photoRef = useRef(photo);
+  const thai = language === "th" || language === "global";
   const [dictating, setDictating] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -262,14 +303,11 @@ function HomeComposer({
   useEffect(() => { setMicBusy(dictating || transcribing); }, [dictating, setMicBusy, transcribing]);
   useEffect(() => () => setMicBusy(false), [setMicBusy]);
 
-  const draftRef = useRef("");
+  const draftRef = useRef(draft);
   const imeEnterRef = useRef<symbol | null>(null);
   const dictatingRef = useRef(false);
   const acceptingScribeRef = useRef(false);
   const unmountedRef = useRef(false);
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
   const sessionGenRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -283,6 +321,48 @@ function HomeComposer({
   const committedTextRef = useRef("");
   const partialTextRef = useRef("");
   const errorTimerRef = useRef<number | null>(null);
+
+  function updateDraft(next: typeof EMPTY_CHAT_DRAFT) {
+    draftRef.current = next.text;
+    photoRef.current = next.photo;
+    photoMemory.rememberDraft(conversationId, next);
+    setChatDraft(next);
+  }
+  function setDraft(value: string) {
+    updateDraft({ text: value, photo: photoRef.current });
+  }
+
+  async function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || disabled || sending || getChatPhotoMemory() !== photoMemory) return;
+    const generation = ++photoGeneration.current;
+    photoPendingRef.current = true;
+    setPhotoPending(true);
+    setPhotoError(null);
+    try {
+      const prepared = await prepareChatPhoto(file);
+      if (!unmountedRef.current && generation === photoGeneration.current && getChatPhotoMemory() === photoMemory) {
+        updateDraft({ text: draftRef.current, photo: prepared });
+      }
+    } catch (error) {
+      if (!unmountedRef.current && generation === photoGeneration.current) setPhotoError(chatPhotoErrorText(error, thai));
+    } finally {
+      if (!unmountedRef.current && generation === photoGeneration.current) {
+        photoPendingRef.current = false;
+        setPhotoPending(false);
+      }
+    }
+  }
+
+  function removePhoto() {
+    photoGeneration.current += 1;
+    photoPendingRef.current = false;
+    setPhotoPending(false);
+    setPhotoError(null);
+    updateDraft({ text: draftRef.current, photo: null });
+    photoButtonRef.current?.focus({ preventScroll: true });
+  }
 
   const showMicError = (message: string) => {
     if (unmountedRef.current) return;
@@ -532,31 +612,55 @@ function HomeComposer({
 
   const submit = () => {
     const value = draftRef.current.trim();
-    if (!value || disabled || sending) return;
+    if ((!value && !photoRef.current) || disabled || sending || photoPendingRef.current) return;
+    if (!onSubmit(value, photoRef.current)) return;
     if (dictatingRef.current) {
       void stopDictation({ suppressFallback: true });
     }
-    draftRef.current = "";
-    setDraft("");
-    onSubmit(value);
+    updateDraft(EMPTY_CHAT_DRAFT);
+    setPhotoError(null);
   };
 
+  function keepKeyboardUntilClick(event: PointerEvent<HTMLButtonElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    imeEnterRef.current = null;
+    const input = event.currentTarget.ownerDocument.activeElement;
+    if (!(input instanceof HTMLInputElement) || !input.form || input.form !== event.currentTarget.form) return;
+    draftRef.current = input.value;
+    // Both touch controls need their native click before IME blur moves the rail.
+    if (event.pointerType === "touch" || event.pointerType === "pen") event.preventDefault();
+  }
+
+  const readyToSend = Boolean(draft.trim() || photo);
   return (
     <>
       {micError && <p className="vs-mic-error" role="alert">{micError}</p>}
+      {photoError && <p className="vs-mic-error" role="alert">{photoError}</p>}
+      {(photo || photoPending) && <div className={photoStyles.preview} data-chat-photo-draft>
+        {photo ? <Image unoptimized className={photoStyles.previewImage} src={photo.src} width={46} height={46} alt={thai ? "ตัวอย่างรูปแนบ" : "Attached photo preview"} />
+          : <span className={photoStyles.previewLoading} aria-hidden="true"><Loader2 size={20} className="animate-spin motion-reduce:animate-none" /></span>}
+        <span className={photoStyles.previewLabel}>
+          <span role="status">{photoPending ? (thai ? "กำลังเตรียมรูป…" : "Preparing photo…") : (thai ? "แนบรูปแล้ว" : "Photo attached")}</span>
+          <small>{thai ? "ตัวอย่างรูปอยู่ในแท็บนี้ชั่วคราว" : "Preview stays in this tab temporarily"}</small>
+        </span>
+        <button className={photoStyles.remove} type="button" aria-label={thai ? "เอารูปออก" : "Remove photo"} onClick={removePhoto}><X size={19} aria-hidden="true" /></button>
+      </div>}
+      <input hidden data-chat-photo-input ref={photoInputRef} type="file" accept={CHAT_PHOTO_ACCEPT} tabIndex={-1} onChange={selectPhoto} />
       <form
-        className={draft.trim() ? "composer-pill is-open has-draft" : "composer-pill is-open"}
+        className={`composer-pill is-open ${photoStyles.composer}${readyToSend ? " has-draft" : ""}`}
         onSubmit={(event) => {
           event.preventDefault();
           if (!imeEnterRef.current) submit();
         }}
       >
+        <button ref={photoButtonRef} type="button" className="circle-control" disabled={disabled || sending || photoPending}
+          onPointerDown={keepKeyboardUntilClick} onClick={() => photoInputRef.current?.click()}
+          aria-label={thai ? "แนบรูป" : "Attach photo"} title={thai ? "แนบรูป" : "Attach photo"}><Plus size={22} aria-hidden="true" /></button>
         <input
           value={draft}
           enterKeyHint="send"
           onChange={(event) => {
             const next = event.target.value;
-            draftRef.current = next;
             setDraft(next);
             if (dictatingRef.current) {
               baseDraftRef.current = next;
@@ -602,18 +706,9 @@ function HomeComposer({
         <button
           className="send-text"
           type="submit"
-          hidden={!draft.trim()}
-          disabled={disabled || sending || !draft.trim()}
-          onPointerDown={(event) => {
-            if (!event.isPrimary || event.button !== 0) return;
-            // An explicit press is not the IME accepting a candidate with Enter.
-            imeEnterRef.current = null;
-            const input = event.currentTarget.ownerDocument.activeElement;
-            if (!(input instanceof HTMLInputElement) || !input.form || input.form !== event.currentTarget.form) return;
-            draftRef.current = input.value;
-            // Keep the IME from moving the composer until the native click submits it.
-            if (event.pointerType === "touch" || event.pointerType === "pen") event.preventDefault();
-          }} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+          hidden={!readyToSend}
+          disabled={disabled || sending || photoPending || !readyToSend}
+          onPointerDown={keepKeyboardUntilClick} aria-label={photo && !draft.trim() ? (thai ? "ส่งรูป" : "Send photo") : "ส่งข้อความ"} title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
       </form>
     </>
   );

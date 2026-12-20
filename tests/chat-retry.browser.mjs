@@ -61,7 +61,7 @@ test("A55 reuses the failed turn without retyping and reconciles interrupted del
     await context.addInitScript(() => localStorage.setItem("vivian_auth_token", "a55-reply-local-only"));
     const page = await context.newPage();
     await page.goto(new URL("/chat", base).href);
-    const input = page.locator(".vs-composer input");
+    const input = page.locator(".vs-composer input:not([type=file])");
     const send = page.getByRole("button", { name: "ส่งข้อความ", exact: true });
     const submit = async (text) => { await input.fill(text); await send.tap(); };
     const retry = page.getByRole("button", { name: "ลองตอบใหม่", exact: true });
