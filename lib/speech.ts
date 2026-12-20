@@ -14,6 +14,64 @@ const audibleStammer = /(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]{1,12})…\s*(?:[เแ�
 const elevenLabsEmotionTag = /\[(?:weak|angry|bored|menacing|playful|tired|excited|amazed|powerful|proud|optimistic|startled|mad|aggressive|bitter|critical|repelled|anxious|stressed|scared|threatened|vulnerable|confused|busy|distant|despair|let down|peaceful|content|curious|thoughtful|trusting)\]/iu;
 const elevenLabsAudioTags = /\[([^\]\n]{1,120})\]/gu;
 
+// Presentation-only: the speech formatter intentionally handles arbitrary vendor tags,
+// but chat must preserve literal brackets, formatting, exact numbers, and code.
+const displayVoiceCue = /^\[(?:sad|happy|annoyed|embarrassed|(?:slightly )?flustered|hesitant|teasing|rushed|softly|whispers?|whispering|shouts?|shouting|laughs?|laughing|chuckles?|chuckling|giggles?|giggling|sighs?|sighing|clears throat|inhales?|exhales?|gasps?|coughs?|sniffles?|crying|weeping|whimpers?)\]$/iu;
+const displayCode = /^ {0,3}(\x60{3,}|~{3,})[^\r\n]*(?:\r?\n|(?![\s\S]))[\s\S]*?(?:^ {0,3}\1[\x60~]*[ \t]*\r?$|(?![\s\S]))|(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\2(?!\x60)|^(?: {4}|\t)[^\r\n]*/gm;
+
+export function displayAssistantText(value: string): string {
+  if (!value.includes("[")) return value;
+
+  const referenceLabels = new Set([...value.matchAll(/^ {0,3}\[([^\]\r\n]+)\]:/gm)]
+    .map((match) => match[1].trim().replace(/\s+/gu, " ").toLowerCase()));
+  const code = [...value.matchAll(displayCode)];
+  const cuts: Array<{ start: number; end: number }> = [];
+  let codeIndex = 0;
+  const isCue = (tag: string) => elevenLabsEmotionTag.test(tag) || displayVoiceCue.test(tag);
+  for (const match of value.matchAll(/\[([^\[\]\r\n]{1,120})\]/gu)) {
+    const [tag, label] = match;
+    if (!isCue(tag)) continue;
+    const start = match.index, end = start + tag.length;
+    while (code[codeIndex] && code[codeIndex].index + code[codeIndex][0].length <= start) codeIndex += 1;
+    if (code[codeIndex]?.index <= start) continue;
+
+    const preceding = value.slice(0, start);
+    const following = value.slice(end);
+    if ((preceding.match(/\\+$/u)?.[0].length ?? 0) % 2 !== 0) continue;
+    if (/[!\w$\[]$/u.test(preceding) || /^[\](]/u.test(following) ||
+      referenceLabels.has(label.trim().replace(/\s+/gu, " ").toLowerCase())) continue;
+    // In a reference link both [label] or [ref] can happen to spell a known cue.
+    // Adjacent standalone cues are allowed and removed together.
+    const previousLabel = preceding.match(/\[[^\[\]\r\n]*\]$/u)?.[0];
+    const nextLabel = following.match(/^\[[^\[\]\r\n]*\]/u)?.[0];
+    if ((previousLabel && !isCue(previousLabel)) || (nextLabel && !isCue(nextLabel))) continue;
+    const prior = cuts.at(-1);
+    if (prior && /^[ \t]*$/u.test(value.slice(prior.end, start))) prior.end = end;
+    else cuts.push({ start, end });
+  }
+
+  let result = "", cursor = 0;
+  for (const { start, end } of cuts) {
+    const left = value.slice(cursor, start), right = value.slice(end);
+    const beforeSpace = left.match(/[ \t]*$/u)?.[0] ?? "";
+    const afterSpace = right.match(/^[ \t]*/u)?.[0] ?? "";
+    const atLineStart = /(?:^|\n)[ \t]*$/u.test(left) && (cursor === 0 || left.includes("\n"));
+    const atLineEnd = /^(?:\r?\n|$)/u.test(right.slice(afterSpace.length));
+    // Remove only spaces introduced by stripping a tag, never reflow the whole text.
+    if (atLineStart && atLineEnd) {
+      result += left.slice(0, left.length - beforeSpace.length);
+      cursor = end + afterSpace.length + (right.slice(afterSpace.length).match(/^\r?\n/u)?.[0].length ?? 0);
+    } else {
+      result += beforeSpace ? left.slice(0, -beforeSpace.length) : left;
+      if (atLineStart) result += beforeSpace;
+      else if (atLineEnd) result += afterSpace; // preserve markdown hard breaks
+      else if (!/^[.,!?;:…。，！？、]/u.test(right.slice(afterSpace.length))) result += beforeSpace || afterSpace;
+      cursor = end + afterSpace.length;
+    }
+  }
+  return result + value.slice(cursor);
+}
+
 export function speechEmotionTag(value: string): string {
   return value.match(elevenLabsEmotionTag)?.[0] ?? "";
 }

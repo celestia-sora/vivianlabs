@@ -17,6 +17,7 @@ import { chatReplyFailure, chatReplyUnconfirmed, type ChatReplyNotice, type Chat
 import { startPcmCapture, type PcmCapture } from "@/lib/pcm-capture";
 import { ScribeRealtimeClient } from "@/lib/scribe-realtime";
 import { useVoicePreferences } from "@/lib/use-voice-preferences";
+import { displayAssistantText } from "@/lib/speech";
 import type { SpeechLanguage } from "@/lib/voice-preferences";
 
 const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -163,11 +164,16 @@ function HomeChat() {
           <div className="vs-greeting"><h1>{greeting}</h1><p>{prompt}</p></div>
         ) : (
           <ul ref={listRef} className="vs-messages">
-            {messages.map((item) => (
-              <li key={item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
-                <AIMessage from={item.from === "me" ? "user" : "assistant"} className={item.from === "me" ? "vs-message-user" : "vs-message-vivian"} copyText={item.text}>{renderText(item.text)}</AIMessage>
-              </li>
-            ))}
+            {messages.map((item) => {
+              const isUser = item.from === "me";
+              const text = isUser ? item.text : displayAssistantText(item.text);
+              if (!isUser && !text.trim()) return null;
+              return (
+                <li key={item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
+                  <AIMessage from={isUser ? "user" : "assistant"} className={isUser ? "vs-message-user" : "vs-message-vivian"} copyText={text}>{renderText(text)}</AIMessage>
+                </li>
+              );
+            })}
             {sending && <li aria-hidden="true"><InlineLoading label={typing} className="vivian-chat-typing" announce={false} /></li>}
             {visibleFailure && <li className="vs-error">
               <div role="alert">{visibleFailure.text}</div>

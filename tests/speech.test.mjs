@@ -1,6 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fishSpeechText, hasStandaloneAudioEventTag, limitReplyCharacters, replyCharacterLimit, speechEmotionTag, speechSpeed, speechStyle, speechText, speechTextWithAudioTags, visibleReplyLength } from "../lib/speech.ts";
+import { displayAssistantText, fishSpeechText, hasStandaloneAudioEventTag, limitReplyCharacters, replyCharacterLimit, speechEmotionTag, speechSpeed, speechStyle, speechText, speechTextWithAudioTags, visibleReplyLength } from "../lib/speech.ts";
+
+test("assistant display and clipboard remove known voice cues without speech transformations", () => {
+  const raw = "[PLAYFUL] ราคา 1,250 บาท [slightly flustered] จริงนะ [sighs].";
+  assert.equal(displayAssistantText(raw), "ราคา 1,250 บาท จริงนะ.");
+  assert.equal(displayAssistantText("[playful]\nทักมา\n[chuckles]\nบรรทัดที่สาม"), "ทักมา\nบรรทัดที่สาม");
+  assert.equal(displayAssistantText("[playful] [laughs]"), "");
+  assert.equal(displayAssistantText("[playful][softly] นี่"), "นี่");
+  assert.equal(displayAssistantText("มา[softly]เถอะ"), "มาเถอะ");
+  assert.equal(displayAssistantText("บรรทัด [softly]  \nถัดไป"), "บรรทัด  \nถัดไป");
+  assert.match(speechTextWithAudioTags(raw, "th"), /\[PLAYFUL\].*\[slightly flustered\].*\[sighs\]/u);
+});
+
+test("assistant display preserves semantic brackets, markdown and code verbatim", () => {
+  const syntax = [
+    "[1] [A, B] [custom marker] [ไฟล์แนบ: a.txt] (ฉบับ 2)",
+    "[playful](./voice) ![playful](picture.png) [playful][caption] [See guide][playful]",
+    "\\[playful] object[playful] [nested [playful]]",
+    "`[slightly flustered]` and `` a `[playful]` example ``",
+    "```js\nconst tone = '[playful]';\n```",
+    "~~~~text\n[playful]\n~~~~",
+    "    [playful]\n\t[slightly flustered]",
+  ].join("\n\n");
+  assert.equal(displayAssistantText(syntax), syntax);
+  assert.equal(displayAssistantText("[playful] แยก\n\n[softly]: ./directions\nข้อความ [softly]"), "แยก\n\n[softly]: ./directions\nข้อความ [softly]");
+  assert.equal(displayAssistantText("[playful]\n```ts\n[slightly flustered]"), "```ts\n[slightly flustered]");
+  assert.equal(displayAssistantText("* [playful] **เก็บ** [1]  และช่องว่าง"), "* **เก็บ** [1]  และช่องว่าง");
+});
 
 test("spoken replies omit stage directions and sources but retain dialogue and explanations", () => {
   assert.equal(speechText("(หลบตา) ไม่ได้รอหรอก... **Vivian** อ่าน [เรื่องนี้](https://example.com) (เวอร์ชัน 2)\nแหล่งข้อมูล:\n- https://example.com"), "ไม่ได้รอหรอก… Vivian อ่าน เรื่องนี้ (เวอร์ชัน สอง)");

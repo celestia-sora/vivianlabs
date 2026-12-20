@@ -25,7 +25,7 @@ import { useConversationHistory } from "@/lib/use-conversation-history";
 import { historyMessage, HISTORY_CACHE_KEY, type HistoryMessage, type HistoryConversation } from "@/lib/chat-history";
 import { deleteCloudHistory } from "@/lib/chat-history-client";
 import { authFetch, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
-import { speechText } from "@/lib/speech";
+import { displayAssistantText } from "@/lib/speech";
 import { KineticText } from "@/components/KineticText";
 import { KineticStore } from "@/lib/kinetic/types";
 import { TtsSyncController } from "@/lib/kinetic/tts-sync";
@@ -592,7 +592,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [resetConfirming, setResetConfirming] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [streak, setStreak] = useState(0);
-  const lastVivianMessage = messages.filter((item) => item.from === "vivian").at(-1)?.text ?? "";
+  const lastVivianMessage = displayAssistantText(messages.filter((item) => item.from === "vivian").at(-1)?.text ?? "");
   const lastVivianId = messages.filter((item) => item.from === "vivian").at(-1)?.id;
   const showKinetic = kineticActive && (sending || (lastVivianId !== undefined && lastVivianId === kineticReplyId));
   messagesRef.current = messages;
@@ -3252,7 +3252,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               ? <><KineticText store={vivianKinetic} variant="vivian" /><span className="sr-only">{lastVivianMessage}</span></>
               : sending && !speaking
               ? <span className="speech-transition" key="thinking"><span>Vivian กำลังนึกคำอยู่</span><span className="thinking-dots" aria-hidden="true"><i/><i/><i/></span></span>
-              : !sending
+              : !sending && lastVivianMessage
                 ? <span className="speech-transition" key={lastVivianMessage}>{lastVivianMessage}</span>
                 : null}
           </output>
@@ -3691,7 +3691,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                       <div className="preview-title"><strong>{preview.title}</strong><small>Vivian · ออนไลน์ตลอด</small></div>
                     </div>
                     <div className="preview-messages chat-history">
-                      {preview.messages.slice(-30).map((message, index) => <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{message.from === "me" ? "เธอ" : "Vivian"}</small><p>{speechText(message.text)}</p></div>)}
+                      {preview.messages.slice(-30).map((message, index) => <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{message.from === "me" ? "เธอ" : "Vivian"}</small><p>{message.from === "vivian" ? displayAssistantText(message.text) : message.text}</p></div>)}
                     </div>
                     <div className="preview-actions">
                       <button type="button" className="ghost-btn primary" onClick={() => selectConversation(preview)}>เปิดแชตนี้</button>
@@ -3704,7 +3704,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 <label className="floating-search"><Icon name="search" size={17}/><input value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="ค้นหาแชตเก่า..." /></label>
                 {filtered.length ? <div className="conversation-list">{filtered.map((conversation) => {
                   const last = conversation.messages.at(-1);
-                  const snippet = last ? speechText(last.text) : "ทักมาเม้าท์กับ Vivian ได้นะ";
+                  const snippet = (last && (last.from === "vivian" ? displayAssistantText(last.text) : last.text)) || "ทักมาเม้าท์กับ Vivian ได้นะ";
                   const isActive = conversation.id === activeConversationId;
                   return <div key={conversation.id} className={`conversation-row${isActive ? " is-selected" : ""}`} role="group" aria-label={conversation.title}>
                     <button type="button" className="conversation-open" aria-label={`ดูแชต ${conversation.title}`} onClick={() => setPreviewConversationId(conversation.id)}>
