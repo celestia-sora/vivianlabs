@@ -1,4 +1,5 @@
 import { setTimeout as wait } from "node:timers/promises";
+import { ChatBodyTooLargeError, readBoundedChatJson, validateChatImage, type ChatImage } from "@/lib/chat-image";
 import { CHAT_SERVER_DEADLINE_MS, chatRetryAt, chatRetryDelayMs } from "@/lib/chat-deadline";
 import { readProviderStream, timedChatResponse, type ChatStreamControl, type TokenTiming } from "@/lib/chat-stream";
 import { historyUuid } from "@/lib/chat-history";
@@ -141,7 +142,8 @@ async function validateProviderReply(response: Response, provider: ProviderName)
   const direct = Array.isArray(data.choices) ? data.choices[0] : undefined;
   const candidate = Array.isArray(data.candidates) ? data.candidates[0] : undefined;
   const reason = provider === "groq" ? direct?.finish_reason : candidate?.finishReason;
-  if (provider === "gemini" && data.promptFeedback?.blockReason) return { issue: "blocked" };
+  const blockReason = data.promptFeedback?.blockReason;
+  if (provider === "gemini" && blockReason && blockReason !== "BLOCK_REASON_UNSPECIFIED") return { issue: "blocked" };
   if (reason === "length" || reason === "MAX_TOKENS") return { issue: "length" };
   if (typeof reason === "string" && /^(?:content_filter|SAFETY|RECITATION|BLOCKLIST|PROHIBITED_CONTENT|SPII|IMAGE_SAFETY|IMAGE_PROHIBITED_CONTENT|IMAGE_RECITATION)$/i.test(reason)) {
     return { issue: "blocked" };
@@ -160,8 +162,10 @@ async function validateProviderReply(response: Response, provider: ProviderName)
     return { issue: "incomplete" };
   }
   const display = displayAssistantText(text).trim();
-  // Voice-only tags (including unfamiliar all-English cues) aren't a chat message.
-  if (!/[\p{L}\p{N}]/u.test(display) || /^(?:\[[A-Za-z][A-Za-z ,.'’\-]{0,90}\][\s.!?,。！？…]*)+$/u.test(display)) {
+  // Match delivery modifiers without mistaking literal "[OK]" for metadata.
+  const words = display.replace(/\[([A-Za-z ]+),[^\[\]\n]{1,105}\](?!\()/gu, (whole, cue: string) =>
+    displayAssistantText(`[${cue.trim()}]`).trim() ? whole : "");
+  if (!/[\p{L}\p{N}]/u.test(words)) {
     return { issue: "invalid" };
   }
   return { reply: { data, text, provider } };
@@ -459,11 +463,6 @@ function removeEmoji(value: string) {
     .trim();
 }
 
-function parseDataUrl(url: string) {
-  const match = url.match(/^data:([^;]+);base64,(.+)$/);
-  if (match) return { mimeType: match[1], base64: match[2] };
-  return { mimeType: "image/jpeg", base64: url.replace(/^data:[^,]+,/, "") };
-}
 
 type SpeechLanguageCode = "global" | "th" | "en" | "ja" | "ko" | "zh";
 const LANGUAGE_DISPLAY: Record<Exclude<SpeechLanguageCode, "global">, string> = {
@@ -531,7 +530,7 @@ type ChatRequestBody = {
 
 type PreparedChatRequest = {
   body: ChatRequestBody;
-  hasImage: boolean;
+  image: ChatImage | null;
   inputMessages: ChatMessage[];
   recent: ChatMessage[];
   older: ChatMessage[];
@@ -558,23 +557,29 @@ export async function POST(request: Request) {
 
   let body: ChatRequestBody;
   try {
-    body = (await request.json()) as ChatRequestBody;
-  } catch {
+    body = (await readBoundedChatJson(request)) as ChatRequestBody;
+  } catch (error) {
+    if (error instanceof ChatBodyTooLargeError) {
+      return NextResponse.json({ error: "คำขอมีขนาดใหญ่เกินไป", code: "CHAT_REQUEST_TOO_LARGE" }, { status: 413 });
+    }
     return NextResponse.json({ error: "Invalid JSON body", status: 400 }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Invalid request body", status: 400 }, { status: 400 });
   }
 
-  const hasImage = typeof body.image === "string" && body.image.length > 50;
   if (body.conversationId !== undefined && (!historyUuid(body.conversationId) || !historyUuid(body.userMessageId) || !historyUuid(body.assistantMessageId) || typeof body.conversationCreate !== "boolean")) {
     return NextResponse.json({ error: "Invalid conversation identity", status: 400 }, { status: 400 });
+  }
+  const image = body.image === undefined ? null : await validateChatImage(body.image);
+  if (body.image !== undefined && !image) {
+    return NextResponse.json({ error: "รูปภาพไม่ถูกต้องหรือใหญ่เกินไป", code: "CHAT_IMAGE_INVALID" }, { status: 400 });
   }
   const inputMessages = (Array.isArray(body.messages) ? body.messages : []).filter((message) => message && typeof message.content === "string" && message.content.trim());
   const { recent, older } = trimHistory(inputMessages);
   const turnGrounding = groundChatTurn(recent);
   const contents = mergeRoles(dedupeRepeatedTurns(turnGrounding.providerTurns));
-  if (!contents.length && !hasImage) {
+  if (!contents.length && !image) {
     return NextResponse.json({ error: "พิมพ์อะไรมาหน่อยหรือส่งรูปมาก่อนน้า" }, { status: 400 });
   }
 
@@ -602,7 +607,7 @@ export async function POST(request: Request) {
 
   const prepared: PreparedChatRequest = {
     body,
-    hasImage,
+    image,
     inputMessages,
     recent,
     older,
@@ -626,7 +631,8 @@ async function chatReply(
   firstToken?: (provider: string, timing?: TokenTiming) => void,
   streamControl?: ChatStreamControl,
 ) {
-  const { body, hasImage, inputMessages, recent, older, contents, turnGrounding, chatQuota, groqApiKey, geminiApiKey } = prepared;
+  const { body, image, inputMessages, recent, older, contents, turnGrounding, chatQuota, groqApiKey, geminiApiKey } = prepared;
+  const hasImage = image !== null;
   const userKey = user.id;
   let replyProduced = false;
   let refund: Promise<boolean> | undefined;
@@ -657,7 +663,8 @@ async function chatReply(
   const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
   const streamAudio = body.streamAudio === true && Boolean(streamControl) && Boolean(elevenLabsKey);
 
-  const lastUserText = ([...recent].reverse().find((message) => message.role === "user")?.content ?? (hasImage ? "ดูนี่สิ" : ""));
+  const imageOnly = hasImage && recent.at(-1)?.role !== "user";
+  const lastUserText = imageOnly ? "ดูนี่สิ" : ([...recent].reverse().find((message) => message.role === "user")?.content ?? "");
   // Parallel per-request reads, scoped exclusively to the verified account.
   const readAccount = (ms: number) => getSupabaseAdmin(AbortSignal.timeout(ms));
   const statePromise = Promise.resolve().then(() => loadCompanionState(userKey, readAccount(memoryReadTimeoutMs))).catch(() => defaultCompanionState());
@@ -862,24 +869,17 @@ async function chatReply(
 
 
   const buildGeminiContents = () => {
-    return promptContents.map((item, index) => {
-      const isLastUserTurn = item.role === "user" && index === promptContents.length - 1;
-      const parts: Array<Record<string, unknown>> = [];
-      if (isLastUserTurn && hasImage) {
-        const parsed = parseDataUrl(body.image!);
-        parts.push({
-          inlineData: {
-            mimeType: parsed.mimeType,
-            data: parsed.base64,
-          },
-        });
-      }
-      parts.push({ text: item.content });
-      return {
-        role: item.role === "assistant" ? "model" : "user",
-        parts,
-      };
-    });
+    const contents = promptContents.map((item) => ({
+      role: item.role === "assistant" ? "model" : "user",
+      parts: [{ text: item.content }] as Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
+    }));
+    if (image) {
+      const last = contents.at(-1);
+      const part = { inlineData: { mimeType: image.mimeType, data: image.base64 } };
+      if (last?.role === "user") last.parts.push(part);
+      else contents.push({ role: "user", parts: [{ text: lastUserText }, part] });
+    }
+    return contents;
   };
 
   const geminiPayload = {
@@ -888,13 +888,13 @@ async function chatReply(
     generationConfig: { temperature: .8, maxOutputTokens: responseTokenLimit },
   };
 
-  const groqMessages: ProviderTurn[] = hasImage
+  const groqMessages: ProviderTurn[] = image
     ? [
         {
           role: "user" as const,
           content: [
             { type: "text" as const, text: `${systemPrompt}\n\n[ข้อความของผู้ใช้]: ${lastUserText || "ดูนี่สิ"}` },
-            { type: "image_url" as const, image_url: { url: body.image! } },
+            { type: "image_url" as const, image_url: { url: image.dataUrl } },
           ],
         },
       ]
@@ -968,7 +968,7 @@ async function chatReply(
     };
   };
 
-  // Vision remains on Groq; an unusable reply gets at most one fresh attempt.
+  // Try Groq first. If there is no configured fallback, an unusable vision reply gets one fresh attempt.
   if (plan.modelRoute === "vision") {
     if (groqApiKey && hasProviderTime()) {
       const needsVisionSearch = hasImage && lastUserText && visionSearchIntent.test(lastUserText);
@@ -981,7 +981,7 @@ async function chatReply(
             part.type === "text" ? { ...part, text: (part.text ?? "") + visionContextNote } : part
           ) ?? groqMessages[0].content }]
         : groqMessages;
-      for (let attempt = 0; attempt < 2 && hasProviderTime() && !blockedOutput; attempt++) {
+      for (let attempt = 0; attempt < (geminiApiKey ? 1 : 2) && hasProviderTime() && !blockedOutput; attempt++) {
         try {
           providerStarted = Date.now();
           const onDelta = startVoice();
@@ -1066,8 +1066,9 @@ async function chatReply(
 
   let geminiAttempts = 0;
   let geminiLastOutcome: number | "timeout" | "error" | undefined;
-  if (!accepted && !blockedOutput && geminiApiKey && plan.modelRoute !== "vision") {
-    const geminiCandidates = Array.from(new Set([
+  const useGeminiGrounding = shouldSearch && !hasImage;
+  if (!accepted && !blockedOutput && geminiApiKey) {
+    const geminiCandidates = Array.from(new Set(hasImage ? [geminiPrimaryModel(), "gemini-2.5-flash"] : [
       geminiPrimaryModel(),
       "gemini-2.5-flash",
       "gemini-2.0-flash",
@@ -1079,7 +1080,7 @@ async function chatReply(
     for (const model of geminiCandidates) {
       if (!hasProviderTime() || blockedOutput || unusableGeminiReplies >= 2) break;
       try {
-        const payload = shouldSearch ? { ...geminiPayload, tools: [{ google_search: {} }] } : geminiPayload;
+        const payload = useGeminiGrounding ? { ...geminiPayload, tools: [{ google_search: {} }] } : geminiPayload;
         providerStarted = Date.now();
         geminiAttempts += 1;
         const res = await callGemini(geminiApiKey, payload, model, {
@@ -1163,12 +1164,13 @@ async function chatReply(
   const repeatedRejectedReply = Boolean(turnGrounding.rejected && repeatsRejectedReply(generatedText, turnGrounding.rejected));
   const groundedText = repeatedRejectedReply ? correctionAcknowledgment(language, lastUserText) : generatedText;
   const replyText = limitReplyCharacters(groundedText, replyCharacterLimit);
-  const sources = (repeatedRejectedReply ? [] : provider === "gemini" && shouldSearch ? candidate?.groundingMetadata?.groundingChunks ?? [] : message?.annotations ?? [])
-    .map((item: { web?: { title?: string; uri?: string }; type?: string; url_citation?: { title?: string; url?: string } }) => provider === "gemini" && shouldSearch ? item.web : item.type === "url_citation" ? { title: item.url_citation?.title, uri: item.url_citation?.url } : undefined)
+  const sources = (repeatedRejectedReply ? [] : provider === "gemini" && useGeminiGrounding ? candidate?.groundingMetadata?.groundingChunks ?? [] : message?.annotations ?? [])
+    .map((item: { web?: { title?: string; uri?: string }; type?: string; url_citation?: { title?: string; url?: string } }) => provider === "gemini" && useGeminiGrounding ? item.web : item.type === "url_citation" ? { title: item.url_citation?.title, uri: item.url_citation?.url } : undefined)
     .filter((source: { title?: string; uri?: string } | undefined): source is { title: string; uri: string } => Boolean(source?.title && source.uri))
     .filter((source: { uri: string }, index: number, all: { uri: string }[]) => all.findIndex((item) => item.uri === source.uri) === index)
     .slice(0, 3);
-  const text = removeEmoji(sources.length ? `${replyText}\n\nแหล่งข้อมูล:\n${sources.map((source: { title: string; uri: string }) => `- ${source.title}: ${source.uri}`).join("\n")}` : replyText);
+  // The voice delivery limit is not a storage or display limit.
+  const text = removeEmoji(sources.length ? `${groundedText}\n\nแหล่งข้อมูล:\n${sources.map((source: { title: string; uri: string }) => `- ${source.title}: ${source.uri}`).join("\n")}` : groundedText);
   if (!text) {
     abortVoice();
     const canRetry = await refundIfNeeded();
@@ -1184,7 +1186,7 @@ async function chatReply(
   if (body.conversationId && body.userMessageId && body.assistantMessageId) {
     try {
       const timestamp = new Date().toISOString();
-      const originalUserText = [...inputMessages].reverse().find((item) => item.role === "user")?.content ?? lastUserText;
+      const originalUserText = imageOnly ? lastUserText : ([...inputMessages].reverse().find((item) => item.role === "user")?.content ?? lastUserText);
       await withTimeout(saveHistory(getSupabaseAdmin(AbortSignal.timeout(supabaseTimeoutMs)), {
         id: body.conversationId, title: typeof body.conversationTitle === "string" && body.conversationTitle.trim() ? body.conversationTitle.trim().slice(0, 80) : originalUserText.slice(0, 42) || "Daily Talk",
         create: body.conversationCreate === true,

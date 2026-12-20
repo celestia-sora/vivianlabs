@@ -252,6 +252,7 @@ function chatFixture({ values, jevFetch, env = {}, denied = null, groqReply, gem
   const userProfileMod = load("../lib/user-profile.ts");
   const userProfileStoreMod = load("../lib/user-profile-store.ts", { "./user-profile": userProfileMod });
   const imports = {
+    "@/lib/chat-image": load("../lib/chat-image.ts", { sharp: require("sharp") }, { Buffer, TextDecoder }),
     "@/lib/chat-grounding": load("../lib/chat-grounding.ts"),
     "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts"),
     "@/lib/chat-deadline": load("../lib/chat-deadline.ts"),
@@ -409,7 +410,7 @@ test("chat executes a semantic time decision even without an existing time regex
 
 test("chat image input forces Qwen vision even when JEV says vision is irrelevant", async () => {
   const fixture = chatFixture({ values: { needs_vision: 0 } });
-  const image = `data:image/jpeg;base64,${"a".repeat(80)}`;
+  const image = "data:image/png;base64," + (await require("sharp")({ create: { width: 2, height: 2, channels: 3, background: "#eef" } }).png().toBuffer()).toString("base64");
   const response = await fixture.post("What is this?", { image });
   assert.equal(response.status, 200);
   const request = fixture.calls.find((call) => call.kind === "groq").body;

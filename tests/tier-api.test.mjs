@@ -673,6 +673,7 @@ function createHarness(options = {}) {
       "../app/api/chat/route.ts",
       {
         "@/lib/chat-stream": load("../lib/chat-stream.ts", {}, globals),
+        "@/lib/chat-image": load("../lib/chat-image.ts", { sharp: require("sharp") }, { Buffer, TextDecoder }),
         "@/lib/chat-grounding": load("../lib/chat-grounding.ts", {}, globals),
         "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts", {}, globals),
         "@/lib/chat-deadline": load("../lib/chat-deadline.ts", {}, globals),
@@ -1243,6 +1244,76 @@ test("streaming partial opening tag is not voiced and fallback still streams a c
   assert.equal(event.status, 200);
   assert.equal(event.data.text, "[playful] ก็สบายดีนะคะ");
   assert.deepEqual(spoken, [event.data.text]);
+});
+
+test("image-only vision fallback sends validated bytes to models, not web grounding, and saves a readable message", async () => {
+  const bytes = await require("sharp")({ create: { width: 3, height: 3, channels: 3, background: "#abc" } }).png().toBuffer();
+  const data = bytes.toString("base64");
+  const image = "data:image/png;base64," + data;
+  const providers = [];
+  const h = createHarness({ env: { GEMINI_API_KEY: "fixture-gemini" }, fetch: async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (String(url).includes(":embedContent")) return Response.json({ embedding: { values: [1] } });
+    if (String(url).includes("groq.com")) {
+      providers.push("groq");
+      assert.ok(body.messages[0].content.some((part) => part.image_url?.url === image));
+      return Response.json({ choices: [{ finish_reason: "length", message: { content: "คำตอบยังไม่ครบ" } }] });
+    }
+    assert.ok(String(url).includes("generativelanguage.googleapis.com"));
+    providers.push("gemini");
+    const lastPart = body.contents.at(-1);
+    assert.equal(lastPart.role, "user");
+    assert.deepEqual(lastPart.parts, [{ text: "ดูนี่สิ" }, { inlineData: { mimeType: "image/png", data } }]);
+    assert.equal(body.tools, undefined);
+    return Response.json({ promptFeedback: { blockReason: "BLOCK_REASON_UNSPECIFIED" }, candidates: [
+      { finishReason: "STOP", content: { parts: [{ text: "เห็นภาพแล้วค่ะ" }] } },
+    ] });
+  } });
+  h.setUser({ id: "vision-attachment", email: "vision-attachment@example.invalid" });
+  const userMessageId = randomUUID();
+  const response = await h.routes.chat.POST(recallRequest("", {
+    messages: [], image, userMessageId, conversationId: randomUUID(), assistantMessageId: randomUUID(), conversationCreate: true,
+  }));
+  assert.deepEqual(providers, ["groq", "gemini"]);
+  assert.equal(response.status, 200);
+  const reply = await response.json();
+  assert.equal(reply.text, "เห็นภาพแล้วค่ะ");
+  assert.ok(reply.historySaved);
+  assert.equal(reply.chatQuota.used, 1);
+  assert.equal(h.db.tables.messages.find((row) => row.client_message_id === userMessageId).content, "ดูนี่สิ");
+  assert.doesNotMatch(JSON.stringify(h.db.tables.messages), /data:image|base64/);
+});
+
+test("bad image or oversized JSON is rejected before any chat quota or provider usage", async () => {
+  const h = createHarness({ fetch: async () => assert.fail("invalid attachments must stay local") });
+  h.setUser({ id: "vision-rejected", email: "vision-rejected@example.invalid" });
+  for (const image of ["https://fixture.invalid/raster.png", "data:image/png;base64,PGh0bWw+"]) {
+    const res = await h.routes.chat.POST(recallRequest("ลองดูรูป", { image }));
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, "CHAT_IMAGE_INVALID");
+  }
+  const oversized = await h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", "Content-Length": "4194304" }, body: "{}",
+  }));
+  assert.equal(oversized.status, 413);
+  assert.equal((await oversized.json()).code, "CHAT_REQUEST_TOO_LARGE");
+  assert.equal(h.db.tables.vivian_daily_chat_usage.length, 0);
+});
+
+test("finished long Thai answers and literal bracketed content make it to chat without an artificial voice-length cutoff", async () => {
+  const longReply = "[thoughtful] " + "จากข้อมูลในตอนนี้ คำตอบยังมีรายละเอียดที่ต้องอธิบายต่อค่ะ ".repeat(24) + "ถึงตอนสุดท้ายแล้วค่ะ";
+  let content = longReply;
+  const h = createHarness({ fetch: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content } }] }) });
+  h.setUser({ id: "keep-full-reply", email: "keep-full-reply@example.invalid" });
+  const assistantMessageId = randomUUID();
+  const response = await h.routes.chat.POST(recallRequest("อธิบายให้ฟังจนจบนะ", {
+    conversationId: randomUUID(), userMessageId: randomUUID(), assistantMessageId, conversationCreate: true,
+  }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).text, longReply);
+  assert.equal(h.db.tables.messages.find((row) => row.client_message_id === assistantMessageId).content, longReply);
+  content = "[OK]";
+  assert.equal((await (await h.routes.chat.POST(recallRequest("ตอบตามนี้ [OK]"))).json()).text, "[OK]");
 });
 
 test("/api/chat enforces daily quota regardless of client body.mode, includes chatQuota in JSON & NDJSON, refunds on error, and isolates user data", async () => {
