@@ -14,6 +14,7 @@ const landingCsp = [
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  logging: { incomingRequests: { ignore: [/\/api\/google\/workspace\/(?:calendar|gmail)\/callback/] } },
   async rewrites() {
     return [{ source: "/home", destination: "/vivian-home/index.html" }];
   },

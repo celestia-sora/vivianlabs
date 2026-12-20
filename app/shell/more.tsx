@@ -8,6 +8,7 @@ import Shell, { useShell } from "./shell";
 import { hapticFeedback } from "@/lib/haptics";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
+import { SERVICES, type Product } from "@/lib/google-workspace-prod/services";
 
 type PanelKey = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "personality";
 type CardKey = PanelKey | "call";
@@ -24,8 +25,21 @@ const CARDS = [
 const PIN_KEY = "vivian-pinned-cards";
 const HOLD_MS = 500;
 
-function MoreView({ tasksPilot }: { tasksPilot: boolean }) {
+function MoreView({ tasksPilot, workspacePilots }: { tasksPilot: boolean; workspacePilots: readonly Product[] }) {
   const [hasTasks, setHasTasks] = useState(false);
+  const [hasWorkspace, setHasWorkspace] = useState<Product[]>([]);
+  useEffect(() => {
+    const token=getAuthToken();
+    if(!workspacePilots.length || !token) return;
+    const signal=new AbortController();
+    void Promise.all(workspacePilots.map(async(product)=>{
+      try {
+        const response=await fetch("/api/google/workspace/"+product+"/available",{method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store",signal:signal.signal});
+        return response.ok && (await response.json()).available===true ? product : null;
+      } catch { return null; }
+    })).then((results)=>{if(!signal.signal.aborted)setHasWorkspace(results.filter((x)=>x!==null));});
+    return ()=>signal.abort();
+  },[workspacePilots]);
   useEffect(() => {
     if (!tasksPilot) return;
     const token = getAuthToken();
@@ -61,6 +75,8 @@ function MoreView({ tasksPilot }: { tasksPilot: boolean }) {
       .filter(({ label, keywords }) => !needle || label.toLocaleLowerCase().includes(needle) || keywords.includes(needle))
       .sort((a, b) => Number(pinned.includes(b.key)) - Number(pinned.includes(a.key)));
   }, [pinned, query, t]);
+
+  const visibleWorkspace=hasWorkspace.filter((product)=>workspacePilots.includes(product) && SERVICES[product].name.toLowerCase().includes(query.trim().toLowerCase()));
 
   function togglePin(key: CardKey) {
     const next = pinned.includes(key) ? pinned.filter((id) => id !== key) : [...pinned, key];
@@ -109,6 +125,9 @@ function MoreView({ tasksPilot }: { tasksPilot: boolean }) {
             <button type="button" className="vs-card" onClick={()=>router.push("/integrations/google-tasks")}>
               <span className="vs-card-label">Google Tasks</span><span className="vs-card-icon"><Cloud size={20}/></span>
             </button>}
+          {visibleWorkspace.map((product)=><button key={product} type="button" className="vs-card" onClick={()=>router.push(SERVICES[product].page)}>
+            <span className="vs-card-label">{SERVICES[product].name}</span><span className="vs-card-icon"><Cloud size={20} aria-hidden="true"/></span>
+          </button>)}
           {filteredCards.map(({ key, label, Icon }) => {
             const isPinned = pinned.includes(key);
             return (
@@ -150,14 +169,15 @@ function MoreView({ tasksPilot }: { tasksPilot: boolean }) {
             );
           })}
         </div>
-        {!filteredCards.length && !(hasTasks && "google tasks".includes(query.toLowerCase())) && <p className="vs-more-empty" role="status">{t("ไม่พบเมนูที่ตรงกับคำค้น")}</p>}
+        {!filteredCards.length && !visibleWorkspace.length && !(hasTasks && "google tasks".includes(query.toLowerCase())) && <p className="vs-more-empty" role="status">{t("ไม่พบเมนูที่ตรงกับคำค้น")}</p>}
       </div>
     </>
   );
 }
 
-export default function MorePage({tasksPilot=false}: {tasksPilot?:boolean}) {
+const emptyWorkspace:readonly Product[]=[];
+export default function MorePage({tasksPilot=false,workspacePilots=emptyWorkspace}: {tasksPilot?:boolean;workspacePilots?:readonly Product[]}) {
   const { t } = useVivianLocale(SHELL_MESSAGES);
   const router = useRouter();
-  return <Shell title={<><span className="vs-more-title-mobile">{t("Hold to pin")}</span><span className="vs-more-title-wide">{t("เครื่องมือ")}</span></>} right={<button type="button" className="vs-round" aria-label={t("Settings")} onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView tasksPilot={tasksPilot} /></Shell>;
+  return <Shell title={<><span className="vs-more-title-mobile">{t("Hold to pin")}</span><span className="vs-more-title-wide">{t("เครื่องมือ")}</span></>} right={<button type="button" className="vs-round" aria-label={t("Settings")} onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView tasksPilot={tasksPilot} workspacePilots={workspacePilots} /></Shell>;
 }
