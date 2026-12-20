@@ -69,6 +69,15 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false } = {
       : { status: 503, json: { error: "Not part of fixture" } });
   });
   await context.addInitScript((history) => {
+    // Record local pin writes in this synthetic page to detect double toggles
+    // (pointerup plus compatibility click) even if final UI is briefly correct.
+    window.__qaPins = [];
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      const result = set.call(this, key, value);
+      if (this === localStorage && key === "vivian-pinned-chats") window.__qaPins.push(JSON.parse(value));
+      return result;
+    };
     if (!localStorage.getItem("fixture-seeded")) {
       localStorage.setItem("vivian_auth_token", "synthetic-gesture-token");
       localStorage.setItem("vivian-active-conversation", history[0].id);
@@ -136,7 +145,10 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false } = {
         pin.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }, thread.id);
   };
-  return { page, drawer, row, main, action, menu, active, waitActive, point, drag, reveal, send, writes, deleted, pending, settle };
+  const naturalTap = async target => {
+    const p = await point(target); await send("touchStart", p.x, p.y); await delay(55); await send("touchEnd");
+  };
+  return { page, drawer, row, main, action, menu, active, waitActive, point, drag, reveal, send, naturalTap, writes, deleted, pending, settle };
 }
 
 test("A55: scrolling and swiping never open a chat; revealed pin and unpin affect exactly one row", { timeout: 45_000 }, async t => {
@@ -152,18 +164,23 @@ test("A55: scrolling and swiping never open a chat; revealed pin and unpin affec
   await f.reveal(item);
   await f.reveal(other);
   assert.equal(await f.drawer.locator('[data-open="true"]').count(), 1);
-  await f.action(other, "Pin").tap();
+  await f.naturalTap(f.action(other, "Pin"));
   const pinned = () => f.page.evaluate(() => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]"));
   await f.page.waitForFunction(key => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]").includes(key), other.id);
+  await delay(350); // allow the browser to deliver its delayed compatibility click
+  assert.deepEqual(await f.page.evaluate(() => window.__qaPins), [[other.id]], "one tap, exactly one pin mutation");
   assert.deepEqual(await pinned(), [other.id]);
   assert.equal(await f.active(), active.id);
   assert.equal(await f.drawer.locator("[data-chat-id]").first().getAttribute("data-chat-id"), other.id);
   await f.page.reload();
   await f.menu.tap();
   await f.reveal(other);
-  await f.action(other, "Unpin").tap();
+  await f.naturalTap(f.action(other, "Unpin"));
   await f.page.waitForFunction(key => !JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]").includes(key), other.id);
+  await delay(350);
+  assert.deepEqual(await f.page.evaluate(() => window.__qaPins), [[]], "one tap, exactly one unpin mutation");
   assert.deepEqual(await pinned(), []);
+  assert.equal(await f.active(), active.id, "Unpin cannot open another row");
   await f.main(item).tap();
   await f.waitActive(item);
   await f.page.getByText(item.messages[0].text, { exact: true }).first().waitFor();
@@ -216,7 +233,7 @@ test("A55: only a completed hold deletes; requests are optimistic, single and re
   await f.settle(doomed, 200);
   // A new intentional interaction must not be swallowed by the release guard.
   await f.reveal(restore);
-  await f.action(restore, "Pin").tap();
+  await f.naturalTap(f.action(restore, "Pin"));
   await f.page.waitForFunction(key => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]").includes(key), restore.id);
   await f.reveal(restore);
   await holdUntilGone(restore);
