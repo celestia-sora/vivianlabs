@@ -26,8 +26,8 @@ const words={
   consent:["ยังไม่ได้สิทธิ์ต่ออายุจาก Google กรุณากดเชื่อมใหม่แล้วอนุญาตอีกครั้ง","Google didn’t grant renewal access. Connect again and approve access.","更新の許可を取得できませんでした。再接続して許可してください。","Google이 갱신 권한을 주지 않았어요. 다시 연결하고 승인하세요.","Google 未授权续期，请重新连接并允许访问。"],
   cancelled:["การเชื่อมต่อถูกยกเลิกหรือหมดเวลา","Connection cancelled or expired.","接続を中止したか、有効期限が切れました。","연결이 취소되었거나 만료되었어요.","连接已取消或过期。"],
 } as const;
-export default function Tasks({personalMode}: {personalMode:boolean}){
-  const {label}=useVivianLocale(), [connected,setConnected]=useState(false), [busy,setBusy]=useState(true);
+export default function Tasks({personalMode,scheduleAvailable}: {personalMode:boolean;scheduleAvailable:boolean}){
+  const {label,locale}=useVivianLocale(), [connected,setConnected]=useState(false), [busy,setBusy]=useState(true);
   const [notice,setNotice]=useState<"fail"|"cancelled"|"login"|"denied"|"reconnect"|"retry"|"consent"|null>(null);
   const [rows,setRows]=useState<Task[]|null>(null),[more,setMore]=useState(false);
   const once=useRef(false);
@@ -68,6 +68,7 @@ export default function Tasks({personalMode}: {personalMode:boolean}){
       {connected && <button disabled={busy} onClick={()=>void run("disconnect")}>{label(words.disconnect)}</button>}
     </>}</div>
     {rows && (rows.length?<ul>{rows.map(t=><li key={t.id}><bdi>{t.title}</bdi>{(t.scheduledDate||t.dueDate)&&<small>{t.scheduledDate||t.dueDate}</small>}</li>)}</ul>:<p>{label(words.empty)}</p>)}
+    {connected && scheduleAvailable && <Link href="/integrations/google-tasks/schedule">{locale==="th"?"ตั้งเตือน":"Schedule a reminder"}</Link>}
     {rows && more && <p>{label(words.more)}</p>}
   </main>
 }

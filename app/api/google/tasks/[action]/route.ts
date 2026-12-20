@@ -3,6 +3,7 @@ import { requireAuthorizedUser } from "@/lib/auth/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { broker, Failure } from "@/lib/google-tasks/broker";
 import { config, COOKIE, cookie, owner, ORIGIN, PAGE, safeRequest } from "@/lib/google-tasks/policy";
+import { writeCookie,writeEnabled,writeOAuth,WRITE_PAGE } from "@/lib/google-tasks/write-auth";
 import { taskStore } from "@/lib/google-tasks/store";
 import { readAuthorizedDefaultTasks } from "@/lib/google-tasks/read";
 export const runtime="nodejs";
@@ -31,7 +32,7 @@ export async function POST(req:Request,ctx:Ctx){
       await b.finish(a,cookie(req)); const r=json({connected:true}); setCookie(r,"",0); return r;
     }
     if(action==="disconnect") {
-      await b.disconnect(a); const r=json({connected:false}); setCookie(r,"",0); return r;
+      await writeOAuth(c,store).disconnect(a); await b.disconnect(a); const r=json({connected:false}); setCookie(r,"",0); return r;
     }
     if(action==="status") return json({connected:await b.status(a)});
     let l=await b.lease(a);
@@ -57,6 +58,13 @@ export async function POST(req:Request,ctx:Ctx){
 export async function GET(req:Request,ctx:Ctx) {
   const c=config();
   if(!c || (await ctx.params).action!=="callback" || !safeRequest(req,true)) return json({code:"NOT_AVAILABLE"},404);
+  const binder=writeEnabled()?writeCookie(req):"";
+  if(binder) {
+    try {
+      const returned=await writeOAuth(c,taskStore()).returned(new URL(req.url).searchParams,binder);
+      if(returned!==null)return NextResponse.redirect(ORIGIN+WRITE_PAGE+"?oauth="+(returned?"finish":"cancelled"),{status:303,headers});
+    } catch { return NextResponse.redirect(ORIGIN+WRITE_PAGE+"?oauth=cancelled",{status:303,headers}); }
+  }
   let ok=false;
   try { ok=await broker(c,taskStore()).returned(new URL(req.url).searchParams,cookie(req)); } catch { /* Never log provider URLs or token data */ }
   return NextResponse.redirect(ORIGIN+PAGE+"?oauth="+(ok?"finish":"cancelled"),{status:303,headers});
