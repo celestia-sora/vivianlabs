@@ -1,4 +1,6 @@
 import { getAuthToken } from "@/lib/auth/fetch";
+import { CHAT_MESSAGES } from "@/lib/i18n/chat";
+import { translateMessage, type AppLocale } from "@/lib/i18n/locale";
 
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
 const PHOTO_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"];
@@ -144,12 +146,13 @@ export async function prepareChatPhoto(file: File): Promise<ChatPhoto> {
   }
 }
 
-export function chatPhotoErrorText(error: unknown, thai: boolean): string {
+export function chatPhotoErrorText(error: unknown, locale: AppLocale): string {
+  const t = (source: string) => translateMessage(locale, CHAT_MESSAGES, source);
   switch (error instanceof ChatPhotoError ? error.code : "decode") {
-    case "type": return thai ? "เลือกรูป JPG, PNG หรือ WebP นะ" : "Choose a JPG, PNG, or WebP photo.";
-    case "size": return thai ? "รูปนี้ใหญ่เกินไป ลองเลือกรูปขนาดเล็กกว่า (ไฟล์ไม่เกิน 25 MB)" : "This photo is too large. Try a smaller photo (up to 25 MB).";
-    case "heic": return thai ? "เบราว์เซอร์นี้เปิดรูป HEIC ไม่ได้ ลองเลือกรูป JPG, PNG หรือ WebP แทนนะ" : "Your browser couldn't open this HEIC photo. Try JPG, PNG, or WebP.";
-    default: return thai ? "เตรียมรูปนี้ไม่ได้ ลองเลือกรูปอื่นนะ" : "Couldn't prepare this photo. Try another one.";
+    case "type": return t("เลือกรูป JPG, PNG หรือ WebP นะ");
+    case "size": return t("รูปนี้ใหญ่เกินไป ลองเลือกรูปขนาดเล็กกว่า (ไฟล์ไม่เกิน 25 MB)");
+    case "heic": return t("เบราว์เซอร์นี้เปิดรูป HEIC ไม่ได้ ลองเลือกรูป JPG, PNG หรือ WebP แทนนะ");
+    default: return t("เตรียมรูปนี้ไม่ได้ ลองเลือกรูปอื่นนะ");
   }
 }
 

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { AUTH_MESSAGES } from "@/lib/i18n/auth";
+import AuthLanguage from "@/app/shell/auth-language";
 import { parseAuthCallback } from "@/lib/auth/callback";
 import { clearAuthToken, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
 
@@ -78,6 +81,7 @@ async function verifySessionToken(token: string): Promise<VerifyOutcome> {
 
 // never auto-redirect back to vivianAuth on failure (avoids safari redirect loops)
 export default function LoginPage(): React.JSX.Element {
+  const { t } = useVivianLocale(AUTH_MESSAGES);
   const [phase, setPhase] = useState<LoginPhase>("checking");
   const initialCallback = useRef<ReturnType<typeof parseAuthCallback> | null>(null);
 
@@ -176,7 +180,7 @@ export default function LoginPage(): React.JSX.Element {
     return (
       <main className="vs-auth">
         <p role="status" style={{ fontSize: 16 }}>
-          แป๊บนะ กำลังเช็กการล็อกอินให้…
+          {t("แป๊บนะ กำลังเช็กการล็อกอินให้…")}
         </p>
       </main>
     );
@@ -190,8 +194,8 @@ export default function LoginPage(): React.JSX.Element {
         <div aria-hidden="true" className="vs-auth-icon">
           {copy.icon}
         </div>
-        <h1>{copy.title}</h1>
-        <p className="vs-auth-copy">{copy.detail}</p>
+        <h1>{t(copy.title)}</h1>
+        <p className="vs-auth-copy">{t(copy.detail)}</p>
         <div className="vs-auth-actions">
           {copy.showRetry && (
             <button
@@ -223,16 +227,17 @@ export default function LoginPage(): React.JSX.Element {
               }}
               className="vs-auth-action is-secondary"
             >
-              ลองตรวจสอบอีกครั้ง
+              {t("ลองตรวจสอบอีกครั้ง")}
             </button>
           )}
           <a
             href={VIVIANAUTH_LOGIN_URL}
             className="vs-auth-action"
           >
-            {copy.primaryLabel}
+            {t(copy.primaryLabel)}
           </a>
         </div>
+        <AuthLanguage />
       </section>
     </main>
   );

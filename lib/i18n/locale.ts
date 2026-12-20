@@ -21,7 +21,7 @@ export function isAppLocale(value: unknown): value is AppLocale {
 }
 
 export function getLabel(locale: AppLocale, labels: LocalizedLabel | MessageRow, variables?: LabelVariables): string {
-  const text = Array.isArray(labels) ? labels[APP_LOCALES.indexOf(locale)] : (labels as LocalizedLabel)[locale];
+  const text: string = Array.isArray(labels) ? labels[APP_LOCALES.indexOf(locale)] : (labels as LocalizedLabel)[locale];
   if (!variables) return text;
   return text.replace(/\{([a-z][a-z0-9_]*)\}/gi, (match, key) =>
     Object.hasOwn(variables, key) ? String(variables[key]) : match,

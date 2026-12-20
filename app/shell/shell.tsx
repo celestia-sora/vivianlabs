@@ -7,6 +7,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Search, Settings, SquarePen, X } from "lucide-react";
 import { getAuthToken } from "@/lib/auth/fetch";
+import { APP_LOCALE_TAGS } from "@/lib/i18n/locale";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { HISTORY_ACTIVE_KEY } from "@/lib/chat-history";
 import { InlineLoading, LoadingPage } from "../components/loading-indicators";
@@ -125,6 +128,7 @@ function animateTabGlide(puck: HTMLSpanElement, movement: TabGlide, hold: boolea
 }
 
 export function BottomTabs({ className = "", inert, onReselect }: { className?: string; inert?: boolean; onReselect?: () => void }) {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const pathname = usePathname();
   const activeIndex = TABS.findIndex(({ href }) => isCurrentTab(pathname, href));
   const puckRef = useRef<HTMLSpanElement>(null);
@@ -166,13 +170,13 @@ export function BottomTabs({ className = "", inert, onReselect }: { className?: 
   }, [activeIndex, pathname, stopGlide]);
 
   return (
-    <nav className={`vs-tabs ${className}`} aria-label="Main" inert={inert}>
+    <nav className={`vs-tabs ${className}`} aria-label={t("Main")} inert={inert}>
       <div className="vs-tab-track" style={{ "--vs-current-tab": activeIndex } as CSSProperties}>
         {activeIndex >= 0 && <span ref={puckRef} className="vs-tab-puck" aria-hidden="true" />}
         {TABS.map(({ href, label, Icon }, index) => {
           const active = activeIndex === index;
           return (
-            <Link key={href} href={href} className={`vs-tab ${active ? "is-active" : ""}`} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={(event) => {
+            <Link key={href} href={href} className={`vs-tab ${active ? "is-active" : ""}`} aria-label={t(label)} title={t(label)} aria-current={active ? "page" : undefined} onClick={(event) => {
               if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               const previous = pendingTabGlide;
               const returning = active && previous?.originPath === pathname && previous.to !== href
@@ -197,7 +201,7 @@ export function BottomTabs({ className = "", inert, onReselect }: { className?: 
               }, TAB_HANDOFF_LIMIT);
             }}>
               <Icon size={25} strokeWidth={active ? 2.35 : 1.85} aria-hidden="true" />
-              <span className="vs-tab-label" aria-hidden="true">{label}</span>
+              <span className="vs-tab-label" aria-hidden="true">{t(label)}</span>
             </Link>
           );
         })}
@@ -261,6 +265,7 @@ interface SidebarProps {
 
 export function Sidebar({ open, persistent = false, onClose, history, historyBusy, onNewChat, onOpenChat }: SidebarProps) {
   const router = useRouter();
+  const { locale, t } = useVivianLocale(SHELL_MESSAGES);
   const pathname = usePathname();
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -299,8 +304,8 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
     return history.conversations
       .filter((item) => item.messages.length > 0 && (!needle || item.title.toLocaleLowerCase().includes(needle)))
       .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)) || b.updatedAt - a.updatedAt)
-      .map((item) => ({ id: item.id, title: item.title || "Daily Talk", meta: new Date(item.updatedAt).toLocaleDateString() }));
-  }, [history.conversations, pinnedIds, query]);
+      .map((item) => ({ id: item.id, title: item.title || t("Daily Talk"), meta: new Date(item.updatedAt).toLocaleDateString(APP_LOCALE_TAGS[locale]) }));
+  }, [history.conversations, locale, pinnedIds, query, t]);
 
   function dismiss() {
     setRevealed(null);
@@ -386,39 +391,39 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
 
   return (
     <div className={`vs-drawer ${persistent ? "is-persistent" : open ? "is-open" : ""}`} aria-hidden={(!open && !persistent) || undefined} inert={!open && !persistent}>
-      {!persistent && <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label="Close menu" onClick={dismiss} />}
-      <aside ref={panelRef} id="vivian-navigation" className="vs-drawer-panel" role={persistent ? undefined : "dialog"} aria-modal={persistent ? undefined : true} aria-label={persistent ? "Vivian workspace" : "Menu"} onKeyDown={onDrawerKeyDown}>
+      {!persistent && <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label={t("Close menu")} onClick={dismiss} />}
+      <aside ref={panelRef} id="vivian-navigation" className="vs-drawer-panel" role={persistent ? undefined : "dialog"} aria-modal={persistent ? undefined : true} aria-label={persistent ? t("Vivian workspace") : t("Menu")} onKeyDown={onDrawerKeyDown}>
         {persistent && <div className="vs-desktop-brand"><Image src="/favicon.png" alt="" width={23} height={23} unoptimized />Vivian</div>}
         <ul className="vs-drawer-nav">
           {TABS.map(({ href, label, Icon }) => {
             const active = isCurrentTab(pathname, href);
             return (
               <li key={href}>
-                <button type="button" className={active ? "is-active" : ""} aria-current={active ? "page" : undefined} onClick={() => go(href)}><Icon size={22} strokeWidth={active ? 2.35 : 1.9} aria-hidden="true" /><span>{label}</span></button>
+                <button type="button" className={active ? "is-active" : ""} aria-current={active ? "page" : undefined} onClick={() => go(href)}><Icon size={22} strokeWidth={active ? 2.35 : 1.9} aria-hidden="true" /><span>{t(label)}</span></button>
               </li>
             );
           })}
         </ul>
-        <h2 className="vs-drawer-heading">Chats</h2>
+        <h2 className="vs-drawer-heading">{t("Chats")}</h2>
         {searching && (
           <div className="vs-drawer-search">
             <Search size={18} aria-hidden="true" />
-            <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search chats" aria-label="Search chats" />
-            {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={18} aria-hidden="true" /></button>}
+            <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search chats")} aria-label={t("Search chats")} />
+            {query && <button type="button" aria-label={t("Clear search")} onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={18} aria-hidden="true" /></button>}
           </div>
         )}
         <div className="vs-drawer-list">
-          <span id={hintId} className="vs-thread-hint">Swipe left, press Left Arrow or right-click for actions. Hold Delete to remove a chat.</span>
+          <span id={hintId} className="vs-thread-hint">{t("Swipe left, press Left Arrow or right-click for actions. Hold Delete to remove a chat.")}</span>
           {rows.length === 0
-            ? !history.ready ? <InlineLoading label="กำลังเปิดประวัติแชต…" className="vs-drawer-empty" /> : <p className="vs-drawer-empty">{query.trim() ? "No chats found" : "No chats yet"}</p>
-            : <ul className="vs-thread-list" aria-label="Chat history">{rows}</ul>}
-          <div role="status" aria-live="polite">{history.deleteNotice && <p className="vs-thread-notice">{history.deleteNotice}</p>}</div>
+            ? !history.ready ? <InlineLoading label={t("กำลังเปิดประวัติแชต…")} className="vs-drawer-empty" /> : <p className="vs-drawer-empty">{query.trim() ? t("No chats found") : t("No chats yet")}</p>
+            : <ul className="vs-thread-list" aria-label={t("Chat history")}>{rows}</ul>}
+          <div role="status" aria-live="polite">{history.deleteNotice && <p className="vs-thread-notice">{t(history.deleteNotice)}</p>}</div>
         </div>
         <div className="vs-drawer-footer">
-          <button type="button" className="vs-new" disabled={!canChangeChat} onClick={() => { dismiss(); onNewChat(); }}><SquarePen size={21} aria-hidden="true" /><span>New</span></button>
+          <button type="button" className="vs-new" disabled={!canChangeChat} onClick={() => { dismiss(); onNewChat(); }}><SquarePen size={21} aria-hidden="true" /><span>{t("New")}</span></button>
           <div className="vs-drawer-tools">
-            <button type="button" aria-label="Search chats" aria-pressed={searching} onClick={toggleSearch}><Search size={22} aria-hidden="true" /></button>
-            <button type="button" aria-label="Settings" onClick={() => go("/setting")}><Settings size={22} aria-hidden="true" /></button>
+            <button type="button" aria-label={t("Search chats")} aria-pressed={searching} onClick={toggleSearch}><Search size={22} aria-hidden="true" /></button>
+            <button type="button" aria-label={t("Settings")} onClick={() => go("/setting")}><Settings size={22} aria-hidden="true" /></button>
           </div>
         </div>
       </aside>
@@ -427,7 +432,8 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
 }
 
 export function SidebarButton({ open, onClick, className = "" }: { open: boolean; onClick: () => void; className?: string }) {
-  return <button type="button" className={`vs-round ${className}`} aria-label="Open menu" aria-controls="vivian-navigation" aria-expanded={open} onClick={onClick}><Menu size={23} strokeWidth={2.05} aria-hidden="true" /></button>;
+  const { t } = useVivianLocale(SHELL_MESSAGES);
+  return <button type="button" className={`vs-round ${className}`} aria-label={t("Open menu")} aria-controls="vivian-navigation" aria-expanded={open} onClick={onClick}><Menu size={23} strokeWidth={2.05} aria-hidden="true" /></button>;
 }
 
 export interface ShellProps {
@@ -438,6 +444,7 @@ export interface ShellProps {
 }
 
 export default function Shell({ children, title, right, hideTabs }: ShellProps) {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [calling, setCalling] = useState(false);
@@ -471,7 +478,7 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
     window.requestAnimationFrame(() => (callOriginRef.current ?? callButtonRef.current)?.focus({ preventScroll: true }));
   };
   const value = useMemo<ShellValue>(() => ({ history, calling, canCall, startCall, setMicBusy, setBusy }), [history, calling, canCall, startCall]);
-  if (!authed) return <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
+  if (!authed) return <LoadingPage label={t("กำลังตรวจสอบการเข้าสู่ระบบ…")} />;
   const ChatCallIcon = pathname === "/chat" && !history.messages.length ? AudioLines : Phone;
   return (
     <ShellContext.Provider value={value}>
@@ -481,12 +488,12 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
           {title ? <span className="vs-title">{title}</span> : pathname === "/chat" && history.messages.length > 0 ? (
             <div className="vs-chat-identity"><Image src="/favicon.png" alt="" width={32} height={32} unoptimized /><span>Vivian</span></div>
           ) : <span />}
-          {right ?? <button ref={callButtonRef} type="button" className="vs-round" disabled={!canCall} aria-label="โทรหา Vivian" onClick={startCall}><ChatCallIcon size={22} aria-hidden="true" /></button>}
+          {right ?? <button ref={callButtonRef} type="button" className="vs-round" disabled={!canCall} aria-label={t("โทรหา Vivian")} onClick={startCall}><ChatCallIcon size={22} aria-hidden="true" /></button>}
         </header>
         <div className="vs-body" inert={open}>
           {calling && !callReady && <div className="vivian-call-loading">
-            <InlineLoading label="กำลังเตรียมสาย Vivian…" />
-            <button type="button" onClick={endCall}>ยกเลิก</button>
+            <InlineLoading label={t("กำลังเตรียมสาย Vivian…")} />
+            <button type="button" onClick={endCall}>{t("ยกเลิก")}</button>
           </div>}
           {children}
         </div>

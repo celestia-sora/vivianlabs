@@ -1,6 +1,8 @@
 "use client";
 
 import SmoothButton from "@/components/ui/smoothui/smooth-button";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { cn } from "@/lib/utils";
 import { Check, Copy, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -89,6 +91,7 @@ const AIMessage = ({
   from = "assistant",
   timestamp,
 }: AIMessageProps) => {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const [hasCopied, setHasCopied] = useState(false);
   const [vote, setVote] = useState<"up" | "down" | null>(null);
 
@@ -120,7 +123,7 @@ const AIMessage = ({
           active: hasCopied,
           icon: hasCopied ? Check : Copy,
           key: "copy",
-          label: hasCopied ? "Copied" : "Copy",
+          label: hasCopied ? t("Copied") : t("Copy"),
           onClick: copy,
         }
       : null,
@@ -129,7 +132,7 @@ const AIMessage = ({
           active: false,
           icon: RotateCcw,
           key: "retry",
-          label: "Retry",
+          label: t("Retry"),
           onClick: onRetry,
         }
       : null,
@@ -140,7 +143,7 @@ const AIMessage = ({
           active: vote === "up",
           icon: ThumbsUp,
           key: "up",
-          label: "Good response",
+          label: t("Good response"),
           onClick: () => {
             setVote("up");
             onVote("up");
@@ -152,7 +155,7 @@ const AIMessage = ({
           active: vote === "down",
           icon: ThumbsDown,
           key: "down",
-          label: "Bad response",
+          label: t("Bad response"),
           onClick: () => {
             setVote("down");
             onVote("down");

@@ -34,6 +34,22 @@ body {
   border-block-end: 1px solid var(--rule);
 }
 
+.landing-language {
+  min-height: 2.75rem;
+  margin-inline-start: auto;
+  max-width: 11rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.55rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.landing-language:focus-visible {
+  outline: 2px solid var(--plum);
+  outline-offset: 3px;
+}
+
 .studio-mark {
   display: inline-flex;
   align-items: center;

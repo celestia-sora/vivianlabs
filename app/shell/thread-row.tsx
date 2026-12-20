@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Pin, PinOff, Trash2 } from "lucide-react";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { hapticFeedback, hapticPatterns } from "@/lib/haptics";
 
 const HOLD = 750;
@@ -51,6 +53,7 @@ function suppressPressClick(hold: PointerHold, released = false) {
   window.addEventListener("blur", cleanup, { once: true });
 }
 function HoldDelete({ title, disabled, commit }: { title: string; disabled: boolean; commit: () => void }) {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const active = useRef<Hold | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const button = useRef<HTMLButtonElement>(null);
@@ -93,7 +96,7 @@ function HoldDelete({ title, disabled, commit }: { title: string; disabled: bool
     }, HOLD);
   }
   return <button ref={button} type="button" className="vs-thread-action vs-thread-delete" disabled={disabled}
-    data-haptic-off="" aria-label={`Hold to delete ${title}`} title="Hold to delete"
+    data-haptic-off="" aria-label={t("Hold to delete {title}", { title })} title={t("Hold to delete")}
     style={{ "--thread-hold": HOLD + "ms" } as CSSProperties}
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
@@ -116,7 +119,7 @@ function HoldDelete({ title, disabled, commit }: { title: string; disabled: bool
     onKeyUp={event => { if (active.current && "key" in active.current && active.current.key === event.key) { event.preventDefault(); stop(); } }}
     onClick={event => { event.preventDefault(); event.stopPropagation(); }}>
     <span className="vs-delete-water" aria-hidden="true"><svg viewBox="0 0 96 8" preserveAspectRatio="none"><path d="M0 4 Q8 -2 16 4 T32 4 T48 4 T64 4 T80 4 T96 4 V8 H0Z" /></svg></span>
-    <Trash2 size={16} aria-hidden="true" /><span className="vs-thread-action-label">Delete</span>
+    <Trash2 size={16} aria-hidden="true" /><span className="vs-thread-action-label">{t("Delete")}</span>
   </button>;
 }
 
@@ -131,6 +134,7 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
   const row = useRef<HTMLLIElement>(null);
   const lane = useRef<HTMLDivElement>(null);
   const face = useRef<HTMLButtonElement>(null);
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const actions = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const skipClick = useRef(false);
@@ -208,7 +212,7 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
     }}>
     <div ref={lane} className="vs-thread-lane">
       <button ref={face} type="button" className="vs-chat-item" disabled={disabled} aria-current={active ? "true" : undefined} aria-describedby={hintId}
-        aria-keyshortcuts="ArrowLeft Shift+F10" title="Swipe left or right-click for chat actions"
+        aria-keyshortcuts="ArrowLeft Shift+F10" title={t("Swipe left or right-click for chat actions")}
         onContextMenu={event => { if (disabled) return; event.preventDefault(); revealWithFocus(); }}
         onPointerDown={event => {
           if (disabled || !event.isPrimary || event.button !== 0) return;
@@ -240,11 +244,11 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
           if (event.detail && skipClick.current) { skipClick.current = false; return; }
           if (trayExposed) onReveal(false); else onVisit();
         }}>
-        <span className="vs-thread-title">{pinned && <Pin size={12} aria-label="Pinned" />}<span>{title}</span></span><small>{meta}</small>
+        <span className="vs-thread-title">{pinned && <Pin size={12} aria-label={t("Pinned")} />}<span>{title}</span></span><small>{meta}</small>
       </button>
       <div ref={actions} className="vs-thread-actions" inert={!trayExposed} aria-hidden={!trayExposed || undefined}>
         <button type="button" className="vs-thread-action vs-thread-pin" disabled={pinDisabled}
-          aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`} title={!pinned && atLimit ? "Up to five pinned chats" : undefined}
+          aria-pressed={pinned} aria-label={t(pinned ? "Unpin {title}" : "Pin {title}", { title })} title={!pinned && atLimit ? t("Up to five pinned chats") : undefined}
           onPointerDown={event => {
             pinTap.current = null;
             if (pinDisabled || !event.isPrimary || event.button !== 0 || (event.pointerType !== "touch" && event.pointerType !== "pen")) return;
@@ -271,11 +275,11 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
             if (event.detail > 0 && (native.pointerType === "touch" || native.pointerType === "pen" || native.sourceCapabilities?.firesTouchEvents)) return;
             activatePin();
           }}>
-          <Icon size={16} aria-hidden="true" /><span className="vs-thread-action-label">{pinned ? "Unpin" : "Pin"}</span>
+          <Icon size={16} aria-hidden="true" /><span className="vs-thread-action-label">{t(pinned ? "Unpin" : "Pin")}</span>
         </button>
-        {trayExposed ? <HoldDelete title={title} disabled={disabled} commit={onDelete} /> : <span aria-hidden="true" className="vs-thread-action vs-thread-delete"><Trash2 size={16} /><span className="vs-thread-action-label">Delete</span></span>}
+        {trayExposed ? <HoldDelete title={title} disabled={disabled} commit={onDelete} /> : <span aria-hidden="true" className="vs-thread-action vs-thread-delete"><Trash2 size={16} /><span className="vs-thread-action-label">{t("Delete")}</span></span>}
       </div>
     </div>
-    <button type="button" className="vs-thread-reveal" aria-label={`Actions for ${title}`} disabled={disabled} tabIndex={trayExposed ? -1 : 0} onClick={revealWithFocus}>Actions</button>
+    <button type="button" className="vs-thread-reveal" aria-label={t("Actions for {title}", { title })} disabled={disabled} tabIndex={trayExposed ? -1 : 0} onClick={revealWithFocus}>{t("Actions")}</button>
   </li>;
 }

@@ -6,29 +6,33 @@ import {
   type AppLocale, type LabelVariables, type LocalizedLabel, type MessageMap, type MessageRow,
 } from "./locale";
 
-const changedEvent = "vivian-app-locale-changed";
+const subscribers = new Set<() => void>();
 let memoryLocale: AppLocale | undefined;
 
 function snapshot(): AppLocale {
   if (memoryLocale) return memoryLocale;
   try {
     const stored = window.localStorage.getItem(APP_LOCALE_STORAGE_KEY);
-    return isAppLocale(stored) ? stored : DEFAULT_APP_LOCALE;
-  } catch { return DEFAULT_APP_LOCALE; }
+    return memoryLocale = isAppLocale(stored) ? stored : DEFAULT_APP_LOCALE;
+  } catch { return memoryLocale = DEFAULT_APP_LOCALE; }
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key !== APP_LOCALE_STORAGE_KEY && event.key !== null) return;
+  memoryLocale = undefined;
+  subscribers.forEach((notify) => notify());
 }
 
 function subscribe(notify: () => void) {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === APP_LOCALE_STORAGE_KEY || event.key === null) {
-      memoryLocale = undefined;
-      notify();
-    }
-  };
-  window.addEventListener(changedEvent, notify);
-  window.addEventListener("storage", onStorage);
+  if (!subscribers.size) {
+    // getSnapshot can run just before an unsubscribed tab receives its first event.
+    memoryLocale = undefined;
+    window.addEventListener("storage", onStorage);
+  }
+  subscribers.add(notify);
   return () => {
-    window.removeEventListener(changedEvent, notify);
-    window.removeEventListener("storage", onStorage);
+    subscribers.delete(notify);
+    if (!subscribers.size) window.removeEventListener("storage", onStorage);
   };
 }
 
@@ -36,7 +40,7 @@ function setLocale(locale: AppLocale): void {
   if (!isAppLocale(locale)) return;
   memoryLocale = locale;
   try { window.localStorage.setItem(APP_LOCALE_STORAGE_KEY, locale); } catch { /* still works for this tab */ }
-  window.dispatchEvent(new Event(changedEvent));
+  subscribers.forEach((notify) => notify());
 }
 
 const serverSnapshot = () => DEFAULT_APP_LOCALE;

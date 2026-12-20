@@ -1,6 +1,8 @@
 "use client";
 
 import SmoothButton from "@/components/ui/smoothui/smooth-button";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { cn } from "@/lib/utils";
 import { Check, Copy } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -49,6 +51,7 @@ const AIArtifact = ({
   preview,
   title,
 }: AIArtifactProps) => {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const shouldReduceMotion = useReducedMotion();
   const [pane, setPane] = useState<AIArtifactPane>(defaultPane);
   const [hasCopied, setHasCopied] = useState(false);
@@ -94,7 +97,7 @@ const AIArtifact = ({
 
         {available.length > 1 && (
           <div
-            aria-label="Artifact view"
+            aria-label={t("Artifact view")}
             className="ml-auto flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
             role="tablist"
           >
@@ -124,7 +127,7 @@ const AIArtifact = ({
                     }
                   />
                 )}
-                <span className="relative">{candidate}</span>
+                <span className="relative">{t(candidate)}</span>
               </button>
             ))}
           </div>
@@ -132,7 +135,7 @@ const AIArtifact = ({
 
         {copyText ? (
           <SmoothButton
-            aria-label={hasCopied ? "Copied" : "Copy"}
+            aria-label={hasCopied ? t("Copied") : t("Copy")}
             className={cn(
               available.length > 1 ? "" : "ml-auto",
               hasCopied ? "text-foreground" : "text-muted-foreground"

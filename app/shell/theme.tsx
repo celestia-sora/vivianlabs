@@ -2,6 +2,8 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { Moon } from "lucide-react";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { TahoeSection, TahoeSettingRow, TahoeToggle } from "@/app/components/settings-ui";
 
 const THEME_KEY = "vivian-theme";
@@ -58,16 +60,17 @@ export function VivianThemeSync() {
 }
 
 export function VivianThemeSetting() {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, getServerTheme);
   const dark = theme === "dark";
   return (
-    <TahoeSection title="รูปลักษณ์">
+    <TahoeSection title={t("รูปลักษณ์")}>
       <TahoeSettingRow
         icon={<Moon size={17} strokeWidth={1.85} aria-hidden="true" />}
-        title="โหมดมืด"
-        description="ใช้พื้นหลังโทนเข้มในแอป"
+        title={t("โหมดมืด")}
+        description={t("ใช้พื้นหลังโทนเข้มในแอป")}
         descriptionBelow
-        control={<TahoeToggle checked={dark} label="โหมดมืด" onChange={() => setTheme(dark ? "light" : "dark")} />}
+        control={<TahoeToggle checked={dark} label={t("โหมดมืด")} onChange={() => setTheme(dark ? "light" : "dark")} />}
       />
     </TahoeSection>
   );

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Brain, Cloud, History, Image as ImageIcon, Phone, Pin, Search, Settings, Shirt, SlidersHorizontal, Volume2, X } from "lucide-react";
 import Shell, { useShell } from "./shell";
 import { hapticFeedback } from "@/lib/haptics";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 
 type PanelKey = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "personality";
 type CardKey = PanelKey | "call";
@@ -22,6 +24,7 @@ const PIN_KEY = "vivian-pinned-cards";
 const HOLD_MS = 500;
 
 function MoreView() {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const router = useRouter();
   const { canCall, startCall } = useShell();
   const [pinned, setPinned] = useState<CardKey[]>([]);
@@ -43,9 +46,10 @@ function MoreView() {
   const filteredCards = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return CARDS
+      .map((card) => ({ ...card, label: t(card.label) }))
       .filter(({ label, keywords }) => !needle || label.toLocaleLowerCase().includes(needle) || keywords.includes(needle))
       .sort((a, b) => Number(pinned.includes(b.key)) - Number(pinned.includes(a.key)));
-  }, [pinned, query]);
+  }, [pinned, query, t]);
 
   function togglePin(key: CardKey) {
     const next = pinned.includes(key) ? pinned.filter((id) => id !== key) : [...pinned, key];
@@ -81,14 +85,14 @@ function MoreView() {
       <div className="vs-more-search-rail">
         <div className="vs-more-search" role="search">
           <Search size={22} aria-hidden="true" />
-          <input ref={searchRef} type="search" enterKeyHint="search" aria-label="ค้นหาเมนู" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input ref={searchRef} type="search" enterKeyHint="search" aria-label={t("ค้นหาเมนู")} placeholder={t("Search")} value={query} onChange={(event) => setQuery(event.target.value)} />
           {query
-            ? <button type="button" aria-label="ล้างการค้นหา" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={21} aria-hidden="true" /></button>
+            ? <button type="button" aria-label={t("ล้างการค้นหา")} onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={21} aria-hidden="true" /></button>
             : <span aria-hidden="true" />}
         </div>
       </div>
       <div className="vs-more">
-        <h1 className="sr-only">เครื่องมือ Vivian</h1>
+        <h1 className="sr-only">{t("เครื่องมือ Vivian")}</h1>
         <div className="vs-cards">
           {filteredCards.map(({ key, label, Icon }) => {
             const isPinned = pinned.includes(key);
@@ -125,19 +129,20 @@ function MoreView() {
                 }}
               >
                 <span className="vs-card-label">{label}</span>
-                {isPinned && <Pin className="vs-card-pin" size={14} aria-label="Pinned" />}
+                {isPinned && <Pin className="vs-card-pin" size={14} aria-label={t("Pinned")} />}
                 <span className="vs-card-icon"><Icon size={20} strokeWidth={2} aria-hidden="true" /></span>
               </button>
             );
           })}
         </div>
-        {!filteredCards.length && <p className="vs-more-empty" role="status">ไม่พบเมนูที่ตรงกับคำค้น</p>}
+        {!filteredCards.length && <p className="vs-more-empty" role="status">{t("ไม่พบเมนูที่ตรงกับคำค้น")}</p>}
       </div>
     </>
   );
 }
 
 export default function MorePage() {
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const router = useRouter();
-  return <Shell title={<><span className="vs-more-title-mobile">Hold to pin</span><span className="vs-more-title-wide">เครื่องมือ</span></>} right={<button type="button" className="vs-round" aria-label="Settings" onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView /></Shell>;
+  return <Shell title={<><span className="vs-more-title-mobile">{t("Hold to pin")}</span><span className="vs-more-title-wide">{t("เครื่องมือ")}</span></>} right={<button type="button" className="vs-round" aria-label={t("Settings")} onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView /></Shell>;
 }

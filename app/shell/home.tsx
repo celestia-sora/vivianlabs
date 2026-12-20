@@ -23,21 +23,22 @@ import { ScribeRealtimeClient } from "@/lib/scribe-realtime";
 import { useVoicePreferences } from "@/lib/use-voice-preferences";
 import { displayAssistantText } from "@/lib/speech";
 import type { SpeechLanguage } from "@/lib/voice-preferences";
-
-const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const DAYS_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+import { useVivianLocale } from "@/lib/i18n/client";
+import { APP_LOCALE_TAGS, translateMessage, type AppLocale } from "@/lib/i18n/locale";
+import { CHAT_MESSAGES } from "@/lib/i18n/chat";
+import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 
 interface ChatTurn { conversationId: string; userMessageId: string; replyId: string; photo?: ChatPhoto }
 interface FailedTurn extends ChatReplyNotice { turn: ChatTurn }
 
 const FENCE = /```(\w*)\n([\s\S]*?)```/g;
-function renderText(text: string) {
+function renderText(text: string, appLocale: AppLocale) {
   const parts: React.ReactNode[] = [];
   let last = 0, index = 0;
   for (const match of text.matchAll(FENCE)) {
     if (match.index > last) parts.push(<span key={`t${index}`} className="vs-text">{text.slice(last, match.index)}</span>);
     const code = match[2].trimEnd();
-    parts.push(<AIArtifact key={`a${index}`} title={match[1] || "code"} code={<pre className="vs-code">{code}</pre>} copyText={code} defaultPane="code" />);
+    parts.push(<AIArtifact key={`a${index}`} title={match[1] || translateMessage(appLocale, SHELL_MESSAGES, "code")} code={<pre className="vs-code">{code}</pre>} copyText={code} defaultPane="code" />);
     last = match.index + match[0].length;
     index += 1;
   }
@@ -47,6 +48,7 @@ function renderText(text: string) {
 
 function HomeChat() {
   const { history, setBusy, calling } = useShell();
+  const { locale: appLocale, t } = useVivianLocale(CHAT_MESSAGES);
   const { language } = useVoicePreferences();
   const [photoMemory] = useState(getChatPhotoMemory);
   const [work, setWork] = useState<"reply" | "check" | null>(null);
@@ -54,11 +56,10 @@ function HomeChat() {
   const [failure, setFailure] = useState<FailedTurn | null>(null);
   const [recentMessages, setRecentMessages] = useState<{ conversationId: string; sentId?: string; replyId?: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const thai = language === "th" || language === "global";
-  const day = new Date().getDay();
-  const greeting = thai ? `สุขสันต์วัน${DAYS_TH[day]}` : `Happy ${DAYS_EN[day]}`;
-  const prompt = thai ? "วันนี้มีอะไรอยู่ในใจ?" : "What's on your mind today?";
-  const placeholder = thai ? "คุยกับ Vivian" : "Ask Vivian";
+  const day = new Intl.DateTimeFormat(APP_LOCALE_TAGS[appLocale], { weekday: "long" }).format(new Date());
+  const greeting = t("Happy {day}", { day });
+  const prompt = t("วันนี้มีอะไรอยู่ในใจ?");
+  const placeholder = t("คุยกับ Vivian");
   const messages = history.messages;
   const { viewportRef, listRef } = useChatReadingPosition(history.activeConversationId, history.ready, messages.length > 0);
   useEffect(() => {
@@ -94,7 +95,7 @@ function HomeChat() {
       replyId: crypto.randomUUID(),
       ...(photo ? { photo } : {}),
     };
-    const text = caption || (thai ? "[ส่งรูป]" : "[Sent a photo]");
+    const text = caption || ((language === "th" || language === "global") ? "[ส่งรูป]" : "[Sent a photo]");
     const next = [...messages, historyMessage("me", text, turn.userMessageId)];
     if (photo) photoMemory.rememberPhoto(turn.conversationId, turn.userMessageId, { photo, hasCaption: Boolean(caption) });
     setRecentMessages({ conversationId: turn.conversationId, sentId: turn.userMessageId });
@@ -118,9 +119,7 @@ function HomeChat() {
         reply = await fetchSavedChatReply(conversationId, replyId, abort.signal);
         if (abortRef.current !== abort) return;
         if (!reply) {
-          setFailure({ turn, action: "check", text: thai
-            ? "ยังไม่เจอคำตอบเดิม รอสักครู่แล้วเช็กอีกครั้งได้โดยไม่ต้องส่งซ้ำ"
-            : "No saved reply yet. You can check again without sending a duplicate." });
+          setFailure({ turn, action: "check", text: t("ยังไม่เจอคำตอบเดิม รอสักครู่แล้วเช็กอีกครั้งได้โดยไม่ต้องส่งซ้ำ") });
           return;
         }
       } else {
@@ -149,12 +148,10 @@ function HomeChat() {
         if (abortRef.current !== abort) return;
         if (!ok || !data?.text?.trim()) {
           if (turn.photo && (data?.code === "CHAT_IMAGE_INVALID" || data?.code === "CHAT_REQUEST_TOO_LARGE" || response.status === 413)) {
-            setFailure({ turn, action: null, text: thai
-              ? "Vivian เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่นหรือรูปที่เล็กกว่านะ"
-              : "Vivian couldn't open this photo. Try another photo or a smaller one." });
+            setFailure({ turn, action: null, text: t("Vivian เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่นหรือรูปที่เล็กกว่านะ") });
             return;
           }
-          setFailure({ turn, ...chatReplyFailure(data, response.status, response.headers.get("Retry-After"), thai, Date.now()) });
+          setFailure({ turn, ...chatReplyFailure(data, response.status, response.headers.get("Retry-After"), appLocale, Date.now()) });
           return;
         }
         reply = { id: replyId, from: "vivian", text: data.text, timestamp: new Date().toISOString(), synced: data.historySaved === true };
@@ -163,7 +160,7 @@ function HomeChat() {
       setRecentMessages((current) => ({ conversationId, sentId: current?.conversationId === conversationId ? current.sentId : undefined, replyId }));
       history.setMessages((current) => current.at(-1)?.id !== userMessageId || current.some((item) => item.id === replyId) ? current : [...current, received]);
     } catch {
-      if (abortRef.current === abort) setFailure({ turn, ...chatReplyUnconfirmed(thai) });
+      if (abortRef.current === abort) setFailure({ turn, ...chatReplyUnconfirmed(appLocale) });
     } finally {
       window.clearTimeout(timer);
       if (abortRef.current === abort) {
@@ -178,12 +175,12 @@ function HomeChat() {
   const fresh = recentMessages?.conversationId === history.activeConversationId ? recentMessages : null;
   const visibleFailure = failure?.turn.conversationId === history.activeConversationId && failure.turn.userMessageId === messages.at(-1)?.id ? failure : null;
   const typing = work === "check"
-    ? (thai ? "กำลังเช็กคำตอบเดิม…" : "Checking for the saved reply…")
-    : (thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…");
+    ? (t("กำลังเช็กคำตอบเดิม…"))
+    : (t("Vivian กำลังพิมพ์…"));
   return (
     <>
       <div ref={viewportRef} className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">
-        {empty && !history.ready ? <InlineLoading label={thai ? "กำลังเปิดประวัติแชต…" : "Opening chat history…"} /> : empty ? (
+        {empty && !history.ready ? <InlineLoading label={t("กำลังเปิดประวัติแชต…")} /> : empty ? (
           <div className="vs-greeting"><h1>{greeting}</h1><p>{prompt}</p></div>
         ) : (
           <ul ref={listRef} className="vs-messages">
@@ -196,8 +193,8 @@ function HomeChat() {
                 <li key={item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
                   <AIMessage from={isUser ? "user" : "assistant"} className={isUser ? "vs-message-user" : "vs-message-vivian"} copyText={text}>
                     {attachment && <Image unoptimized className={photoStyles.sentImage} data-chat-photo-sent src={attachment.photo.src}
-                      width={attachment.photo.width} height={attachment.photo.height} alt={thai ? "รูปที่ส่งในแชต" : "Photo sent in chat"} />}
-                    {attachment && text ? <div className={photoStyles.sentCaption}>{renderText(text)}</div> : renderText(text)}
+                      width={attachment.photo.width} height={attachment.photo.height} alt={t("รูปที่ส่งในแชต")} />}
+                    {attachment && text ? <div className={photoStyles.sentCaption}>{renderText(text, appLocale)}</div> : renderText(text, appLocale)}
                   </AIMessage>
                 </li>
               );
@@ -213,7 +210,7 @@ function HomeChat() {
                   if (visibleFailure.retryAt || abortRef.current || calling || !history.ready) return;
                   void requestReply(visibleFailure.turn, messages, visibleFailure.action === "check");
                 }}
-              >{visibleFailure.action === "check" ? (thai ? "เช็กคำตอบเดิม" : "Check for reply") : (thai ? "ลองตอบใหม่" : "Retry reply")}</button>}
+              >{visibleFailure.action === "check" ? (t("เช็กคำตอบเดิม")) : (t("ลองตอบใหม่"))}</button>}
             </li>}
           </ul>
         )}
@@ -300,7 +297,7 @@ function HomeComposer({
   const photoGeneration = useRef(0);
   const photoPendingRef = useRef(false);
   const photoRef = useRef(photo);
-  const thai = language === "th" || language === "global";
+  const { locale: appLocale, t } = useVivianLocale(CHAT_MESSAGES);
   const [dictating, setDictating] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -365,7 +362,7 @@ function HomeComposer({
         updateDraft({ text: draftRef.current, photo: prepared });
       }
     } catch (error) {
-      if (!unmountedRef.current && generation === photoGeneration.current) setPhotoError(chatPhotoErrorText(error, thai));
+      if (!unmountedRef.current && generation === photoGeneration.current) setPhotoError(chatPhotoErrorText(error, appLocale));
     } finally {
       if (!unmountedRef.current && generation === photoGeneration.current) {
         photoPendingRef.current = false;
@@ -696,16 +693,16 @@ function HomeComposer({
   const readyToSend = Boolean(draft.trim() || photo);
   return (
     <>
-      {micError && <p className="vs-mic-error" role="alert">{micError}</p>}
+      {micError && <p className="vs-mic-error" role="alert">{t(micError)}</p>}
       {photoError && <p className="vs-mic-error" role="alert">{photoError}</p>}
       {(photo || photoPending) && <div className={photoStyles.preview} data-chat-photo-draft>
-        {photo ? <Image unoptimized className={photoStyles.previewImage} src={photo.src} width={46} height={46} alt={thai ? "ตัวอย่างรูปแนบ" : "Attached photo preview"} />
+        {photo ? <Image unoptimized className={photoStyles.previewImage} src={photo.src} width={46} height={46} alt={t("ตัวอย่างรูปแนบ")} />
           : <span className={photoStyles.previewLoading} aria-hidden="true"><Loader2 size={20} className="animate-spin motion-reduce:animate-none" /></span>}
         <span className={photoStyles.previewLabel}>
-          <span role="status">{photoPending ? (thai ? "กำลังเตรียมรูป…" : "Preparing photo…") : (thai ? "แนบรูปแล้ว" : "Photo attached")}</span>
-          <small>{thai ? "ตัวอย่างรูปอยู่ในแท็บนี้ชั่วคราว" : "Preview stays in this tab temporarily"}</small>
+          <span role="status">{photoPending ? (t("กำลังเตรียมรูป…")) : (t("แนบรูปแล้ว"))}</span>
+          <small>{t("ตัวอย่างรูปอยู่ในแท็บนี้ชั่วคราว")}</small>
         </span>
-        <button className={photoStyles.remove} type="button" aria-label={thai ? "เอารูปออก" : "Remove photo"} onClick={removePhoto}><X size={19} aria-hidden="true" /></button>
+        <button className={photoStyles.remove} type="button" aria-label={t("เอารูปออก")} onClick={removePhoto}><X size={19} aria-hidden="true" /></button>
       </div>}
       <input hidden data-chat-photo-input ref={photoInputRef} type="file" accept={CHAT_PHOTO_ACCEPT} tabIndex={-1} onChange={selectPhoto} />
       <form
@@ -718,7 +715,7 @@ function HomeComposer({
         <button ref={photoButtonRef} type="button" className="circle-control" disabled={disabled || sending || photoPending}
           data-haptic-off onPointerDown={(event) => startComposerPress(event, "photo")} onPointerUp={(event) => endComposerPress(event, "photo")}
           onPointerCancel={cancelComposerPress} onClick={(event) => { if (!handledTouchClick(event, "photo")) openPhotoPicker(event); }}
-          aria-label={thai ? "แนบรูป" : "Attach photo"} title={thai ? "แนบรูป" : "Attach photo"}><Plus size={22} aria-hidden="true" /></button>
+          aria-label={t("แนบรูป")} title={t("แนบรูป")}><Plus size={22} aria-hidden="true" /></button>
         <input
           value={draft}
           enterKeyHint="send"
@@ -747,10 +744,10 @@ function HomeComposer({
               submit();
             }
           }}
-          placeholder={dictating ? "กำลังฟัง... พูดได้เลย (ไม่ส่งอัตโนมัติ)" : transcribing ? "กำลังแปลงเสียง..." : placeholder}
+          placeholder={dictating ? t("กำลังฟัง... พูดได้เลย (ไม่ส่งอัตโนมัติ)") : transcribing ? t("กำลังแปลงเสียง...") : placeholder}
           aria-label={placeholder}
           disabled={disabled}
-          title="Ctrl + Enter เพื่อส่ง"
+          title={t("Ctrl + Enter เพื่อส่ง")}
         />
         <button
           className={`circle-control${dictating ? " is-recording" : ""}${transcribing ? " is-transcribing" : ""}`}
@@ -759,7 +756,7 @@ function HomeComposer({
           disabled={disabled || transcribing}
           aria-pressed={dictating ? true : undefined}
           aria-busy={transcribing || undefined}
-          aria-label={transcribing ? "กำลังแปลงเสียง" : dictating ? "หยุดพิมพ์ด้วยเสียง" : "พิมพ์ด้วยเสียง"}
+          aria-label={transcribing ? t("กำลังแปลงเสียง") : dictating ? t("หยุดพิมพ์ด้วยเสียง") : t("พิมพ์ด้วยเสียง")}
         >
           {transcribing
             ? <Loader2 size={18} className="animate-spin" aria-hidden="true" />
@@ -776,7 +773,7 @@ function HomeComposer({
           onPointerCancel={cancelComposerPress} onClick={(event) => {
             if (handledTouchClick(event, "send")) { event.preventDefault(); return; }
             if (event.nativeEvent.isTrusted) hapticFeedback();
-          }} aria-label={photo && !draft.trim() ? (thai ? "ส่งรูป" : "Send photo") : "ส่งข้อความ"} title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+          }} aria-label={photo && !draft.trim() ? (t("ส่งรูป")) : t("ส่งข้อความ")} title={t("ส่ง (Ctrl + Enter)")}><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
       </form>
     </>
   );
