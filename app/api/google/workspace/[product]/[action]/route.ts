@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { makeBroker, WorkspaceFailure } from "@/lib/google-workspace-prod/broker";
 import { config, cookieName, gmailSendConfig, readCookie, sameHost, verifiedOwner, writeConfig } from "@/lib/google-workspace-prod/policy";
 import { gmailSendRoute, isSendAction } from "@/lib/google-workspace-prod/gmail-send-route";
+import { readCalendarSelection } from "@/lib/google-workspace-prod/calendar-range";
 import { readWorkspace } from "@/lib/google-workspace-prod/read";
 import { ORIGIN, SERVICES, productType, type Product } from "@/lib/google-workspace-prod/services";
 import { workspaceStore } from "@/lib/google-workspace-prod/store";
@@ -62,16 +63,19 @@ export async function POST(request:Request,context:Params) {
       if(product==="gmail")disconnected.cookies.set(cookieName(product,"send"),"",{secure:true,httpOnly:true,sameSite:"lax",path:"/",maxAge:0});
       return disconnected;
     }
-    if(action==="status") return json({connected:await broker.status(actor)});
+    if(action==="status") return json({connected:await broker.status(actor),...(product==="calendar"?{calendarRange:true}:{})});
+    const selection=product==="calendar"?await readCalendarSelection(request):undefined;
+    if(selection===null)return json({code:"invalid-range"},400);
     const lease=await broker.lease(actor);
     if(!lease) return json({connected:false,code:"reconnect"},409);
-    const read=await readWorkspace(actor.id,lease);
+    const read=await readWorkspace(actor.id,lease,undefined,selection);
     if(!read.ok) {
       if(read.code==="reconnect") await broker.invalidate(actor,lease);
       return json({code:read.code},read.code==="reconnect"?409:503);
     }
     if(!(await broker.isCurrent(actor,lease.flow))) return json({connected:false,code:"reconnect"},409);
-    return json({connected:true,items:read.items,moreAvailable:read.moreAvailable});
+    return json({connected:true,items:read.items,moreAvailable:read.moreAvailable,
+      ...(read.calendarWindow?{calendarWindow:read.calendarWindow}:{})});
   }catch(e) {
     const code=e instanceof WorkspaceFailure ? e.code : "unavailable";
     return json({code},code==="busy"?429:code==="unavailable"?503:409);

@@ -4,16 +4,19 @@ import Link from "next/link";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useVivianLocale } from "@/lib/i18n/client";
+import { defaultCalendarRange, normalizeCalendarZone, type CalendarRange, type CalendarWindow } from "@/lib/google-workspace-prod/calendar-range";
 import { SERVICES,type Product } from "@/lib/google-workspace-prod/services";
 import styles from "../../google-tasks/tasks.module.css";
 import WorkspaceWrite from "./workspace-write";
 import GmailSend from "./gmail-send";
+import WorkspaceCalendarView from "./workspace-calendar-view";
 
 type Row={id:string;title:string;date?:string;start?:string;end?:string};
-type Notice="busy"|"cancelled"|"denied"|"fail"|"login"|"reconnect";
+type Notice="busy"|"cancelled"|"denied"|"fail"|"login"|"reconnect"|"not-connected";
 const labels={
+  "not-connected":["ยังไม่ได้เชื่อม Google Calendar","Google Calendar isn't connected yet.","Google カレンダーはまだ接続されていません。","Google 캘린더가 아직 연결되지 않았어요.","尚未连接 Google 日历。"],
   back:["‹ เพิ่มเติม","‹ More","‹ その他","‹ 더보기","‹ 更多"],
-  calendar:["ดูปฏิทินหลักของคุณ 7 วันข้างหน้า ครั้งละไม่เกิน 5 อีเวนต์ อ่านอย่างเดียว","See up to five events on your primary calendar in the next seven days. Read-only.","今後7日間のメインカレンダーから最大5件を表示します。読み取り専用です。","앞으로 7일 동안 기본 캘린더 일정 최대 5개를 보여줘요. 읽기 전용이에요.","只读查看主日历未来七天的最多五个活动。"],
+  calendar:["ดูกิจกรรมในปฏิทินหลักตามช่วงวันที่ที่เลือก อ่านอย่างเดียว","See events from your primary calendar for the selected dates. Read-only.","メインカレンダーの予定を選択した期間で表示します。閲覧のみ。","선택한 기간의 기본 캘린더 일정을 봐요. 읽기 전용이에요.","查看主日历在所选时段的活动。只读。"],
   gmail:["ดูหัวข้ออีเมลล่าสุดในกล่องเข้า 7 วัน ไม่อ่านเนื้อหา ไม่ส่งเข้าแชต","See recent inbox subjects from the last seven days. No message bodies or model access.","過去7日間の受信トレイの件名を表示します。本文は読まず、モデルには渡しません。","최근 7일 받은편지함의 제목만 보여줘요. 본문을 읽거나 모델에 보내지 않아요.","查看过去七天收件箱主题。不读取正文，也不传给模型。"],
   connect:["เชื่อมบัญชี Google","Connect Google account","Google アカウントを接続","Google 계정 연결","连接 Google 账号"],
   read:["โหลดใหม่","Refresh","更新","새로고침","刷新"],
@@ -34,16 +37,25 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
   const service=SERVICES[product];
   const [connected,setConnected]=useState(false),[working,setWorking]=useState(true);
   const [notice,setNotice]=useState<Notice|null>(null),[items,setItems]=useState<Row[]|null>(null),[more,setMore]=useState(false);
-  const run=useCallback(async(action:"status"|"start"|"finish"|"read"|"disconnect")=>{
+  const [range,setRange]=useState<CalendarRange>(defaultCalendarRange),[timeZone,setTimeZone]=useState("UTC");
+  const [calendarWindow,setCalendarWindow]=useState<CalendarWindow|null>(null);
+  const latest=useRef(0);
+  const run=useCallback(async(action:"status"|"start"|"finish"|"read"|"disconnect",selected:CalendarRange=defaultCalendarRange,zone="UTC")=>{
+    const runId=++latest.current;
     setNotice(null);setWorking(true);
     try {
       const token=getAuthToken();if(!token){setNotice("login");return;}
-      const fetchState=async(next:string)=>fetch("/api/google/workspace/"+product+"/"+next,{
-        method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store",redirect:"error",
-        signal:AbortSignal.timeout(40_000),
-      });
+      const fetchState=(next:string)=>{
+        const ranged=product==="calendar" && next==="read";
+        return fetch("/api/google/workspace/"+product+"/"+next,{
+          method:"POST",headers:{Authorization:"Bearer "+token,...(ranged?{"Content-Type":"application/json"}:{})},
+          ...(ranged?{body:JSON.stringify({range:selected,timeZone:zone})}:{}),
+          cache:"no-store",redirect:"error",signal:AbortSignal.timeout(40_000),
+        });
+      };
       let response=await fetchState(action);
       let data=await response.json();
+      if(runId!==latest.current)return;
       if(action==="start" && response.ok) {
         const url=new URL(data.url);
         if(url.origin!=="https://accounts.google.com" || url.pathname!=="/o/oauth2/v2/auth") throw Error("unexpected consent destination");
@@ -52,16 +64,31 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
       if(response.ok && data.connected===true && (action==="finish"||action==="status")) {
         setConnected(true);
         response=await fetchState("read");data=await response.json();
+        if(runId!==latest.current)return;
       }
       if(!response.ok) {
-        setItems(null);setMore(false);
+        setItems(null);setMore(false);setCalendarWindow(null);
         if(response.status===401||response.status===404||data.code==="reconnect") setConnected(false);
         setNotice(response.status===401?"login":response.status===404?"denied":data.code==="reconnect"?"reconnect":data.code==="busy"?"busy":"fail");
         return;
       }
-      setConnected(data.connected===true);setItems(Array.isArray(data.items)?data.items:null);setMore(data.moreAvailable===true);
-    }catch{setItems(null);setNotice("fail");}
-    finally{setWorking(false);}
+      const isConnected=data.connected===true;
+      if(product==="calendar" && isConnected){
+        const shown=data.calendarWindow;
+        if(!Array.isArray(data.items) || shown?.calendar!=="primary" || shown.range!==selected ||
+           !normalizeCalendarZone(shown.timeZone) || !/^\d{4}-\d{2}-\d{2}$/.test(shown.firstDay) ||
+           !/^\d{4}-\d{2}-\d{2}$/.test(shown.lastDay) || shown.firstDay>shown.lastDay)throw Error("unexpected Calendar range");
+      }
+      setConnected(isConnected);
+      setItems(Array.isArray(data.items)?data.items:null);
+      setMore(data.moreAvailable===true);
+      if(product==="calendar"){
+        setCalendarWindow(data.calendarWindow??null);
+        if(!isConnected)setNotice("not-connected");
+      }
+    }catch{
+      if(runId===latest.current){setItems(null);setMore(false);setCalendarWindow(null);setNotice("fail");}
+    }finally{if(runId===latest.current)setWorking(false);}
   },[product]);
   const once=useRef(false);
   useEffect(()=>{
@@ -69,7 +96,10 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
     const oauth=new URL(window.location.href).searchParams.get("oauth");
     if(oauth && oauth!=="write-finish" && oauth!=="send-finish")history.replaceState(null,"",service.page);
     queueMicrotask(()=>{
-      if(oauth==="cancelled"){setNotice("cancelled");setWorking(false);}else void run(oauth==="finish"?"finish":"status");
+      const device=normalizeCalendarZone(Intl.DateTimeFormat().resolvedOptions().timeZone)??"UTC";
+      setTimeZone(device);
+      if(oauth==="cancelled"){setNotice("cancelled");setWorking(false);}
+      else void run(oauth==="finish"?"finish":"status",defaultCalendarRange,device);
     });
   },[run,service.page]);
   return <main className={styles.main}>
@@ -78,14 +108,17 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
     <p role="status">{working?label(labels.working):notice?label(labels[notice]):connected?label(labels.ready):null}</p>
     <div className={styles.actions}>
       {notice==="login"?<Link href="/login">{label(labels.login)}</Link>:notice!=="denied"&&<>
-        <button type="button" disabled={working} onClick={()=>void run(connected?"read":"start")}>{label(connected?labels.read:labels.connect)}</button>
-        {connected&&<button type="button" disabled={working} onClick={()=>void run("disconnect")}>{label(labels.disconnect)}</button>}
+        <button type="button" disabled={working} onClick={()=>void run(connected?"read":"start",range,timeZone)}>{label(connected?labels.read:labels.connect)}</button>
+        {connected&&<button type="button" disabled={working} onClick={()=>void run("disconnect",range,timeZone)}>{label(labels.disconnect)}</button>}
       </>}
     </div>
+    {product==="calendar"?connected&&<WorkspaceCalendarView range={range} timeZone={timeZone} calendarWindow={calendarWindow}
+      items={items} more={more} loading={working} onRange={selection=>{setRange(selection);void run("read",selection,timeZone);}}/>:<>
     {items?.length?<ul>{items.map((item)=><li key={item.id}><bdi>{item.title}</bdi>
       {(item.start??item.date)&&<small>{item.start??item.date}{item.end?" · "+item.end:""}</small>}</li>)}</ul>:items&&<p>{label(labels.empty)}</p>}
     {items&&more&&<p>{label(labels.more)}</p>}
-    <WorkspaceWrite product={product} events={items??[]} onEventSaved={()=>void run("read")}/>
+    </>}
+    <WorkspaceWrite product={product} events={items??[]} onEventSaved={()=>void run("read",range,timeZone)}/>
     {product==="gmail"&&<GmailSend/>}
   </main>;
 }

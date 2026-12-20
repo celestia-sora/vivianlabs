@@ -1,0 +1,10 @@
+.calendar{margin-top:1.25rem;border-top:1px solid color-mix(in srgb,currentColor 22%,transparent);padding-top:1rem}
+.calendar h2{margin:0 0 .75rem;font-size:1.2rem;font-weight:650}
+.filters{border:0;margin:0 0 .6rem;padding:0;min-inline-size:0}
+.filters legend{margin:0 0 .4rem;font-size:.9rem}
+.filters div{display:flex;gap:.4rem;flex-wrap:wrap}
+.filters button{min-height:44px;padding:.35rem .75rem;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:999px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.filters button[aria-pressed=true]{background:#a23568;color:#fff;border-color:transparent;font-weight:650}
+.filters button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.filters button:disabled{opacity:.7;cursor:default}
+.dates{font-weight:600}

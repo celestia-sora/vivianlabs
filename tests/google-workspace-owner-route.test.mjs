@@ -35,12 +35,13 @@ test("Calendar/Gmail routes use real auth, separate callbacks/cookies/rows, and 
     VIVIANAUTH_URL:"https://fixture-auth.example.invalid",VIVIAN_INTERNAL_TOKEN:"fixture-only",...appConfig("calendar"),...appConfig("gmail")};
   const previous=Object.fromEntries(Object.keys(env).map((key)=>[key,process.env[key]]));
   const native=globalThis.fetch;
-  const calls=[];
+  const calls=[],calendarQueries=[];
   globalThis.__workspaceTestStores={calendar:{testing:mockStore(),personal:mockStore()},gmail:{testing:mockStore(),personal:mockStore()}};
   const params=(product,action)=>({params:Promise.resolve({product,action})});
   const url=(product,action)=>origin+"/api/google/workspace/"+product+"/"+action;
   const post=(product,action,login,options={})=>route.POST(new Request(url(product,action),{
-    method:"POST",headers:{host,origin:options.origin??origin,...(login?{authorization:"Bearer "+login}:{}),...(options.cookie?{cookie:options.cookie}:{})},
+    method:"POST",headers:{host,origin:options.origin??origin,...(login?{authorization:"Bearer "+login}:{}),...(options.cookie?{cookie:options.cookie}:{}),...(options.body?{"content-type":"application/json"}:{})},
+    ...(options.body?{body:JSON.stringify(options.body)}:{}),
   }),params(product,action));
   const get=(product,action,query={},cookie="")=>route.GET(new Request(url(product,action)+"?"+new URLSearchParams(query),{
     headers:{host,...(cookie?{cookie}:{}),"sec-fetch-site":"cross-site","sec-fetch-mode":"navigate"},
@@ -78,6 +79,14 @@ test("Calendar/Gmail routes use real auth, separate callbacks/cookies/rows, and 
       }});
       if(req.method==="notifications/initialized") return new Response(null,{status:202});
       assert.equal(req.params.name,product==="calendar"?"list_events":"search_threads");
+      if(product==="calendar"){
+        assert.equal(req.params.arguments.calendarId,"primary");
+        assert.equal(req.params.arguments.pageSize,10);
+        assert.equal(req.params.arguments.pageToken,undefined);
+        assert.match(req.params.arguments.startTime,/T00:00:00$/);
+        assert.match(req.params.arguments.endTime,/T00:00:00$/);
+        calendarQueries.push(req.params.arguments);
+      }
       const data=product==="calendar"?{events:[{id:"cal-event",summary:"Owner event",attendees:[{email:"secret"}]}]}
         :{threads:[{id:"mail-id",messages:[{subject:"Owner subject",plaintextBody:"private-draft"}]}]};
       return Response.json({jsonrpc:"2.0",id:req.id,result:{content:[],structuredContent:data}});
@@ -114,11 +123,23 @@ test("Calendar/Gmail routes use real auth, separate callbacks/cookies/rows, and 
       assert.doesNotMatch(text,/fixture-access|fixture-refresh|private-draft|attendees/);
     }
 
+    const baseline=calendarQueries.length;
+    assert.equal((await post("calendar","read","owner-new",{body:{range:"next365"}})).status,400);
+    assert.equal((await post("calendar","read","owner-new",{body:{range:"today",calendarId:"outside"}})).status,400);
+    assert.equal(calendarQueries.length,baseline);
+    const todayRead=await post("calendar","read","owner-new",{body:{range:"today",timeZone:"Asia/Bangkok"}});
+    assert.equal(todayRead.status,200);
+    const today=(await todayRead.json()).calendarWindow;
+    assert.equal(today.range,"today");assert.equal(today.calendar,"primary");assert.equal(today.firstDay,today.lastDay);
+    assert.equal(calendarQueries.at(-1).timeZone,"Asia/Bangkok");
+    assert.equal(calendarQueries.at(-1).startTime,today.startTime);
+    assert.equal(calendarQueries.at(-1).endTime,today.endTime);
+
     process.env.VIVIAN_GOOGLE_CALENDAR_PERSONAL_MODE="1";
     delete process.env.VIVIAN_GOOGLE_CALENDAR_PERSONAL_CLIENT_ID;
     assert.equal((await post("calendar","available","owner-new")).status,404);
     process.env.VIVIAN_GOOGLE_CALENDAR_PERSONAL_CLIENT_ID=env.VIVIAN_GOOGLE_CALENDAR_PERSONAL_CLIENT_ID;
-    assert.deepEqual(await (await post("calendar","status","owner-new")).json(),{connected:false});
+    assert.deepEqual(await (await post("calendar","status","owner-new")).json(),{connected:false,calendarRange:true});
     const start=await post("calendar","start","owner-new");
     assert.equal(start.status,200);
     const consent=new URL((await start.json()).url);
@@ -127,12 +148,12 @@ test("Calendar/Gmail routes use real auth, separate callbacks/cookies/rows, and 
     assert.match((await get("calendar","callback",{state:consent.searchParams.get("state"),code:"fixture-personal-code"},binder))
       .headers.get("Location"),/oauth=finish/);
     assert.equal((await post("calendar","finish","owner-new",{cookie:binder})).status,200);
-    assert.deepEqual(await (await post("calendar","status","owner-first")).json(),{connected:true});
+    assert.deepEqual(await (await post("calendar","status","owner-first")).json(),{connected:true,calendarRange:true});
     process.env.VIVIAN_GOOGLE_CALENDAR_PERSONAL_MODE="0";
-    assert.deepEqual(await (await post("calendar","status","owner-new")).json(),{connected:true});
+    assert.deepEqual(await (await post("calendar","status","owner-new")).json(),{connected:true,calendarRange:true});
     assert.deepEqual(await (await post("calendar","disconnect","owner-new")).json(),{connected:false});
     process.env.VIVIAN_GOOGLE_CALENDAR_PERSONAL_MODE="1";
-    assert.deepEqual(await (await post("calendar","status","owner-new")).json(),{connected:false});
+    assert.deepEqual(await (await post("calendar","status","owner-new")).json(),{connected:false,calendarRange:true});
     assert.deepEqual(await (await post("gmail","status","owner-new")).json(),{connected:true});
     assert.equal((await post("calendar","read","owner-new")).status,409);
     assert.ok(calls.includes("https://gmailmcp.googleapis.com/mcp/v1self"));
