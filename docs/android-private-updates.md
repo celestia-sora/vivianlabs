@@ -6,4 +6,4 @@ Authenticated owner GET `/api/android/releases/latest` returns minimal GitHub-li
 
 Optional production pins: set both `VIVIAN_ANDROID_RELEASE_APPROVED_TAG` (e.g. `v1.1.0`) and `VIVIAN_ANDROID_RELEASE_APPROVED_SHA256` (with `sha256:` prefix) to make the deployment expose only that exact reviewed latest release. Either value without the other fails closed. Leave both unset for automatic latest stable releases signed by the existing Android CI key. The client should reject unsigned or wrong-signer APKs before handing them to the system installer.
 
-Fresh Google OAuth grants continue to use a real browser session. The separate Android bridge supports only narrow commands: `camera`, `browser-connect`, and `app-update`.
+The Android client is native. These updater routes do not require a website wrapper, JavaScript bridge, or web Settings entry.

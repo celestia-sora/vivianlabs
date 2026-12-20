@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useRef, useCallback, type FormEvent } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
-import { notifyVivianAndroid } from "@/lib/vivian-android";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { SERVICES, type Product } from "@/lib/google-workspace-prod/services";
 import styles from "./workspace-write.module.css";
@@ -66,7 +65,6 @@ export default function WorkspaceWrite({product,events,onEventSaved}:{product:Pr
     void run(async()=>{
       setOutcome(null);
       try{
-        if(notifyVivianAndroid("browser-connect"))return;
         const result=await request("start");
         if(!result.ok)throw Error("consent");
         const url=new URL(result.data.url);

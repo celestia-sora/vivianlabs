@@ -3,7 +3,6 @@ import Link from "next/link";
 import { PluginsBackLink } from "@/app/components/plugins-entry";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {getAuthToken} from "@/lib/auth/fetch";
-import {notifyVivianAndroid} from "@/lib/vivian-android";
 import {useVivianLocale} from "@/lib/i18n/client";
 import styles from "./tasks.module.css";
 
@@ -36,7 +35,6 @@ export default function Tasks({personalMode,scheduleAvailable}: {personalMode:bo
     setBusy(true);setNotice(null);
     try{
       const token=getAuthToken(); if(!token){setNotice("login");return;}
-      if(action==="start" && notifyVivianAndroid("browser-connect"))return;
       const r=await fetch("/api/google/tasks/"+action,{method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store"});
       if(!r.ok){setRows(null); if(r.status===401 || r.status===404) setConnected(false);
         const code=(await r.json().catch(()=>null))?.code;

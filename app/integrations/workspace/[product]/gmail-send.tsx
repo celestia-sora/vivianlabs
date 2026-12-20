@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
-import { notifyVivianAndroid } from "@/lib/vivian-android";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { API, SERVICES } from "@/lib/google-workspace-prod/services";
 import styles from "./workspace-write.module.css";
@@ -54,7 +53,6 @@ export default function GmailSend() {
     finally{locked.current=false;setBusy(false);}
   }
   async function connect(){
-    if(notifyVivianAndroid("browser-connect"))return;
     const r=await request("start");
     if(!r.ok)throw Error();
     const url=new URL(r.data.url);
