@@ -85,7 +85,7 @@ Keep row-level security (RLS) enabled on Supabase tables with no public read or 
 - **Web search & tools:** Optional search (`GEMINI_API_KEY` / `TAVILY_API_KEY`), calculator, weather, and Bangkok time tools supply context to Vivian without forcing assistant-style answers.
 - **Vision:** Send image uploads or live camera frames (front/rear camera toggle). Uses Groq Qwen vision (`GROQ_VISION_MODEL`) exclusively.
 - **Realtime voice & lip-sync:**
-  - **Speech-to-Text:** ElevenLabs Scribe v2 Realtime (`/api/stt/token`) with batch `/api/stt` fallback anchored to the selected language (`th`, `en`, `ja`, `ko`, `zh`, or `global` auto).
+  - **Speech-to-Text:** ElevenLabs Scribe v2 Realtime (`/api/stt/token`) with batch `/api/stt` fallback anchored to the selected language (`th`, `en`, `ja`, `ko`, `zh`, or `global` for Mixed mode).
   - **Text-to-Speech:** ElevenLabs `eleven_v4` Text-to-Dialogue (`/api/tts` and `/api/tts/stream`) emits inline audio tags (stripped before display, kept in TTS synthesis) and word alignment timestamps (`audio_alignment`) for synchronized [`KineticText`](components/KineticText.tsx) playback + Live2D `ParamMouthOpenY` lip-sync. Set `TTS_ALIGNMENT=off` to fall back to unaligned streaming. See [Thai TTS audit](docs/tts-thai.md).
   - **Voice & custom instruction sync:** Per-account ElevenLabs `Voice ID` and speech language persist via `/api/voice/preferences`; custom instructions (`<= 2000` chars) save per account with up to 10 restorable versions via `/api/custom-instructions`.
 - **Optional JEV decision layer:** Analyzes recent turns and tool availability to decide when memory, tools, or scenes may help — never overrides Vivian's persona rules. See [JEV architecture](docs/jev-decision-layer.md).

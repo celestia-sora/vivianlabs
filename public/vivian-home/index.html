@@ -3,69 +3,128 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#fbf8f6">
-  <meta name="description" content="พบกับ Vivian เพื่อนคุย AI สายซึนจาก Celestia Studio คุยได้ทั้งข้อความและเสียง">
-  <title>พบกับ Vivian · Celestia Studio</title>
-  <link rel="icon" href="/favicon.png" type="image/png">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff8fb">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#19191b">
+  <meta name="description" content="รู้จัก Iroha คาแรกเตอร์ต้นฉบับของ Vivian Labs แล้วลองคุยกับ Vivian ด้วยภาษาและโมเดลที่คุณเลือกเอง">
+  <title>Iroha · Vivian Labs</title>
+  <link rel="icon" href="/vivian-home/assets/iroha-icon.webp" type="image/webp">
   <link rel="stylesheet" href="/vivian-home/styles.css">
   <script defer src="/vivian-home/locale.js"></script>
 </head>
 <body id="top">
   <header class="masthead page-width">
-    <div class="studio-mark">
-      <svg viewBox="14 10 42 42" width="26" height="26" fill="currentColor" aria-hidden="true">
-        <path d="M36 14a18 18 0 1 0 14 29 14 14 0 1 1-14-29Z"/>
-        <path d="m45 14 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
-      </svg>
-      <span lang="en">Celestia Studio</span>
+    <span class="studio-mark"><img src="/vivian-home/assets/iroha-icon.webp" width="38" height="38" alt=""><b lang="en">Vivian Labs</b></span>
+    <div class="header-tools">
+      <a class="jump" href="#compare" data-t="jump">เทียบตัวเลือก</a>
+      <select id="landing-language" aria-label="ภาษาแอป" hidden>
+        <option value="th" lang="th">ไทย</option>
+        <option value="en" lang="en">English</option>
+        <option value="ja" lang="ja">日本語</option>
+        <option value="ko" lang="ko">한국어</option>
+        <option value="zh" lang="zh-Hans">简体中文</option>
+      </select>
     </div>
-    <select id="landing-language" class="landing-language" aria-label="ภาษาแอป" hidden>
-      <option value="th" lang="th">ไทย</option>
-      <option value="en" lang="en">English</option>
-      <option value="ja" lang="ja">日本語</option>
-      <option value="ko" lang="ko">한국어</option>
-      <option value="zh" lang="zh-Hans">简体中文</option>
-    </select>
   </header>
-
-  <main class="hero page-width" id="main">
-    <div class="hero-copy">
-      <h1 class="title">
-        <span class="title-intro">พบกับ</span>
-        <span class="title-name" lang="en">Vivian</span>
-      </h1>
-      <p class="lead">เพื่อนคุย AI ขี้อายแต่ปากแข็ง คุยได้ทั้งข้อความและเสียง</p>
-      <a class="chat-link" id="cta" href="/chat">
-        <span>เริ่มคุยกับ Vivian</span>
-        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-          <path d="M4.5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </a>
-    </div>
-
-    <figure class="preview" id="family-grid">
-      <div class="preview-frame">
-        <img
-          src="/vivian-home/assets/vivian-live-preview.jpg"
-          width="1024"
-          height="637"
-          alt="ตัวอย่างโมเดลผมสีฟ้าที่นำเข้าใน Vivian ยืนอยู่ในห้องธีมคริสต์มาส"
-          fetchpriority="high"
-        >
+  <main id="main" class="page-width">
+    <section class="hero" aria-labelledby="hero-title">
+      <img class="hero-art" src="/vivian-home/assets/iroha-banner.webp" width="1680" height="560" alt="Iroha ผมสีฟ้าอมม่วง สวมหมวกติดดาวและซ่อนแก้มในผ้าพันคอลายทาง" data-alt="artAlt" fetchpriority="high">
+      <div class="hero-copy">
+        <p class="eyebrow"><span aria-hidden="true" class="star">✦</span><span data-t="eyebrow">คาแรกเตอร์ต้นฉบับของ Vivian Labs</span></p>
+        <h1 id="hero-title" data-t="heading">นี่คือ Iroha</h1>
+        <p class="lead" data-t="lead">หมวกติดดาว ผ้าพันคอผืนโปรด และโลกใบเล็กของ Vivian Labs ส่วนเพื่อนที่รอคุยกับคุณในแชตชื่อ Vivian</p>
+        <a id="cta" class="chat-link" href="/chat"><span data-t="cta">เริ่มคุยกับ Vivian</span><span aria-hidden="true">↗</span></a>
       </div>
-      <figcaption>
-        <span>ภาพจากแอปจริง</span>
-        <span>ตัวอย่างโมเดลที่นำเข้าเอง</span>
-      </figcaption>
-    </figure>
+    </section>
+    <section class="product editorial" id="family-grid" aria-labelledby="stage-title">
+      <div class="product-copy">
+        <div class="section-index" aria-hidden="true">01</div>
+        <h2 id="stage-title" data-t="stageTitle">คุยในแบบคุณ</h2>
+        <p class="intro" data-t="stageIntro">จะคุยกับ Vivian ในแชตก็ได้ หรือจะพาโมเดลของคุณมาอยู่ในฉากด้วยกันก็ได้</p>
+        <dl class="facts">
+          <div><dt><span class="fact-index" aria-hidden="true">01</span><span data-t="modelLabel">จัดฉากเอง</span></dt><dd data-t="model">นำเข้าโมเดล Live2D หรือ 3D ของคุณ เลือกฉากหลัง แล้วลากหรือซูมเพื่อจัดเฟรม</dd></div>
+          <div><dt><span class="fact-index" aria-hidden="true">02</span><span data-t="langLabel">สลับภาษาได้ตามใจ</span></dt><dd data-t="lang">ใช้เมนูไทยแต่ให้ Vivian ตอบญี่ปุ่น หรือเลือก Mixed เพื่อคุยหลายภาษาในประโยคเดียว</dd></div>
+          <div><dt><span class="fact-index" aria-hidden="true">03</span><span data-t="chatLabel">ไม่ต้องพิมพ์ทุกอย่าง</span></dt><dd data-t="chat">แนบหรือวางรูปในแชตเมื่อต้องการให้ Vivian ดูสิ่งที่คุณเห็น หรือเปลี่ยนเป็นคุยด้วยเสียง</dd></div>
+        </dl>
+      </div>
+      <figure class="preview">
+        <img src="/vivian-home/assets/vivian-live-preview.jpg" width="1024" height="637" loading="lazy" decoding="async" alt="ภาพจากแอป Vivian แสดงโมเดลนำเข้าผมสีฟ้าในฉากห้องคริสต์มาส" data-alt="screenAlt">
+        <figcaption data-t="screenCap">ภาพจากแอปจริง · ตัวอย่างโมเดลที่นำเข้าเอง</figcaption>
+      </figure>
+    </section>
+    <section class="comparison editorial" id="compare" aria-labelledby="compare-title">
+      <div class="section-index" aria-hidden="true">02</div>
+      <h2 id="compare-title" data-t="compareTitle">เทียบ 4 แอปใน 4 เรื่อง</h2>
+      <p class="intro" data-t="compareIntro">ดูที่ภาษา ตัวละคร ความจำ และวิธีคุย แล้วเลือกแอปที่ตรงกับสิ่งที่คุณอยากทำ</p>
+      <div class="comparison-grid">
+        <article class="comparison-card ours" aria-labelledby="compare-cv">
+          <header>
+            <h3 id="compare-cv" lang="en"><img src="/vivian-home/assets/iroha-icon.webp" width="23" height="23" alt="">Vivian Labs</h3>
+            <p data-t="clOur">จัดฉากด้วยโมเดลของคุณ</p>
+          </header>
+          <dl>
+            <div class="dimension language"><dt data-t="clLanguage">ภาษา</dt><dd data-t="cvLang">เลือกภาษาเมนูและคำตอบแยกกัน หรือคุยสลับภาษาด้วย Mixed</dd></div>
+            <div class="dimension character"><dt data-t="clAvatar">ตัวละคร</dt><dd data-t="cvAvatar">นำเข้า Live2D / 3D แล้วจัดเฟรมในฉากที่เลือก</dd></div>
+            <div class="dimension memory"><dt data-t="clMemory">ความจำ</dt><dd data-t="cvMemory">เก็บความจำจากการคุย แยกตามบัญชี</dd></div>
+            <div class="dimension chat"><dt data-t="clChat">วิธีคุย</dt><dd data-t="cvChat">ส่งข้อความ แนบหรือวางรูป และโทรด้วยเสียง</dd></div>
+          </dl>
+        </article>
+        <article class="comparison-card" aria-labelledby="compare-cc">
+          <header>
+            <h3 id="compare-cc" lang="en"><a href="https://character.ai/about">Character.AI<span aria-hidden="true"> ↗</span></a></h3>
+            <p data-t="clCai">สวมบทบาทกับตัวละครหลากหลาย</p>
+          </header>
+          <dl>
+            <div class="dimension language not-confirmed"><dt data-t="clLanguage">ภาษา</dt><dd data-t="ccLang">ยังไม่ยืนยันตัวเลือกแยกภาษาเมนูกับคำตอบ</dd></div>
+            <div class="dimension character"><dt data-t="clAvatar">ตัวละคร</dt><dd data-t="ccAvatar">ค้นหาหรือสร้างตัวละครเพื่อแชตและสวมบทบาท</dd></div>
+            <div class="dimension memory"><dt data-t="clMemory">ความจำ</dt><dd data-t="ccMemory">ปักหมุดข้อความสำคัญไว้ในแต่ละแชต</dd></div>
+            <div class="dimension chat"><dt data-t="clChat">วิธีคุย</dt><dd data-t="ccChat">แชตข้อความและโทรคุยด้วยเสียง</dd></div>
+          </dl>
+        </article>
+        <article class="comparison-card" aria-labelledby="compare-cr">
+          <header>
+            <h3 id="compare-cr" lang="en"><a href="https://replika.com/ai-partner">Replika<span aria-hidden="true"> ↗</span></a></h3>
+            <p data-t="clRep">ผูกพันกับเพื่อน AI คนเดิม</p>
+          </header>
+          <dl>
+            <div class="dimension language"><dt data-t="clLanguage">ภาษา</dt><dd data-t="crLang">เริ่มพิมพ์ภาษาที่ต้องการได้เลย โดยมีอังกฤษเป็นหลัก</dd></div>
+            <div class="dimension character"><dt data-t="clAvatar">ตัวละคร</dt><dd data-t="crAvatar">ปรับรูปลักษณ์อวตาร 3D ของเพื่อน AI</dd></div>
+            <div class="dimension memory"><dt data-t="clMemory">ความจำ</dt><dd data-t="crMemory">ดูความจำที่แสดง เพิ่มรายการเอง หรือลบรายการได้</dd></div>
+            <div class="dimension chat"><dt data-t="clChat">วิธีคุย</dt><dd data-t="crChat">แชตข้อความ โทรเสียง และวิดีโอคอล</dd></div>
+          </dl>
+        </article>
+        <article class="comparison-card" aria-labelledby="compare-ck">
+          <header>
+            <h3 id="compare-ck" lang="en"><a href="https://kindroid.ai/v2/docs/memory/">Kindroid<span aria-hidden="true"> ↗</span></a></h3>
+            <p data-t="clKin">สร้างเรื่องราวต่อจากความทรงจำ</p>
+          </header>
+          <dl>
+            <div class="dimension language"><dt data-t="clLanguage">ภาษา</dt><dd data-t="ckLang">41 ภาษาเมนู ไม่เปลี่ยนภาษาที่ตัวละครใช้คุย</dd></div>
+            <div class="dimension character"><dt data-t="clAvatar">ตัวละคร</dt><dd data-t="ckAvatar">อัปโหลดภาพอวตารหรือสร้างจากคำบรรยาย</dd></div>
+            <div class="dimension memory"><dt data-t="clMemory">ความจำ</dt><dd data-t="ckMemory">ตั้งความจำหลักและใช้ความจำระยะยาวจากแชต</dd></div>
+            <div class="dimension chat"><dt data-t="clChat">วิธีคุย</dt><dd data-t="ckChat">แชตข้อความ โทรเสียง และวิดีโอคอล</dd></div>
+          </dl>
+        </article>
+      </div>
+      <p class="compare-note" data-t="compareNote">สีแยกหมวด ไม่ใช่คะแนน · ถ้าระบุว่ายังไม่ยืนยัน ไม่ได้แปลว่าไม่มี · ฟีเจอร์อาจต่างกันตามแพ็กเกจ</p>
+      <details class="comparison-sources">
+        <summary data-t="clSources">ดูข้อมูลอ้างอิง</summary>
+        <p><b lang="en">Character.AI</b> <a href="https://support.character.ai/hc/en-us/articles/24327914463003-Pinned-Memories" data-t="clMemory">ความจำ</a> <a href="https://support.character.ai/hc/en-us/articles/23957274129691-Character-Calls-Voice-FAQ" data-t="clChat">วิธีคุย</a></p>
+        <p><b lang="en">Replika</b> <a href="https://help.replika.com/hc/en-us/articles/360001103892-What-languages-are-supported-on-Replika" data-t="clLanguage">ภาษา</a> <a href="https://help.replika.com/hc/en-us/articles/37208679176077-How-does-Replika-s-memory-work" data-t="clMemory">ความจำ</a> <a href="https://replika.com/app" data-t="clAvatar">ตัวละคร</a></p>
+        <p><b lang="en">Kindroid</b> <a href="https://kindroid.ai/v2/docs/faqs/" data-t="clLanguage">ภาษา</a> <a href="https://kindroid.ai/v2/docs/selfies-video-selfies-avatars/" data-t="clAvatar">ตัวละคร</a> <a href="https://kindroid.ai/v2/docs/memory/" data-t="clMemory">ความจำ</a> <a href="https://kindroid.ai/v2/docs/voice-calls-and-video-calls/" data-t="clChat">วิธีคุย</a></p>
+      </details>
+    </section>
+    <section class="faq editorial" id="showcase" aria-labelledby="faq-title">
+      <div><div class="section-index" aria-hidden="true">03</div><h2 id="faq-title" data-t="faq">ก่อนเริ่มคุย</h2></div>
+      <div class="answers">
+        <details><summary data-t="q1">Iroha คือโมเดลที่แถมมาไหม?</summary><p data-t="a1">ไม่ใช่ค่ะ Iroha เป็นคาแรกเตอร์ต้นฉบับในภาพโปรโมต ส่วนหน้าคอมแพเนียนใช้โมเดลที่คุณนำเข้าเอง ไม่มีโมเดลแถม และไม่ต้องมีโมเดลก็เริ่มแชตได้</p></details>
+        <details><summary data-t="q2">ตั้งภาษายังไง?</summary><p data-t="a2">ในหน้าตั้งค่า เลือกภาษาเมนูและภาษาที่ Vivian ตอบแยกกันได้ มีไทย อังกฤษ ญี่ปุ่น เกาหลี และจีนตัวย่อ หรือเลือก Mixed เฉพาะฝั่งคำตอบเมื่อต้องการคุยหลายภาษา</p></details>
+        <details><summary data-t="q3">เริ่มได้ฟรีไหม?</summary><p data-t="a3">ลงชื่อเข้าใช้เพื่อเริ่มคุย แผน Free ส่งได้ 5 ข้อความต่อวัน โควตารีเซ็ตตอนเที่ยงคืนเวลาไทย ดูสิทธิ์และพื้นที่คลาวด์ของบัญชีได้ในหน้าตั้งค่า</p></details>
+      </div>
+    </section>
   </main>
-
-  <footer class="footer page-width" id="showcase">
-    <p>รองรับโมเดล Live2D และ 3D ของคุณเอง ไม่มีโมเดลแถม</p>
-    <div class="footer-links" id="work">
-      <a id="release-300" href="https://github.com/celestia-sora/vivianlabs/blob/main/CHANGELOG.md">บันทึกการอัปเดต</a>
-      <a href="https://github.com/celestia-sora/vivianlabs" lang="en">GitHub</a>
-    </div>
+  <footer class="footer page-width" id="work"><span data-t="foot">โปรเจกต์ของ Celestia Studio</span>
+    <div><a id="release-300" href="https://github.com/celestia-sora/vivianlabs/blob/main/CHANGELOG.md" data-t="updates">บันทึกการอัปเดต</a>
+      <a href="https://github.com/celestia-sora/vivianlabs" lang="en">GitHub</a></div>
   </footer>
 </body>
 </html>

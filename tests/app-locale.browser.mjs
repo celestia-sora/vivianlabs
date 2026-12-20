@@ -150,7 +150,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
       const options = listbox.getByRole("option");
       await options.first().waitFor();
       assert.deepEqual((await options.allInnerTexts()).map((name) => name.trim()).sort(),
-        locales.map(({ native }) => native).sort(), "exactly the five native language names; Global is a reply mode only");
+        locales.map(({ native }) => native).sort(), "exactly the five native language names; Mixed is a reply mode only");
       assert.equal(await listbox.getByRole("option", { name: current.native, exact: true }).getAttribute("aria-selected"), "true");
       await listbox.getByRole("option", { name: next.native, exact: true }).tap();
       current = next;
@@ -183,7 +183,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
       [historyText, outgoingText], "UI language changes neither stored content nor the sent draft");
     assert.deepEqual(replyWrites, [], "app locale never writes the separate reply preference endpoint");
 
-    // The converse also holds: choosing Global alters the reply preference,
+    // The converse also holds: choosing Mixed alters the reply preference,
     // not the current app locale, and the composer sends ordinary mixed text.
     await page.goto(new URL("/setting?panel=voice", base).href, { waitUntil: "domcontentloaded" });
     const replyPicker = page.locator("[data-reply-language]").getByRole("combobox", { name: "回复语言", exact: true });
@@ -199,7 +199,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
     allowReplyWrite = true;
     const wrote = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/voice/preferences"
       && response.request().method() === "PATCH");
-    await choices.and(page.locator('[data-reply-language-option="global"]')).tap();
+    await replyList.getByRole("option", { name: "Mixed", exact: true }).and(page.locator('[data-reply-language-option="global"]')).tap();
     assert.equal((await wrote).ok(), true);
     assert.deepEqual(replyWrites, [{ method: "PATCH", data: { speechLanguage: "global" } }]);
     assert.deepEqual(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), [localeKey, replyKey]),

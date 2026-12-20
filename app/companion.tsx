@@ -140,7 +140,7 @@ function modelExpressionPreferenceKey(packageId: string, manifestPath: string): 
 }
 const APP_LANGUAGE_OPTIONS = APP_LOCALES.map((value) => ({ value, label: APP_LOCALE_NAMES[value] }));
 const REPLY_LANGUAGE_LABELS: Readonly<Record<SpeechLanguage, string>> = {
-  global: "ทุกภาษา",
+  global: "Mixed",
   th: "ภาษาไทย",
   en: "ภาษาอังกฤษ",
   ja: "ภาษาญี่ปุ่น",

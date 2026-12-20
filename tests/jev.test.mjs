@@ -770,7 +770,7 @@ test("opt-in timing streams signal the provider token before the final sanitized
   assert.equal((await reader.read()).done, true);
 });
 
-test("Global keeps the user's multilingual turn intact in both dialogue provider requests", async () => {
+test("Mixed keeps the user's multilingual turn intact in both dialogue provider requests", async () => {
   const message = "วันนี้มี time ไหม ちょっと相談したい มีเรื่องจะเล่า";
   const reply = "ได้สิ tell me! どうしたの？";
   for (const provider of ["groq", "gemini"]) {
@@ -782,7 +782,7 @@ test("Global keeps the user's multilingual turn intact in both dialogue provider
     assert.equal((await response.json()).text, reply);
     const request = fixture.calls.find(call => call.kind === provider).body;
     const instructions = provider === "groq" ? request.messages[0].content : request.systemInstruction.parts[0].text;
-    assert.match(instructions, /Global mode has no language lock/);
+    assert.match(instructions, /Mixed mode has no language lock/);
     assert.match(instructions, /outside the five presets/);
     assert.match(instructions, /even within one sentence/);
     const finalTurn = provider === "groq" ? request.messages.at(-1).content : request.contents.at(-1).parts[0].text;
@@ -797,6 +797,6 @@ test("five fixed reply modes keep their own language even on mixed-language turn
     assert.equal((await fixture.post("hello วันนี้どう？", { language })).status, 200);
     const sent = fixture.calls.find(call => call.kind === "groq").body.messages[0].content;
     assert.ok(sent.includes("LANGUAGE LOCK — FINAL RULE: Reply only in " + label + "."));
-    assert.doesNotMatch(sent, /Global mode has no language lock/);
+    assert.doesNotMatch(sent, /Mixed mode has no language lock/);
   }
 });

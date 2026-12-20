@@ -134,7 +134,7 @@ test("actual ElevenLabs payload preserves tags from multiple v4 categories with 
   assert.equal(text, "(กอดอก) [tired] ราคา 1,250 บาท [chuckling] ลด 15% [whispering] ด- ด- เดี๋ยว! [keyboard typing]");
 });
 
-test("Global sends mixed Thai, English and Japanese to the voice without forcing a language", async () => {
+test("Mixed sends mixed Thai, English and Japanese to the voice without forcing a language", async () => {
   const text = "[playful] ได้เลย season 2 はまだだよ";
   const fixture = handler(async (_url, options) => {
     const body = JSON.parse(options.body);

@@ -6,9 +6,10 @@ import { SHELL_MESSAGES } from "../lib/i18n/shell.ts";
 import { AUTH_MESSAGES } from "../lib/i18n/auth.ts";
 import { chatReplyFailure } from "../lib/chat-reply-notice.ts";
 
-test("app locales contain the five named languages, never reply-only Global", () => {
+test("app locales contain the five named languages, never reply-only Mixed", () => {
   assert.deepEqual(APP_LOCALES, ["th", "en", "ja", "ko", "zh"]);
   assert.equal(isAppLocale("global"), false);
+  assert.equal(isAppLocale("Mixed"), false);
   assert.equal(isAppLocale("constructor"), false);
   assert.equal(APP_LOCALE_TAGS.zh, "zh-Hans");
   assert.equal(translateMessage("fr", undefined, "missing"), "missing");

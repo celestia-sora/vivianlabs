@@ -211,6 +211,7 @@ test("App and reply language pickers fit and have readable selected/unselected t
             const replyMenu = await checkOpenedPicker(page, replyTrigger, t);
             const modes = replyMenu.getByRole("option");
             assert.deepEqual((await modes.evaluateAll((rows) => rows.map((row) => row.dataset.replyLanguageOption))).sort(), replyModes);
+            assert.equal(await modes.and(page.locator('[data-reply-language-option="global"]')).innerText(), "Mixed");
             const active = path ? "ja" : "global";
             assert.equal(await modes.and(page.locator('[data-reply-language-option="' + active + '"]')).getAttribute("aria-selected"), "true");
             const desired = path ? "global" : "ja";
