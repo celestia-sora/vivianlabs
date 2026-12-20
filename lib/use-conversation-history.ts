@@ -1,7 +1,8 @@
 "use client";
 import { scheduleBackgroundWork } from "@/lib/startup-background";
 import { useCallback, useEffect, useRef, useReducer, type SetStateAction } from "react";
-import { appendHistory, fetchHistory, HistoryRequestError } from "@/lib/chat-history-client";
+import { historyMutations, type RemovalEvent } from "@/lib/history-mutations";
+import { appendHistory, deleteCloudHistory, fetchHistory, HistoryRequestError } from "@/lib/chat-history-client";
 import { HISTORY_ACTIVE_KEY, HISTORY_CACHE_KEY, mergeHistory, normalizeHistory, type HistoryConversation, type HistoryMessage } from "@/lib/chat-history";
 
 interface HistoryView {
@@ -10,14 +11,32 @@ interface HistoryView {
   activeConversationId: string;
   ready: boolean;
   notice: string | null;
+  deleteNotice: string | null;
+}
+type Threads = Pick<HistoryView, "conversations" | "messages" | "activeConversationId">;
+function applyRemoval(view: Threads, { kind, removal }: RemovalEvent, initial: HistoryMessage | null, busy: boolean): Threads {
+  const { thread, fallbackId, index } = removal;
+  const conversations = view.conversations.filter(item => item.id !== thread.id);
+  if (kind === "hide") {
+    return view.activeConversationId === thread.id && fallbackId
+      ? { conversations, activeConversationId: fallbackId, messages: initial ? [initial] : [] }
+      : { ...view, conversations };
+  }
+  conversations.splice(Math.min(index, conversations.length), 0, thread);
+  if (view.activeConversationId !== fallbackId || busy || view.messages.some(message => message.from === "me")) return { ...view, conversations };
+  return { conversations: conversations.filter(item => item.id !== fallbackId || item.messages.some(m => m.from === "me")), activeConversationId: thread.id, messages: thread.messages };
 }
 type HistoryAction =
+  | { kind: "removal"; event: RemovalEvent; initial: HistoryMessage | null; busy: boolean; notice: string | null }
+  | { kind: "deleteNotice"; value: string | null }
   | { kind: "messages"; value: SetStateAction<HistoryMessage[]>; pendingText: string }
   | { kind: "conversations"; value: HistoryConversation[] }
   | { kind: "active"; value: string }
   | { kind: "ready"; value: boolean }
   | { kind: "notice"; value: string | null };
 function historyReducer(view: HistoryView, action: HistoryAction): HistoryView {
+  if (action.kind === "removal") return { ...view, ...applyRemoval(view, action.event, action.initial, action.busy), deleteNotice: action.notice };
+  if (action.kind === "deleteNotice") return { ...view, deleteNotice: action.value };
   if (action.kind === "messages") {
     const messages = typeof action.value === "function" ? action.value(view.messages) : action.value;
     if (!view.ready || !view.activeConversationId) return { ...view, messages };
@@ -37,7 +56,7 @@ function historyReducer(view: HistoryView, action: HistoryAction): HistoryView {
 export function useConversationHistory(initial: HistoryMessage | null, pendingText: string, busy: boolean) {
   const initialRef = useRef(initial);
   const cloudRestoreId = useRef<string | null>(null);
-  const [view, dispatch] = useReducer(historyReducer, { messages: initial ? [initial] : [], conversations: [], activeConversationId: "", ready: false, notice: null });
+  const [view, dispatch] = useReducer(historyReducer, { messages: initial ? [initial] : [], conversations: [], activeConversationId: "", ready: false, notice: null, deleteNotice: null });
   const { messages, conversations, activeConversationId, ready, notice } = view;
   const setMessages = useCallback((value: SetStateAction<HistoryMessage[]>) => dispatch({ kind: "messages", value, pendingText }), [pendingText]);
   const setConversations = useCallback((value: HistoryConversation[]) => dispatch({ kind: "conversations", value }), []);
@@ -51,13 +70,16 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
   const refreshing = useRef(false), refreshCount = useRef(0), cloudAvailable = useRef(false);
   const acknowledged = useRef(new Set<string>()), known = useRef(new Set<string>());
   const cache = useCallback((items: HistoryConversation[]) => {
-    const saved = items.map((item) => ({ ...item, cloud: known.current.has(item.id) || item.cloud, messages: item.messages.map((message) => ({ ...message, synced: message.synced || acknowledged.current.has(message.id!) })) }));
+    if (!mounted.current) return;
+    const hidden = historyMutations().hidden;
+    const saved = items.filter(item => !hidden.has(item.id)).map((item) => ({ ...item, cloud: known.current.has(item.id) || item.cloud, messages: item.messages.map((message) => ({ ...message, synced: message.synced || acknowledged.current.has(message.id!) })) }));
     try { localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(saved)); } catch {}
   }, []);
   const sync = useCallback(async (): Promise<void> => {
     if (paused.current || !state.current.ready) return;
     if (saving.current) return saving.current;
     const currentGeneration = generation.current;
+    const mutations = historyMutations();
     const work = async () => {
       try {
         let hadTransientError = false;
@@ -68,9 +90,12 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
           const pending = conversation.messages.filter((message) => !message.synced && !acknowledged.current.has(message.id!));
           for (let index = 0; index < pending.length; index += 100) {
             if (paused.current || generation.current !== currentGeneration) return;
+            if (mutations !== historyMutations() || !mounted.current) return;
+            if (mutations.hidden.has(conversation.id)) break;
             const batch = pending.slice(index, index + 100);
             try {
-              await appendHistory(conversation, batch, !known.current.has(conversation.id) && !conversation.cloud);
+              await mutations.trackAppend(conversation.id, appendHistory(conversation, batch, !known.current.has(conversation.id) && !conversation.cloud));
+              if (!mounted.current || mutations !== historyMutations()) return;
               cloudAvailable.current = true;
               known.current.add(conversation.id);
               batch.forEach((message) => acknowledged.current.add(message.id!));
@@ -117,8 +142,11 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     refreshing.current = true;
     const refreshId = ++refreshCount.current;
     const currentGeneration = generation.current;
+    const mutations = historyMutations(), revision = mutations.revision;
     try {
-      const cloud = await fetchHistory(signal);
+      const result = await fetchHistory(signal);
+      if (mutations !== historyMutations() || mutations.revision !== revision) return;
+      const cloud = result.filter(item => !mutations.hidden.has(item.id));
       if (!mounted.current || signal?.aborted || generation.current !== currentGeneration || paused.current) return;
       cloudAvailable.current = true;
       for (const conversation of cloud) {
@@ -129,7 +157,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       for (const id of Array.from(known.current)) {
         if (!ids.has(id)) known.current.delete(id);
       }
-      const local = state.current.conversations.filter((item) => (!item.cloud && !known.current.has(item.id)) || ids.has(item.id));
+      const local = state.current.conversations.filter((item) => !mutations.hidden.has(item.id) && ((!item.cloud && !known.current.has(item.id)) || ids.has(item.id)));
       const merged = mergeHistory(cloud, local);
       setConversations(merged);
       const restoreInitial = cloudRestoreId.current === state.current.activeConversationId && !state.current.messages.some((message) => message.from === "me");
@@ -150,17 +178,35 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
   }, [cache, setConversations, setActiveConversationId, setMessages, setNotice, setReady]);
   useEffect(() => {
     mounted.current = true;
+    const mutations = historyMutations();
+    const onRemoval = (event: RemovalEvent) => {
+      if (mutations !== historyMutations() || paused.current) return;
+      const before = state.current;
+      const next = applyRemoval(before, event, initialRef.current, before.busy);
+      state.current = { ...before, ...next };
+      cloudRestoreId.current = null;
+      dispatch({ kind: "removal", event, initial: initialRef.current, busy: before.busy, notice: mutations.notice });
+      if (before.ready) {
+        cache(next.conversations);
+        if (next.activeConversationId !== before.activeConversationId)
+          try { localStorage.setItem(HISTORY_ACTIVE_KEY, next.activeConversationId); } catch {}
+      }
+    };
+    mutations.listeners.add(onRemoval);
     const controller = new AbortController();
     let cancelInitial: (() => void) | undefined;
     queueMicrotask(() => {
       if (controller.signal.aborted) return;
+      dispatch({ kind: "deleteNotice", value: mutations.notice });
       let cached: HistoryConversation[] = [], selected: string | null = null;
       try {
         const raw = JSON.parse(localStorage.getItem(HISTORY_CACHE_KEY) ?? "[]");
-        cached = normalizeHistory(raw);
+        const normalized = normalizeHistory(raw);
+        cached = normalized.filter(item => !mutations.hidden.has(item.id));
         const storedActive = localStorage.getItem(HISTORY_ACTIVE_KEY);
         const index = Array.isArray(raw) ? raw.findIndex((item) => item.id === storedActive) : -1;
-        selected = cached[index]?.id ?? cached[0]?.id ?? null;
+        const storedId = normalized[index]?.id;
+        selected = storedId && !mutations.hidden.has(storedId) ? storedId : cached[0]?.id ?? null;
         cached.forEach((item) => { if (item.cloud) known.current.add(item.id); item.messages.forEach((message) => { if (message.synced) acknowledged.current.add(message.id!); }); });
       } catch {}
       const id = selected ?? crypto.randomUUID();
@@ -177,7 +223,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     const retry = () => { void sync().then(() => refresh(controller.signal)); };
     window.addEventListener("online", retry); window.addEventListener("focus", retry);
     const timer = window.setInterval(retry, 30_000);
-    return () => { cancelInitial?.(); mounted.current = false; refreshCount.current += 1; refreshing.current = false; controller.abort(); clearInterval(timer); window.removeEventListener("online", retry); window.removeEventListener("focus", retry); };
+    return () => { mutations.listeners.delete(onRemoval); cancelInitial?.(); mounted.current = false; refreshCount.current += 1; refreshing.current = false; controller.abort(); clearInterval(timer); window.removeEventListener("online", retry); window.removeEventListener("focus", retry); };
   }, [cache, refresh, sync, setConversations, setActiveConversationId, setMessages, setReady]);
   useEffect(() => {
     if (!ready || !activeConversationId || paused.current) return;
@@ -217,6 +263,21 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       localStorage.setItem(HISTORY_ACTIVE_KEY, nextId);
     } catch {}
   }, [setConversations, setActiveConversationId, setMessages]);
+  const deleteConversation = useCallback((id: string): Promise<boolean> => {
+    const mutations = historyMutations();
+    const pending = mutations.pending.get(id);
+    if (pending) return pending;
+    const current = state.current;
+    const index = current.conversations.findIndex(item => item.id === id);
+    if (index < 0 || !mounted.current || !current.ready || current.busy || paused.current) return Promise.resolve(false);
+    const original = current.conversations[index];
+    // Include the latest acknowledged flags in rollback, even if the next
+    // scheduled sync/cache pass has not seen them yet.
+    const thread = { ...original, cloud: original.cloud || known.current.has(id), messages: original.messages.map(message => ({
+      ...message, synced: message.synced || acknowledged.current.has(message.id!),
+    })) };
+    return mutations.remove({ thread, index, fallbackId: crypto.randomUUID() }, () => deleteCloudHistory(id));
+  }, []);
   const resume = useCallback(() => { paused.current = false; }, []);
-  return { messages, setMessages, conversations, activeConversationId, setActiveConversationId, ready, notice, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
+  return { messages, setMessages, conversations, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
 }
