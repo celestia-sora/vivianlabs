@@ -23,11 +23,13 @@ test("Settings and mint More card lead to the same Plugins hub, with gated statu
         path==="next/link"?"import{createElement}from 'react';export default function Link({prefetch,children,...props}){return createElement('a',props,children)}":
         "import{createElement}from 'react';export default function Shell({children,title,right}){return createElement('div',{className:'vs-page'},title,right,children)} export function useShell(){return {canCall:true,startCall(){}}}"}));
     }}]});
-  const js=bundled.outputFiles.find(f=>f.path.endsWith(".js")).text,css=(await readFile("app/shell/shell.css","utf8"))+"\n"+bundled.outputFiles.find(f=>f.path.endsWith(".css")).text;
+  const bodyLock=(await readFile("app/globals.css","utf8")).match(/^html, body \{[^\r\n]*overflow: hidden[^\r\n]*\}/m)?.[0];
+  assert.ok(bodyLock,"fixture must include Vivian’s global page scroll lock");
+  const js=bundled.outputFiles.find(f=>f.path.endsWith(".js")).text,css=bodyLock+"\n"+(await readFile("app/shell/shell.css","utf8"))+"\n"+bundled.outputFiles.find(f=>f.path.endsWith(".css")).text;
   const browser=await chromium.launch({headless:true,args:["--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"],
     ...(existsSync(chromium.executablePath())?{}:{channel:"chrome"})});
   t.after(()=>browser.close());
-  const ctx=await browser.newContext({viewport:{width:384,height:832},locale:"en-US",serviceWorkers:"block"});
+  const ctx=await browser.newContext({viewport:{width:384,height:670},isMobile:true,hasTouch:true,locale:"en-US",serviceWorkers:"block"});
   const origin="https://plugins-browser-fixture.invalid";
   await ctx.addInitScript(()=>{if(!sessionStorage.getItem("started")){sessionStorage.setItem("started","1");sessionStorage.setItem("fixture-token","fixture-owner");}});
   const requests=[];
@@ -47,6 +49,7 @@ test("Settings and mint More card lead to the same Plugins hub, with gated statu
       "/api/google/workspace/calendar/write-status":true,
       "/api/google/workspace/gmail/status":true,
       "/api/google/workspace/gmail/write-status":false,
+      "/api/google/workspace/gmail/send-status":false,
     };
     if(bearer!=="Bearer fixture-owner" || !(u.pathname in map))return r.fulfill({status:404,json:{code:"not-available"}});
     return r.fulfill({json:{connected:map[u.pathname],neverDisplay:"fake provider content"}});
@@ -77,7 +80,22 @@ test("Settings and mint More card lead to the same Plugins hub, with gated statu
   assert.equal(await p.getByRole("link",{name:/Schedule task reminders/}).getAttribute("href"),"/integrations/google-tasks/schedule");
   assert.equal(await p.getByRole("link",{name:/Create and edit private events/}).getAttribute("href"),"/integrations/workspace/calendar#calendar-write");
   assert.equal(await p.getByRole("link",{name:/Save Gmail drafts/}).getAttribute("href"),"/integrations/workspace/gmail#gmail-write");
-  assert.equal(await p.getByRole("link",{name:/Send email after approval/}).count(),0);
+  const send=p.getByRole("link",{name:/Send email after approval/});
+  assert.equal(await send.getAttribute("href"),"/integrations/workspace/gmail#gmail-send");
+  const belowFold=()=>send.evaluate(e=>e.getBoundingClientRect().bottom>innerHeight);
+  assert.equal(await belowFold(),true,"bottom Gmail permission must start off-screen");
+  const input=await ctx.newCDPSession(p);
+  await input.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:195,y:598}]});
+  for(const y of [570,520,460,385,300,220,125]){
+    await input.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:195,y}]});
+  }
+  await input.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await p.waitForFunction(()=>{
+    const send=document.querySelector('a[href="/integrations/workspace/gmail#gmail-send"]');
+    if(!send)return false;
+    const r=send.getBoundingClientRect();
+    return r.top>=0&&r.bottom<=innerHeight&&r.height>0;
+  },undefined,{timeout:2200});
   assert.equal(await p.getByText("fake provider content").count(),0);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   await p.getByRole("link",{name:"Settings",exact:true}).click();

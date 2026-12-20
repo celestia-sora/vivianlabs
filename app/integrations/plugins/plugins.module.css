@@ -1,4 +1,7 @@
-.page{width:min(100%,44rem);margin:clamp(1rem,5vh,3.5rem) auto;padding:0 1.15rem max(1.5rem,env(safe-area-inset-bottom));color:var(--vs-fg,inherit)}
+/* The app locks document scrolling; this standalone route owns its viewport scroll. */
+.pane{position:fixed;inset:0;overflow-x:hidden;overflow-y:auto;touch-action:pan-y pinch-zoom}
+.pane:focus-visible{outline:2px solid var(--vs-accent,currentColor);outline-offset:-2px}
+.page{width:min(100%,44rem);margin-inline:auto;padding:max(clamp(1rem,5vh,3.5rem),env(safe-area-inset-top)) max(1.15rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1.15rem,env(safe-area-inset-left));color:var(--vs-fg,inherit)}
 .page h1{margin:.7rem 0 .2rem;font-size:clamp(1.85rem,5vw,2.65rem);font-weight:635;line-height:1.13}
 .intro{margin:.6rem 0 1.65rem;color:var(--vs-muted,currentColor);line-height:1.55}
 .back,.refresh{display:inline-flex;min-height:44px;align-items:center;gap:.45rem;border-radius:999px;color:inherit;font-size:.92rem;text-decoration:none}

@@ -33,11 +33,12 @@ export default function Plugins(){
   const badge=(state:Connection)=><span className={styles.status} data-state={state}>
     <span aria-hidden="true"/>{label(state==="connected"?words.connected:words.notConnected)}
   </span>;
-  return <main className={styles.page}>
+  return <main className={styles.pane} tabIndex={0} aria-labelledby="plugins-title">
+    <div className={styles.page}>
     <Link href={SETTINGS_PATH} className={styles.back} prefetch={false}>
       <ArrowLeft size={18} aria-hidden="true"/>{label(words.settings)}
     </Link>
-    <h1>{label(PLUGINS_LABEL)}</h1>
+    <h1 id="plugins-title">{label(PLUGINS_LABEL)}</h1>
     <p className={styles.intro}>{label(words.intro)}</p>
     <section aria-labelledby="mcp-tools" aria-busy={!result}>
       <div className={styles.sectionHeader}>
@@ -77,5 +78,6 @@ export default function Plugins(){
         })}</ul>
       </>}
     </section>
+    </div>
   </main>;
 }
