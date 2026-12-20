@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -363,7 +364,7 @@ test("/api/chat strictly isolates non-Sorachan accounts (even before onboarding)
   const chatRoute = load(
     "../app/api/chat/route.ts",
     {
-      "@/lib/chat-image": load("../lib/chat-image.ts", { sharp: require("sharp") }, { Buffer, TextDecoder }),
+      "@/lib/chat-image": load("../lib/chat-image.ts", { sharp }, { Buffer, TextDecoder }),
       "@/lib/chat-grounding": load("../lib/chat-grounding.ts", {}, globals),
       "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts"),
       "@/lib/chat-deadline": load("../lib/chat-deadline.ts"),
