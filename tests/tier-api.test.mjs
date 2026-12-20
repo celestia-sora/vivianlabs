@@ -1812,3 +1812,24 @@ test("chat reports a provider timeout and refunds an unanswered turn", async () 
   const account = await h.routes.account.GET(new Request("https://vivian.example/api/account"));
   assert.equal((await account.json()).chatQuota.used, 0);
 });
+
+test("a fictional cat fact saved in memory reaches a brand-new Thai chat", async () => {
+  const fact = "แมวชื่อโมจิ ชอบนอนบนกล่องสีฟ้า";
+  const answer = "โมจิชอบนอนบนกล่องสีฟ้าค่ะ";
+  const question = "จำได้ไหมว่าโมจิชอบนอนที่ไหน";
+  let checked = false;
+  const h = createHarness({ fetch: async (url, options) => {
+    assert.match(String(url), /^https:\/\/api\.groq\.com\//);
+    const body = JSON.parse(options.body);
+    assert.equal(body.messages.at(-1).content, question);
+    assert.ok(body.messages[0].content.includes(fact));
+    checked = true;
+    return Response.json({ choices: [{ message: { content: answer } }] });
+  } });
+  h.setUser({ id: "mochi-fixture", email: "mochi-fixture@example.invalid" });
+  assert.equal((await h.routes.consolidate.PATCH(saveSummaryRequest(fact))).status, 200);
+  const response = await h.routes.chat.POST(recallRequest(question));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).text, answer);
+  assert.equal(checked, true);
+});
