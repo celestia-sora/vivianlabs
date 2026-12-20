@@ -177,6 +177,9 @@ test("A55: only a completed hold deletes; requests are optimistic, single and re
     const start = await f.point(del(item));
     await f.send("touchStart", start.x, start.y);
     await f.row(item).waitFor({ state: "detached" }); // server is still blocked
+    // React may remove the row one event-loop turn before Playwright receives
+    // the intercepted network request. Do not assume an ordering between them.
+    for (let i = 0; i < 100 && !f.pending.has(item.id); i++) await delay(20);
     assert.ok(f.pending.has(item.id), "server has not acknowledged the deletion");
     await delay(240); // leaving the finger down must not trigger another removal
     await f.send("touchEnd");
@@ -185,11 +188,15 @@ test("A55: only a completed hold deletes; requests are optimistic, single and re
   await holdUntilGone(doomed);
   await f.settle(doomed, 200);
   await f.reveal(restore);
+  await f.action(restore, "Pin").tap();
+  await f.reveal(restore);
   await holdUntilGone(restore);
   await f.settle(restore, 503);
   await f.row(restore).waitFor();
   await f.drawer.getByText(/ลบแชตไม่สำเร็จ/).waitFor();
   assert.equal(await f.row(doomed).count(), 0);
+  assert.equal(await f.drawer.locator("[data-chat-id]").first().getAttribute("data-chat-id"), restore.id, "failed deletion returns the pinned row to its original position");
+  assert.deepEqual(await f.page.evaluate(() => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]")), [restore.id]);
   assert.deepEqual(f.deleted, [doomed.id, restore.id]);
   assert.deepEqual(f.writes, []);
 });
@@ -204,6 +211,11 @@ test("desktop keyboard: actions start hidden; releasing Space cancels; reduced m
   await remove.focus();
   await f.page.keyboard.down("Space");
   await f.page.waitForFunction(() => document.querySelector('.vs-thread-delete[data-holding="true"]'));
+  const reducedWave = await remove.locator(".vs-delete-water svg").evaluate(el => {
+    const s = getComputedStyle(el);
+    return s.display === "none" || s.visibility === "hidden" || s.animationName === "none";
+  });
+  assert.ok(reducedWave, "reduced motion disables the traveling water edge");
   const waveMotion = await remove.evaluate(el => [el, ...el.querySelectorAll("*")].flatMap(node =>
     [null, "::before", "::after"].map(pseudo => getComputedStyle(node, pseudo))).filter(style =>
       style.animationName !== "none" && style.animationDuration.split(",").some(duration => parseFloat(duration) > 0)
