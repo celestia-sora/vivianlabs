@@ -4,8 +4,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 
 const base = new URL(process.env.VIVIAN_TEST_BASE);
-assert.equal(base.protocol, "http:");
-assert.equal(base.hostname, "127.0.0.1");
+assert.ok((base.protocol === "http:" && base.hostname === "127.0.0.1") || (process.env.VIVIAN_TEST_PROD === "1" && base.origin === "https://vivianlabs.vercel.app"), "Use loopback or explicitly opt in to the canonical Vivian production origin.");
 const ndjson = (status, data) => ({
   contentType: "application/x-ndjson",
   body: JSON.stringify({ event: "reply", status, data }) + "\n",
