@@ -495,7 +495,6 @@ type PreparedChatRequest = {
   recent: ChatMessage[];
   older: ChatMessage[];
   contents: ProviderMessage[];
-  supabase: ReturnType<typeof getSupabaseAdmin> | null;
   chatQuota: ChatQuotaStatus;
   groqApiKey: string | undefined;
   geminiApiKey: string | undefined;
@@ -537,11 +536,10 @@ export async function POST(request: Request) {
   }
 
   // always enforce chat quota regardless of client body.mode
-  let supabase: ReturnType<typeof getSupabaseAdmin> | null = null;
   let chatQuota: ChatQuotaStatus;
   try {
-    supabase = getSupabaseAdmin(AbortSignal.timeout(supabaseTimeoutMs));
-    chatQuota = await assertAndConsumeChatQuota(supabase, user, { mode: "chat" });
+    const quotaDb = getSupabaseAdmin(AbortSignal.timeout(supabaseTimeoutMs));
+    chatQuota = await assertAndConsumeChatQuota(quotaDb, user, { mode: "chat" });
   } catch (error) {
     if (error instanceof TierError) return tierErrorResponse(error);
     if (isSorachanEmail(user.email)) {
@@ -566,7 +564,6 @@ export async function POST(request: Request) {
     recent,
     older,
     contents,
-    supabase,
     chatQuota,
     groqApiKey,
     geminiApiKey,
@@ -585,18 +582,28 @@ async function chatReply(
   firstToken?: (provider: string, timing?: TokenTiming) => void,
   streamControl?: ChatStreamControl,
 ) {
-  const { body, hasImage, inputMessages, recent, older, contents, supabase: quotaDb, chatQuota, groqApiKey, geminiApiKey } = prepared;
+  const { body, hasImage, inputMessages, recent, older, contents, chatQuota, groqApiKey, geminiApiKey } = prepared;
   const userKey = user.id;
-  let replyEmitted = false;
+  let replyProduced = false;
+  let refund: Promise<boolean> | undefined;
   let activeTtsSession: TtsSessionLike | null = null;
   const abortTtsAttempt = (session: TtsSessionLike | null) => {
     if (!session) return;
     session.abort(true);
     if (activeTtsSession === session) activeTtsSession = null;
   };
-  const refundIfNeeded = async () => {
-    if (replyEmitted || chatQuota.limit === null || !quotaDb) return;
-    await refundChatQuota(quotaDb, userKey, chatQuota.usageDate).catch(() => false);
+  const refundIfNeeded = async (): Promise<boolean> => {
+    if (replyProduced) return false;
+    if (chatQuota.limit === null) return true;
+    // The original quota client's deadline has passed by the time a provider fails.
+    // Confirm the credit with a new deadline, even if the browser already disconnected.
+    return refund ??= (async () => {
+      try {
+        return await refundChatQuota(getSupabaseAdmin(AbortSignal.timeout(supabaseTimeoutMs)), userKey, chatQuota.usageDate);
+      } catch {
+        return false;
+      }
+    })();
   };
 
   try {
@@ -1022,7 +1029,7 @@ async function chatReply(
 
   if (!generatedData) {
     abortTtsAttempt(activeTtsSession);
-    await refundIfNeeded();
+    const canRetry = await refundIfNeeded();
     if (request.signal.aborted) return new Response(null, { status: 499 });
     const timedOut = deadline.aborted || providerTimedOut || !hasProviderTime();
     const upstreamBusy = !timedOut && groqOutcome?.status === 429;
@@ -1038,11 +1045,11 @@ async function chatReply(
       const error = thai
         ? retryAfterSeconds ? `ระบบตอบกลับของ Vivian ติดขีดจำกัดชั่วคราว ลองใหม่ในอีก ${retryAfterSeconds} วินาทีนะ` : "ระบบตอบกลับของ Vivian ติดขีดจำกัดชั่วคราว รอสักครู่แล้วลองใหม่นะ"
         : retryAfterSeconds ? `Vivian is temporarily rate-limited. Try again in ${retryAfterSeconds} seconds.` : "Vivian is temporarily rate-limited. Please try again in a moment.";
-      return NextResponse.json({ error, code, retryAfterSeconds }, {
+      return NextResponse.json({ error, code, canRetry, retryAfterSeconds }, {
         status: 503, headers: retryAfterSeconds ? { "Retry-After": String(retryAfterSeconds) } : undefined,
       });
     }
-    return NextResponse.json({ error: timedOut ? "Vivian ตอบไม่ทัน ลองส่งอีกครั้งนะ" : "Vivian ยังตอบไม่ได้ตอนนี้ ลองอีกครั้งสักพักนะ", code }, { status: timedOut ? 504 : 503 });
+    return NextResponse.json({ error: timedOut ? "Vivian ตอบไม่ทัน ลองส่งอีกครั้งนะ" : "Vivian ยังตอบไม่ได้ตอนนี้ ลองอีกครั้งสักพักนะ", code, canRetry }, { status: timedOut ? 504 : 503 });
   }
 
   const data = generatedData;
@@ -1060,13 +1067,15 @@ async function chatReply(
   const text = removeEmoji(sources.length ? `${replyText}\n\nแหล่งข้อมูล:\n${sources.map((source: { title: string; uri: string }) => `- ${source.title}: ${source.uri}`).join("\n")}` : replyText);
   if (!text) {
     abortTtsAttempt(activeTtsSession);
-    await refundIfNeeded();
-    return NextResponse.json({ error: "Chat provider returned no text" }, { status: 502 });
+    const canRetry = await refundIfNeeded();
+    return NextResponse.json({ error: "Chat provider returned no text", code: "CHAT_UNAVAILABLE", canRetry }, { status: 502 });
   }
 
   const nextState = applyConversationTurn(state, lastUserText, text, false);
   nextState.conversationSummary = state.conversationSummary;
 
+  // From here the reply may already be persisted, even if delivery to the client fails.
+  replyProduced = true;
   let historySaved = false;
   if (body.conversationId && body.userMessageId && body.assistantMessageId) {
     try {
@@ -1179,7 +1188,6 @@ async function chatReply(
     chatQuota,
   };
   const finalTtsSession: TtsSessionLike | null = activeTtsSession;
-  replyEmitted = true;
   if (finalTtsSession && streamControl) {
     streamControl.emitReply(200, payload);
     if (!sawDeltaForActiveAttempt && replyText) {

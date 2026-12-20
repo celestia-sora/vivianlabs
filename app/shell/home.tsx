@@ -11,7 +11,9 @@ import AIArtifact from "@/components/ui/smoothui/ai-artifact";
 import { authFetch } from "@/lib/auth/fetch";
 import { readChatResponse } from "@/lib/chat-stream";
 import { CHAT_CLIENT_TIMEOUT_MS } from "@/lib/chat-deadline";
-import { historyMessage } from "@/lib/chat-history";
+import { historyMessage, type HistoryMessage } from "@/lib/chat-history";
+import { fetchSavedChatReply } from "@/lib/chat-history-client";
+import { chatReplyFailure, chatReplyUnconfirmed, type ChatReplyNotice, type ChatReplyPayload } from "@/lib/chat-reply-notice";
 import { startPcmCapture, type PcmCapture } from "@/lib/pcm-capture";
 import { ScribeRealtimeClient } from "@/lib/scribe-realtime";
 import { useVoicePreferences } from "@/lib/use-voice-preferences";
@@ -20,7 +22,8 @@ import type { SpeechLanguage } from "@/lib/voice-preferences";
 const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAYS_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 
-interface ChatPayload { text?: string; error?: string; code?: string }
+interface ChatTurn { conversationId: string; userMessageId: string; replyId: string }
+interface FailedTurn extends ChatReplyNotice { turn: ChatTurn }
 
 const FENCE = /```(\w*)\n([\s\S]*?)```/g;
 function renderText(text: string) {
@@ -40,8 +43,9 @@ function renderText(text: string) {
 function HomeChat() {
   const { history, setBusy, calling } = useShell();
   const { language } = useVoicePreferences();
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [work, setWork] = useState<"reply" | "check" | null>(null);
+  const sending = work !== null;
+  const [failure, setFailure] = useState<FailedTurn | null>(null);
   const [recentMessages, setRecentMessages] = useState<{ conversationId: string; sentId?: string; replyId?: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const thai = language === "th" || language === "global";
@@ -59,67 +63,99 @@ function HomeChat() {
     }, delay);
     return () => window.clearTimeout(timer);
   }, [recentMessages, history.activeConversationId]);
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => {
+    const current = abortRef.current;
+    abortRef.current = null;
+    current?.abort();
+  }, []);
+  useEffect(() => {
+    if (!failure?.retryAt) return;
+    const timer = window.setTimeout(() => {
+      setFailure((current) => current === failure
+        ? { ...failure, text: failure.readyText ?? failure.text, retryAt: undefined }
+        : current);
+    }, Math.max(0, failure.retryAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [failure]);
 
-  async function send(value: string) {
+  function send(value: string) {
     const text = value.trim();
-    if (!text || sending || abortRef.current || !history.ready) return;
-    const userMessage = historyMessage("me", text);
-    const next = [...messages, userMessage];
-    const conversationId = history.activeConversationId;
-    const replyId = crypto.randomUUID();
-    setRecentMessages({ conversationId, sentId: userMessage.id });
+    if (!text || abortRef.current || !history.ready || !history.activeConversationId || calling) return;
+    const turn = { conversationId: history.activeConversationId, userMessageId: crypto.randomUUID(), replyId: crypto.randomUUID() };
+    const next = [...messages, historyMessage("me", text, turn.userMessageId)];
+    setRecentMessages({ conversationId: turn.conversationId, sentId: turn.userMessageId });
     history.setMessages(next);
-    setSending(true); setBusy(true); setError(null);
+    void requestReply(turn, next);
+  }
+
+  async function requestReply(turn: ChatTurn, context: HistoryMessage[], checkOnly = false) {
+    if (abortRef.current) return;
+    const { conversationId, userMessageId, replyId } = turn;
     const abort = new AbortController();
     abortRef.current = abort;
+    setWork(checkOnly ? "check" : "reply");
+    setBusy(true);
+    setFailure(null);
     const timer = window.setTimeout(() => abort.abort(), CHAT_CLIENT_TIMEOUT_MS);
     try {
-      const response = await authFetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-        signal: abort.signal,
-        body: JSON.stringify({
-          mode: "chat",
-          conversationId,
-          conversationCreate: !history.isCloudConversation(conversationId),
-          conversationTitle: history.conversations.find((item) => item.id === conversationId)?.title ?? (text.slice(0, 42) || "Daily Talk"),
-          userMessageId: userMessage.id,
-          assistantMessageId: replyId,
-          messages: next.map((item) => ({ role: item.from === "me" ? "user" : "assistant", content: item.text })),
-          character: "Miss",
-          language,
-          streamAudio: false,
-          turnId: crypto.randomUUID(),
-        }),
-      });
-      const { data, ok } = await readChatResponse<ChatPayload>(response, () => {});
-      if (!ok && data?.code === "CHAT_UPSTREAM_BUSY" && data.error) {
-        setError(data.error);
-        return;
+      let reply: HistoryMessage | null;
+      if (checkOnly) {
+        reply = await fetchSavedChatReply(conversationId, replyId, abort.signal);
+        if (abortRef.current !== abort) return;
+        if (!reply) {
+          setFailure({ turn, action: "check", text: thai
+            ? "ยังไม่เจอคำตอบเดิม รอสักครู่แล้วเช็กอีกครั้งได้โดยไม่ต้องส่งซ้ำ"
+            : "No saved reply yet. You can check again without sending a duplicate." });
+          return;
+        }
+      } else {
+        const response = await authFetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+          signal: abort.signal,
+          body: JSON.stringify({
+            mode: "chat",
+            conversationId,
+            conversationCreate: !history.isCloudConversation(conversationId),
+            conversationTitle: history.conversations.find((item) => item.id === conversationId)?.title ?? (context.at(-1)?.text.slice(0, 42) || "Daily Talk"),
+            userMessageId,
+            assistantMessageId: replyId,
+            messages: context.map((item) => ({ role: item.from === "me" ? "user" : "assistant", content: item.text })),
+            character: "Miss",
+            language,
+            streamAudio: false,
+            turnId: replyId,
+          }),
+        });
+        const { data, ok } = await readChatResponse<ChatReplyPayload>(response, () => {});
+        if (abortRef.current !== abort) return;
+        if (!ok || !data?.text?.trim()) {
+          setFailure({ turn, ...chatReplyFailure(data, response.status, response.headers.get("Retry-After"), thai, Date.now()) });
+          return;
+        }
+        reply = { id: replyId, from: "vivian", text: data.text, timestamp: new Date().toISOString(), synced: data.historySaved === true };
       }
-      if (!ok || !data?.text) throw new Error(data?.code ?? data?.error ?? "Chat request failed");
+      const received = reply;
       setRecentMessages((current) => ({ conversationId, sentId: current?.conversationId === conversationId ? current.sentId : undefined, replyId }));
-      history.setMessages((current) => [...current, historyMessage("vivian", data.text!, replyId)]);
-    } catch (caught) {
-      if (abort.signal.aborted && abortRef.current !== abort) return;
-      const code = caught instanceof Error ? caught.message : "";
-      const notice = code.includes("RATE_LIMITED") ? (thai ? "รัวแชตเกินไปแล้ว พักแป๊บนะ" : "Too many messages, take a short break.")
-        : code === "QUOTA_EXCEEDED" ? (thai ? "โควตาข้อความวันนี้หมดแล้ว ดูแพ็กเกจที่หน้า More" : "Chat quota reached. See your plan in More.")
-        : code === "CHAT_TIMEOUT" || abort.signal.aborted ? (thai ? "Vivian ตอบไม่ทัน ข้อความยังอยู่ในแชตนะ" : "Vivian took too long. Your message is still in the chat.")
-        : code === "CHAT_UNAVAILABLE" ? (thai ? "Vivian ยังตอบไม่ได้ตอนนี้ ลองใหม่อีกสักพักนะ" : "Vivian is temporarily unavailable. Try again in a moment.")
-        : (thai ? "ยังส่งไม่สำเร็จ ข้อความยังอยู่ในแชตนะ" : "Could not send. Your message is still in the chat.");
-      setError(notice);
+      history.setMessages((current) => current.at(-1)?.id !== userMessageId || current.some((item) => item.id === replyId) ? current : [...current, received]);
+    } catch {
+      if (abortRef.current === abort) setFailure({ turn, ...chatReplyUnconfirmed(thai) });
     } finally {
       window.clearTimeout(timer);
-      if (abortRef.current === abort) abortRef.current = null;
-      setSending(false); setBusy(false);
+      if (abortRef.current === abort) {
+        abortRef.current = null;
+        setWork(null);
+        setBusy(false);
+      }
     }
   }
 
   const empty = messages.length === 0;
   const fresh = recentMessages?.conversationId === history.activeConversationId ? recentMessages : null;
-  const typing = thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…";
+  const visibleFailure = failure?.turn.conversationId === history.activeConversationId && failure.turn.userMessageId === lastId ? failure : null;
+  const typing = work === "check"
+    ? (thai ? "กำลังเช็กคำตอบเดิม…" : "Checking for the saved reply…")
+    : (thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…");
   return (
     <>
       <div ref={viewportRef} className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">
@@ -133,7 +169,18 @@ function HomeChat() {
               </li>
             ))}
             {sending && <li aria-hidden="true"><InlineLoading label={typing} className="vivian-chat-typing" announce={false} /></li>}
-            {error && <li className="vs-error" role="alert">{error}</li>}
+            {visibleFailure && <li className="vs-error">
+              <div role="alert">{visibleFailure.text}</div>
+              {visibleFailure.action && <button
+                type="button"
+                className="vs-reply-action"
+                disabled={sending || calling || Boolean(visibleFailure.retryAt)}
+                onClick={() => {
+                  if (visibleFailure.retryAt || abortRef.current || calling || !history.ready) return;
+                  void requestReply(visibleFailure.turn, messages, visibleFailure.action === "check");
+                }}
+              >{visibleFailure.action === "check" ? (thai ? "เช็กคำตอบเดิม" : "Check for reply") : (thai ? "ลองตอบใหม่" : "Retry reply")}</button>}
+            </li>}
           </ul>
         )}
       </div>

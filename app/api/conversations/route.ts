@@ -1,6 +1,6 @@
 import { requireAuthorizedUser } from "@/lib/auth/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { HistoryError, deleteHistory, listHistory, readHistory, saveHistory, validateHistoryWrite } from "@/lib/chat-history-store";
+import { HistoryError, deleteHistory, listHistory, readHistory, readSavedChatReply, saveHistory, validateHistoryWrite } from "@/lib/chat-history-store";
 import { SceneError } from "@/lib/scenes";
 import { readBoundedSceneBody } from "@/lib/scene-images";
 import { rateLimit, rateLimitedResponse } from "@/lib/rate-limit";
@@ -25,6 +25,10 @@ export async function GET(request: Request): Promise<Response> {
     const after = params.get("after") ?? "0", offset = params.get("offset") ?? "0";
     if (!/^\d{1,15}$/.test(after) || !/^\d{1,6}$/.test(offset)) throw new HistoryError("Invalid history cursor.");
     const db = getSupabaseAdmin(AbortSignal.timeout(8000));
+    if (params.has("reply")) {
+      const reply = await readSavedChatReply(db, params.get("id") ?? "", params.get("reply")!, userId);
+      return Response.json({ reply });
+    }
     return Response.json(params.has("id") ? await readHistory(db, params.get("id")!, after, userId) : await listHistory(db, Number(offset), userId));
   });
 }

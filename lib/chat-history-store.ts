@@ -53,12 +53,24 @@ export async function listHistory(db: SupabaseClient, offset: number, userKey = 
   return { conversations: (data ?? []).map((row) => ({ id: row.id, title: row.title, updatedAt: Date.parse(row.updated_at), messages: [] })), nextOffset: data?.length === 50 ? offset + 50 : null };
 }
 
-export async function readHistory(db: SupabaseClient, id: string, after: string, userKey = "default") {
+async function assertConversationOwner(db: SupabaseClient, id: string, userKey: string): Promise<void> {
   if (!historyUuid(id)) throw new HistoryError("Invalid conversation ID.");
-  const ownerKey = normalizeUserKey(userKey);
-  const { data: conversation, error: lookupError } = await db.from("conversations").select("id,title,updated_at").eq("id", id).eq("user_key", ownerKey).maybeSingle();
-  if (lookupError) throw new HistoryError("Chat history is temporarily unavailable.", 503);
-  if (!conversation) throw new HistoryError("Conversation not found.", 404);
+  const { data, error } = await db.from("conversations").select("id").eq("id", id).eq("user_key", normalizeUserKey(userKey)).maybeSingle();
+  if (error) throw new HistoryError("Chat history is temporarily unavailable.", 503);
+  if (!data) throw new HistoryError("Conversation not found.", 404);
+}
+
+export async function readSavedChatReply(db: SupabaseClient, id: string, replyId: string, userKey: string): Promise<HistoryMessage | null> {
+  if (!historyUuid(replyId)) throw new HistoryError("Invalid reply ID.");
+  await assertConversationOwner(db, id, userKey);
+  const { data, error } = await db.from("messages").select("client_message_id,content,created_at")
+    .eq("conversation_id", id).eq("client_message_id", replyId).eq("role", "assistant").maybeSingle();
+  if (error) throw new HistoryError("Chat history is temporarily unavailable.", 503);
+  return data ? { id: data.client_message_id, from: "vivian", text: data.content, timestamp: data.created_at, synced: true } : null;
+}
+
+export async function readHistory(db: SupabaseClient, id: string, after: string, userKey = "default") {
+  await assertConversationOwner(db, id, userKey);
   const { data, error } = await db.from("messages").select("id,client_message_id,role,content,created_at").eq("conversation_id", id).gt("id", after).order("id").limit(100);
   if (error) throw new HistoryError("Chat history is temporarily unavailable.", 503);
   return { messages: (data ?? []).map((row) => ({ id: row.client_message_id, from: row.role === "user" ? "me" : "vivian", text: row.content, timestamp: row.created_at })), nextCursor: data?.length === 100 ? String(data.at(-1)!.id) : null };

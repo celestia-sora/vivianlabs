@@ -397,7 +397,7 @@ function createHarness(options = {}) {
     },
     rateLimitedResponse: () => Response.json({ error: "Rate limited" }, { status: 429 }),
   };
-  const supabaseAdminMod = { getSupabaseAdmin: () => db };
+  const supabaseAdminMod = { getSupabaseAdmin: (signal) => options.supabaseClient?.(db, signal) ?? db };
   const nextServerMod = {
     ...nextServer,
     after: (cb) => afterCallbacks.push(cb),
@@ -495,6 +495,14 @@ function createHarness(options = {}) {
   const userProfileStoreMod = load("../lib/user-profile-store.ts", { "./user-profile": userProfileMod }, globals);
 
   const routes = {
+    conversations: load("../app/api/conversations/route.ts", {
+      "@/lib/auth/server": authServer,
+      "@/lib/supabase-admin": supabaseAdminMod,
+      "@/lib/chat-history-store": chatHistoryStore,
+      "@/lib/rate-limit": rateLimitMod,
+      "@/lib/scenes": scenes,
+      "@/lib/scene-images": {},
+    }, globals),
     account: load(
       "../app/api/account/route.ts",
       {
@@ -1004,7 +1012,9 @@ test("/api/chat enforces daily quota regardless of client body.mode, includes ch
     }),
   );
   assert.equal(failRes.status, 503);
-  assert.equal((await failRes.json()).code, "CHAT_UNAVAILABLE");
+  const failed = await failRes.json();
+  assert.equal(failed.code, "CHAT_UNAVAILABLE");
+  assert.equal(failed.canRetry, true);
 
   groqMode = "empty";
   const emptyRes = await h.routes.chat.POST(
@@ -1015,6 +1025,7 @@ test("/api/chat enforces daily quota regardless of client body.mode, includes ch
     }),
   );
   assert.equal(emptyRes.status, 502);
+  assert.equal((await emptyRes.json()).canRetry, true);
 
   // Account quota must still have 0 used after both failed turns
   const accAfterRefund = await (await h.routes.account.GET(new Request("https://vivian.example/api/account"))).json();
@@ -1410,6 +1421,7 @@ test("when Groq remains rate-limited, chat reports upstream wait in NDJSON and r
   const [{ status, data }] = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(status, 503);
   assert.equal(data.code, "CHAT_UPSTREAM_BUSY");
+  assert.equal(data.canRetry, true);
   assert.ok(data.retryAfterSeconds > 0 && data.retryAfterSeconds <= 38);
   assert.match(data.error, /ติดขีดจำกัดชั่วคราว/);
   assert.equal(groqCalls, 2);
@@ -1465,6 +1477,67 @@ test("cancelling chat stops a scheduled rate-limit retry", async () => {
   assert.equal((await account.json()).chatQuota.used, 0);
 });
 
+test("retry waits for confirmed refund with a fresh client, then saves one paid reply under the same IDs", async () => {
+  let failed = true;
+  let refuseRefund = false;
+  const h = createHarness({
+    initialUser: { id: "u-safe-reply", email: "retry@example.test" },
+    fetch: async () => {
+      if (failed) {
+        await new Promise((resolve) => setTimeout(resolve, refuseRefund ? 0 : 2_075));
+        return Response.json({ error: "fixture provider offline" }, { status: 503 });
+      }
+      return Response.json({ choices: [{ message: { content: "Reply to the existing message" } }] });
+    },
+    supabaseClient: (db, signal) => ({
+      ...db,
+      rpc: (name, args) => (signal?.aborted || (refuseRefund && name === "vivian_refund_chat_quota"))
+        ? Promise.resolve({ error: { message: "Fixture database timeout" } })
+        : db.rpc(name, args),
+    }),
+  });
+  const body = {
+    conversationId: randomUUID(), userMessageId: randomUUID(), assistantMessageId: randomUUID(),
+    conversationCreate: true, messages: [{ role: "user", content: "hello" }],
+  };
+  const request = (turn = body) => h.routes.chat.POST(new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(turn),
+  }));
+  const quotaUsed = async () => (await (await h.routes.account.GET(new Request("https://vivian.example/api/account"))).json()).chatQuota.used;
+  const first = await request();
+  assert.equal(first.status, 503);
+  assert.equal((await first.json()).canRetry, true);
+  assert.equal(await quotaUsed(), 0);
+  failed = false;
+  const retried = await request();
+  assert.equal(retried.status, 200);
+  assert.equal((await retried.json()).historySaved, true);
+  assert.equal(await quotaUsed(), 1);
+  assert.deepEqual(h.db.tables.messages.map((message) => message.client_message_id), [body.userMessageId, body.assistantMessageId]);
+
+  const lookup = (id) => h.routes.conversations.GET(new Request("https://vivian.example/api/conversations?id=" + body.conversationId + "&reply=" + id));
+  const stored = await lookup(body.assistantMessageId);
+  assert.equal(stored.status, 200);
+  assert.equal(stored.headers.get("cache-control"), "private, no-store");
+  assert.equal((await stored.json()).reply.id, body.assistantMessageId);
+  assert.equal((await (await lookup(body.userMessageId)).json()).reply, null);
+  assert.equal((await (await lookup(randomUUID())).json()).reply, null);
+  assert.equal((await lookup("invalid-id")).status, 400);
+
+  failed = true;
+  refuseRefund = true;
+  const unconfirmed = await request({ ...body, userMessageId: randomUUID(), assistantMessageId: randomUUID() });
+  assert.equal(unconfirmed.status, 503);
+  assert.equal((await unconfirmed.json()).canRetry, false);
+  assert.equal(await quotaUsed(), 2);
+  assert.equal(h.db.tables.messages.length, 2);
+
+  h.setUser({ id: "u-different-account", email: "other@example.test" });
+  const hidden = await lookup(body.assistantMessageId);
+  assert.equal(hidden.status, 404);
+  assert.equal((await hidden.json()).reply, undefined);
+});
+
 test("chat reports a provider timeout and refunds an unanswered turn", async () => {
   const h = createHarness({
     initialUser: { id: "u-timeout", email: "timeout@example.test" },
@@ -1475,7 +1548,9 @@ test("chat reports a provider timeout and refunds an unanswered turn", async () 
     body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }),
   }));
   assert.equal(response.status, 504);
-  assert.equal((await response.json()).code, "CHAT_TIMEOUT");
+  const failure = await response.json();
+  assert.equal(failure.code, "CHAT_TIMEOUT");
+  assert.equal(failure.canRetry, true);
   const account = await h.routes.account.GET(new Request("https://vivian.example/api/account"));
   assert.equal((await account.json()).chatQuota.used, 0);
 });

@@ -33,6 +33,18 @@ export async function fetchHistory(signal?: AbortSignal): Promise<HistoryConvers
   }
   return result;
 }
+export async function fetchSavedChatReply(conversationId: string, replyId: string, signal: AbortSignal): Promise<HistoryMessage | null> {
+  try {
+    const params = new URLSearchParams({ id: conversationId, reply: replyId });
+    const data = await requestHistory(`/api/conversations?${params}`, { signal });
+    return data.reply?.id === replyId && data.reply.from === "vivian" && typeof data.reply.text === "string" && data.reply.text.trim()
+      ? data.reply as HistoryMessage : null;
+  } catch (error) {
+    if (error instanceof HistoryRequestError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export async function appendHistory(conversation: HistoryConversation, messages: HistoryMessage[], create: boolean): Promise<void> {
   await requestHistory("/api/conversations", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: conversation.id, title: conversation.title, messages, create }) });
 }

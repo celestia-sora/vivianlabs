@@ -86,7 +86,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
           await busyGate.ready;
           return route.fulfill({
             contentType: "application/x-ndjson",
-            body: JSON.stringify({ event: "reply", status: 503, data: { code: "CHAT_UPSTREAM_BUSY", error: busyNotice, retryAfterSeconds: 12 } }) + "\n",
+            body: JSON.stringify({ event: "reply", status: 503, data: { code: "CHAT_UPSTREAM_BUSY", error: busyNotice, canRetry: true, retryAfterSeconds: 12 } }) + "\n",
           });
         }
         return route.fulfill({ json: { text: "ตอบจากพรีวิวทดสอบเท่านั้น" } });
