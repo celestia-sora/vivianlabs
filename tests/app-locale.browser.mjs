@@ -53,13 +53,13 @@ async function waitForLanguage(page, language) {
 async function checkSettings(page, language) {
   await waitForLanguage(page, language);
   const control = page.locator("[data-app-language]");
-  const trigger = control.getByRole("button", { name: language.setting, exact: true });
+  const trigger = control.getByRole("combobox", { name: language.setting, exact: true });
   await trigger.waitFor({ state: "visible" });
   assert.equal(await trigger.getAttribute("aria-haspopup"), "listbox");
   assert.match(await trigger.innerText(), new RegExp(language.native, "u"));
   const panel = page.locator(".floating-overlay.is-visible .menu-window");
   await panel.getByText(language.general, { exact: true }).first().waitFor({ state: "visible" });
-  return { control, trigger };
+  return { trigger, listbox: page.locator("[data-app-language-options]").and(page.getByRole("listbox")) };
 }
 
 async function checkTabs(page, language, active) {
@@ -131,24 +131,28 @@ test("Five UI languages persist across Settings and Chat independently of the re
     const openSettings = () => page.goto(new URL(settingsPath, base).href, { waitUntil: "domcontentloaded" });
     await openSettings();
     let current = thai;
-    let { control, trigger } = await checkSettings(page, current);
+    let { trigger, listbox } = await checkSettings(page, current);
 
     // Preserve keyboard dismissal and focus for the existing Settings select.
     await trigger.press("ArrowDown");
-    await control.getByRole("listbox").waitFor();
+    await listbox.waitFor();
+    assert.equal(await trigger.getAttribute("aria-controls"), await listbox.getAttribute("id"));
     await page.keyboard.press("Escape");
-    await control.getByRole("listbox").waitFor({ state: "hidden" });
+    await listbox.waitFor({ state: "hidden" });
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
     assert.equal(await trigger.evaluate((element) => document.activeElement === element), true);
 
     for (const next of locales) {
-      ({ control, trigger } = await checkSettings(page, current));
+      ({ trigger, listbox } = await checkSettings(page, current));
+      const replyPicker = page.locator("[data-reply-language]").getByRole("combobox");
+      assert.equal(await replyPicker.count(), 1, "General includes the separate reply-language dropdown");
       await trigger.tap();
-      const options = control.getByRole("option");
+      const options = listbox.getByRole("option");
       await options.first().waitFor();
       assert.deepEqual((await options.allInnerTexts()).map((name) => name.trim()).sort(),
         locales.map(({ native }) => native).sort(), "exactly the five native language names; Global is a reply mode only");
-      assert.equal(await control.getByRole("option", { name: current.native, exact: true }).getAttribute("aria-selected"), "true");
-      await control.getByRole("option", { name: next.native, exact: true }).tap();
+      assert.equal(await listbox.getByRole("option", { name: current.native, exact: true }).getAttribute("aria-selected"), "true");
+      await listbox.getByRole("option", { name: next.native, exact: true }).tap();
       current = next;
       await checkSettings(page, current);
       assert.deepEqual(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), [localeKey, replyKey]),
@@ -182,12 +186,16 @@ test("Five UI languages persist across Settings and Chat independently of the re
     // The converse also holds: choosing Global alters the reply preference,
     // not the current app locale, and the composer sends ordinary mixed text.
     await page.goto(new URL("/setting?panel=voice", base).href, { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /^回复语言/u }).tap();
-    const choices = page.locator(".language-sheet .language-options").getByRole("button");
+    const replyPicker = page.locator("[data-reply-language]").getByRole("combobox", { name: "回复语言", exact: true });
+    await replyPicker.tap();
+    const replyList = page.locator("[data-reply-language-options]").and(page.getByRole("listbox"));
+    await replyList.waitFor();
+    assert.equal(await replyPicker.getAttribute("aria-controls"), await replyList.getAttribute("id"));
+    const choices = replyList.getByRole("option");
     await choices.first().waitFor();
     assert.deepEqual((await choices.evaluateAll((buttons) => buttons.map((b) => b.dataset.replyLanguageOption))).sort(),
       ["en", "global", "ja", "ko", "th", "zh"]);
-    assert.equal(await choices.and(page.locator('[data-reply-language-option="en"]')).getAttribute("aria-pressed"), "true");
+    assert.equal(await choices.and(page.locator('[data-reply-language-option="en"]')).getAttribute("aria-selected"), "true");
     allowReplyWrite = true;
     const wrote = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/voice/preferences"
       && response.request().method() === "PATCH");

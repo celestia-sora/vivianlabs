@@ -98,6 +98,7 @@ import { CharacterModelChoices, CharacterStudioInspector, CharacterStudioPreview
 import { CompanionQuickTools } from "@/app/components/companion-quick-tools";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { APP_LOCALES, APP_LOCALE_NAMES, APP_LOCALE_TAGS } from "@/lib/i18n/locale";
+import { LanguageSelect } from "@/app/components/language-select";
 import { COMPANION_MESSAGES } from "@/lib/i18n/companion";
 import { InlineLoading, LoadingPage } from "@/app/components/loading-indicators";
 
@@ -137,14 +138,15 @@ const CONVERSATIONS_KEY = HISTORY_CACHE_KEY;
 function modelExpressionPreferenceKey(packageId: string, manifestPath: string): string {
   return `vivian-model-expressions:${packageId}:${manifestPath}`;
 }
-const LANGUAGE_OPTIONS: Array<{ code: SpeechLanguage; label: string; nativeName: string }> = [
-  { code: "global", label: "ทุกภาษา (จับตามที่คุย)", nativeName: "Global" },
-  { code: "th", label: "ภาษาไทย", nativeName: "TH" },
-  { code: "en", label: "ภาษาอังกฤษ", nativeName: "EN" },
-  { code: "ja", label: "ภาษาญี่ปุ่น", nativeName: "JP" },
-  { code: "ko", label: "ภาษาเกาหลี", nativeName: "KR" },
-  { code: "zh", label: "ภาษาจีน", nativeName: "CN" },
-];
+const APP_LANGUAGE_OPTIONS = APP_LOCALES.map((value) => ({ value, label: APP_LOCALE_NAMES[value] }));
+const REPLY_LANGUAGE_LABELS: Readonly<Record<SpeechLanguage, string>> = {
+  global: "ทุกภาษา",
+  th: "ภาษาไทย",
+  en: "ภาษาอังกฤษ",
+  ja: "ภาษาญี่ปุ่น",
+  ko: "ภาษาเกาหลี",
+  zh: "ภาษาจีน",
+};
 const BACKGROUNDS = { day: "/backgrounds/christmas-day-4x3.jpg", night: "/backgrounds/christmas-night-4x3.jpg" } as const;
 const PRESET_SCENE_IMAGES = Object.values(BACKGROUNDS);
 const APP_CODENAME = "None";
@@ -398,7 +400,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [characterTab, setCharacterTab] = useState<CharacterStudioTab>("outfit");
   const routePanelOpen = !isSettings && sidebarOpen && panel !== null && panel !== "character" && panel === requestedPanel;
   const characterStudio = sidebarOpen && panel === "character";
-  const [languageOpen, setLanguageOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const selectedModel: ModelKey = "Miss";
   const [modelPackages, setModelPackages] = useState<ModelPackage[]>([]);
@@ -3088,7 +3089,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     { key: "settings", label: t("ตั้งค่า"), icon: "config" },
   ];
   const accountLabel = accountEmail === "dev preview (ไม่ต้องล็อกอิน)" ? t("dev preview (ไม่ต้องล็อกอิน)") : accountEmail;
-  const currentLanguageLabel = speechLanguage === "global" ? t("ทุกภาษา") : t(LANGUAGE_OPTIONS.find((option) => option.code === speechLanguage)?.label ?? speechLanguage.toUpperCase());
+  const replyLanguageOptions = useMemo(() => (Object.keys(REPLY_LANGUAGE_LABELS) as SpeechLanguage[])
+    .map((value) => ({ value, label: t(REPLY_LANGUAGE_LABELS[value]) })), [t]);
   const panelDescriptions: Record<Panel, string> = {
     conversations: t("ดูประวัติการคุย ค้นหาแชตเก่า หรือเปิดแชตขึ้นมาคุยต่อ"),
     memories: t("ความสัมพันธ์ ความรู้สึก และสิ่งที่ Vivian จดจำเกี่ยวกับเธอ"),
@@ -3099,10 +3101,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     settings: t("โปรไฟล์คู่คุย นิสัยส่วนตัว และข้อมูลบัญชีของเธอ"),
   };
   useEffect(() => {
-    if (!sidebarOpen && !languageOpen && !infoOpen) return;
+    if (!sidebarOpen && !infoOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (languageOpen) { setLanguageOpen(false); return; }
       if (infoOpen) { setInfoOpen(false); return; }
       if (onboardingOpen || requestModalOpen || limitModalOpen) return;
       if (characterStudio) {
@@ -3113,7 +3114,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen, languageOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen, characterStudio, drawerOpen, callOpen, router]);
+  }, [sidebarOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen, characterStudio, drawerOpen, callOpen, router]);
   function connectCall() {
     setCallArmed(false);
     void unlockAudio();
@@ -3179,7 +3180,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   if (callOnly) return callOverlay;
 
   const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !characterStudio;
-  const characterBlocked = drawerOpen || callOpen || languageOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
+  const characterBlocked = drawerOpen || callOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
   const navInert = characterBlocked || preferenceDialog || characterStudio;
   const quickToolsAvailable = !isSettings && !sidebarOpen && !characterBlocked;
 
@@ -3809,8 +3810,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     title={t("ภาษาที่พูด")}
                     description={t("ใช้ภาษาเดียวกันทั้งตอนฟังเสียงและตอนตอบกลับ")}
                     descriptionBelow
-                    onClick={() => setLanguageOpen(true)}
-                    control={<><span className="tahoe-value-pill">{currentLanguageLabel}</span><ChevronRight size={16} /></>}
+                    control={<LanguageSelect kind="reply" label={t("ภาษาที่คุยกัน")} value={speechLanguage} options={replyLanguageOptions} onChange={saveLanguage} />}
                   />
                   <TahoeSettingRow
                     icon={<Mic size={17} strokeWidth={1.85} />}
@@ -3858,15 +3858,14 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     title={t("ภาษาแอป")}
                     description={t("เปลี่ยนภาษาเมนู ไม่กระทบภาษาที่ Vivian ใช้ตอบ")}
                     descriptionBelow
-                    control={<div data-app-language=""><TahoeSelect ariaLabel={t("ภาษาแอป")} value={locale} options={APP_LOCALES.map((value) => ({ value, label: APP_LOCALE_NAMES[value] }))} onChange={setLocale} /></div>}
+                    control={<LanguageSelect kind="app" label={t("ภาษาแอป")} value={locale} options={APP_LANGUAGE_OPTIONS} onChange={setLocale} />}
                   />
                   <TahoeSettingRow
                     icon={<Globe size={17} strokeWidth={1.85} />}
                     title={t("ภาษาที่คุยกัน")}
                     description={t("ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบ")}
                     descriptionBelow
-                    onClick={() => setLanguageOpen(true)}
-                    control={<><span className="tahoe-value-pill">{currentLanguageLabel}</span><ChevronRight size={16} /></>}
+                    control={<LanguageSelect kind="reply" label={t("ภาษาที่คุยกัน")} value={speechLanguage} options={replyLanguageOptions} onChange={saveLanguage} />}
                   />
                   <StorageSettings account={account} onRequestSelected={() => setRequestModalOpen(true)} />
                   <TahoeSettingRow
@@ -3895,7 +3894,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         </section>
       </div>
     </div>}
-    {languageOpen && <div className="chat-backdrop" role="presentation" onClick={() => setLanguageOpen(false)}><section className="info-sheet language-sheet" role="dialog" aria-modal="true" aria-label={t("ตั้งค่าภาษาที่คุยกัน")} onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>{t("LANGUAGE LOCK")}</small><h1>{t("ภาษาที่คุยกัน")}</h1><p>{t("ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบเลย")}</p></div><button type="button" onClick={() => setLanguageOpen(false)} aria-label={t("ปิด")}><Icon name="close"/></button></div><div className="language-options">{LANGUAGE_OPTIONS.map((option) => <button key={option.code} type="button" data-reply-language-option={option.code} aria-pressed={speechLanguage === option.code} className={speechLanguage === option.code ? "is-selected" : ""} onClick={() => { saveLanguage(option.code); setLanguageOpen(false); }}><strong>{option.nativeName}</strong><span>{t(option.label)}</span></button>)}</div></section></div>}
     {infoOpen && <div className="chat-backdrop" role="presentation" onClick={() => setInfoOpen(false)}><section className="info-sheet" role="dialog" aria-modal="true" aria-label={t("ข้อมูลแอป Vivian")} onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>{t("VIVIAN INFO")}</small><h1>{t("ข้อมูลแอป")}</h1><p>{t("สเปกกับเวอร์ชันของ Vivian ที่กำลังใช้อยู่ตอนนี้")}</p></div><button type="button" onClick={() => setInfoOpen(false)} aria-label={t("ปิด")}><Icon name="close"/></button></div><div className="info-list"><p><strong>{t("ชื่อแอป")}</strong>Vivian AI Companion</p><p><strong>{t("โค้ดเนม")}</strong>{APP_CODENAME}</p><p><strong>{t("เวอร์ชัน")}</strong>vivian 3.0.0</p><p><strong>{t("ตัวละคร")}</strong>{t("Nothing")}</p></div></section></div>}
     <UserOnboardingModal
       open={onboardingOpen}

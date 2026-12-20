@@ -1635,26 +1635,6 @@
   color: var(--vivian-accent);
 }
 
-.info-sheet .language-options button {
-  border: 1px solid var(--vivian-border);
-  background: var(--vivian-elevated);
-  color: var(--vivian-text);
-}
-
-.info-sheet .language-options button span {
-  color: var(--vivian-text-secondary);
-}
-
-.info-sheet .language-options button:hover {
-  background: var(--vivian-hover);
-}
-
-.info-sheet .language-options button.is-selected {
-  border-color: var(--vivian-accent);
-  background: rgba(185, 165, 255, 0.14);
-  box-shadow: inset 0 0 0 1px var(--vivian-accent);
-}
-
 .info-sheet .tier-request-form label,
 .info-sheet .onboarding-field-label {
   color: var(--vivian-text-secondary);
@@ -2075,7 +2055,7 @@
 }
 
 :is(.menu-window.is-rounded-settings, .companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet)
-:is(.tier-badge.is-selected, .tahoe-overview-icon, .tahoe-nav-item.is-selected, .tahoe-new-chat-btn, .floating-new-chat, .tahoe-account-avatar, .conversation-avatar, .language-options button.is-selected, .onboarding-preset-btn.is-selected, .tahoe-select-option.is-selected, .tier-request-status.is-pending) {
+:is(.tier-badge.is-selected, .tahoe-overview-icon, .tahoe-nav-item.is-selected, .tahoe-new-chat-btn, .floating-new-chat, .tahoe-account-avatar, .conversation-avatar, .onboarding-preset-btn.is-selected, .tahoe-select-option.is-selected, .tier-request-status.is-pending) {
   background: var(--vs-highlight);
   border-color: var(--vs-border);
   color: var(--vs-accent);
@@ -2609,4 +2589,57 @@
   .settings-storage-sheet[open]::backdrop {
     animation: none;
   }
+}
+
+/* Portalled language lists: use root palette tokens, not Character/Tahoe defaults. */
+.vivian-language-positioner {
+  z-index: 32; /* Above the Settings rail, below the drawer and call UI. */
+}
+
+.vivian-language-positioner[data-anchor-hidden] { visibility: hidden; }
+
+.vivian-language-popup {
+  box-sizing: border-box;
+  width: min(max(168px, var(--anchor-width, 0px)), var(--available-width, calc(100vw - 24px)));
+  overflow: hidden;
+  border: 1px solid var(--vs-border);
+  border-radius: 12px;
+  background: var(--vs-surface);
+  color: var(--vs-fg);
+  color-scheme: var(--vs-scheme);
+  font: 500 14px/1.3 var(--vs-font);
+  box-shadow: 0 12px 32px rgb(25 13 22 / 0.18);
+}
+
+.vivian-language-list {
+  box-sizing: border-box;
+  max-height: min(280px, max(0px, calc(var(--available-height, 280px) - 2px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.vivian-language-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--vs-fg);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.vivian-language-option[data-selected] { background: var(--vs-highlight); }
+
+.vivian-language-option[data-highlighted] {
+  background: var(--vs-hover);
+  outline: 2px solid var(--vs-accent);
+  outline-offset: -2px;
+}
+
+.vivian-language-check {
+  flex: 0 0 16px;
+  color: var(--vs-accent);
 }
