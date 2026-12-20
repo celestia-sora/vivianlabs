@@ -5,7 +5,7 @@ export const SERVICES = {
     writeScopes:["https://www.googleapis.com/auth/calendar.events"],
     endpoint:"https://calendarmcp.googleapis.com/mcp/v1self" },
   gmail: { name:"Gmail", page:"/integrations/workspace/gmail", scope:"https://www.googleapis.com/auth/gmail.messages.readonly",
-    writeScopes:["https://www.googleapis.com/auth/gmail.messages.readonly","https://www.googleapis.com/auth/gmail.drafts"],
+    writeScopes:["https://www.googleapis.com/auth/gmail.drafts"],
     endpoint:"https://gmailmcp.googleapis.com/mcp/v1self" },
 } as const;
 export type Product = keyof typeof SERVICES;

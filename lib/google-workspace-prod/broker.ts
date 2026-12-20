@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TOKEN, USERINFO, box, digest, duration, exactGrant, opaque, tokenString, unbox, validOpaque,
+import { TOKEN, USERINFO, box, digest, duration, exactGrant, grantScopes, opaque, tokenString, unbox, validOpaque,
   type Actor, type Config,
 } from "./policy.ts";
 import { SERVICES, callback, type Product } from "./services.ts";
@@ -10,7 +10,7 @@ export type Row={owner_id:string;flow:string;version:string;state_hash:string|nu
 type Filter=Partial<Pick<Row,"owner_id"|"flow"|"version"|"state_hash"|"browser_hash"|"session_hash"|"phase">>;
 export type Store={ putInitial(row:Row):Promise<void>; find(filter:Filter):Promise<Row|null>;
   swap(prev:Row,next:Row):Promise<boolean>; remove(filter:Filter):Promise<void> };
-export type Lease={ product:Product; ownerId:string; accessToken:string; expiresAt:number; flow:string;version:string; grantedScopes:readonly string[] };
+export type Lease={ product:Product; ownerId:string; accessToken:string; expiresAt:number; flow:string;version:string; grantedScopes:readonly string[]; providerSubjectHash:string };
 type Code="provider"|"expired"|"account"|"scope"|"reconnect"|"busy"|"offline-required"|"unavailable";
 export class WorkspaceFailure extends Error { code:Code; constructor(code:Code){super(code);this.code=code;} }
 const reject=(code:Code):never=>{throw new WorkspaceFailure(code);};
@@ -31,8 +31,9 @@ const identity=z.object({sub:z.string().regex(/^[\x21-\x7e]{1,255}$/),email:z.st
 
 export function makeBroker(c:Config,db:Store,fetcher:typeof fetch=fetch,now:()=>number=Date.now){
   const scope=SERVICES[c.product].scope;
+  const scopes=grantScopes(c);
   const cb=callback(c.product);
-  const context=(r:Row)=>JSON.stringify(["vivian-workspace-v1",c.product,c.mode,cb,c.clientId,c.email,scope,r.owner_id,r.flow,r.version,
+  const context=(r:Row)=>JSON.stringify([c.grant==="write"?"vivian-workspace-write-v1":"vivian-workspace-v1",c.product,c.mode,cb,c.clientId,c.email,c.grant==="write"?scopes:scope,r.owner_id,r.flow,r.version,
     r.state_hash,r.browser_hash,r.session_hash,r.phase,r.deadline]);
   const seal=(r:Row,plain:unknown):Row=>({...r,sealed:box(c.key,context(r),plain)});
   const open=(r:Row)=>unbox(c.key,context(r),r.sealed);
@@ -49,7 +50,7 @@ export function makeBroker(c:Config,db:Store,fetcher:typeof fetch=fetch,now:()=>
     return id.data.sub;
   }
   function info(r:Row,s:Stored):Lease {
-    return {product:c.product,ownerId:r.owner_id,accessToken:s.access,expiresAt:s.accessUntil,flow:r.flow,version:r.version,grantedScopes:[scope]};
+    return {product:c.product,ownerId:r.owner_id,accessToken:s.access,expiresAt:s.accessUntil,flow:r.flow,version:r.version,grantedScopes:scopes,providerSubjectHash:digest(s.sub)};
   }
   async function start(a:Actor) {
     const binder=opaque(),state=opaque(),verifier=opaque(),flow=opaque();
@@ -57,7 +58,7 @@ export function makeBroker(c:Config,db:Store,fetcher:typeof fetch=fetch,now:()=>
       phase:"pending",deadline:now()+TX,sealed:""}, {verifier}));
     const url=new URL("https://accounts.google.com/o/oauth2/v2/auth");
     url.search=new URLSearchParams({
-      client_id:c.clientId,redirect_uri:cb,response_type:"code",scope:["openid","email",scope].join(" "),
+      client_id:c.clientId,redirect_uri:cb,response_type:"code",scope:["openid","email",...scopes].join(" "),
       access_type:"offline",include_granted_scopes:"false",code_challenge:digest(verifier),code_challenge_method:"S256",
       state,login_hint:c.email,prompt:"select_account consent",
     }).toString();
@@ -91,7 +92,7 @@ export function makeBroker(c:Config,db:Store,fetcher:typeof fetch=fetch,now:()=>
       const token=tokenResponse.safeParse(await raw.json());
       if(!token.success) return reject("provider");
       const t=token.data;
-      if(!exactGrant(c.product,t.scope)) return reject("scope");
+      if(!exactGrant(c.product,t.scope,scopes)) return reject("scope");
       if(!t.refresh_token) return reject("offline-required");
       const sub=await verify(t.access_token);
       if(row.deadline<=now()) return reject("expired");
@@ -135,7 +136,7 @@ export function makeBroker(c:Config,db:Store,fetcher:typeof fetch=fetch,now:()=>
       if(!token.success) return reject("unavailable");
       const t=token.data;
       // If omitted on refresh, the original exact verified grant still applies.
-      if(t.scope!==undefined && !exactGrant(c.product,t.scope)) return reject("scope");
+      if(t.scope!==undefined && !exactGrant(c.product,t.scope,scopes)) return reject("scope");
       const reported=t.refresh_token_expires_in ? issuedAt+t.refresh_token_expires_in*1000 : null;
       const refreshUntil=s.refreshUntil===null ? reported : reported===null ? s.refreshUntil : Math.min(s.refreshUntil,reported);
       // If the provider rotates the refresh credential, preserve it for a safe retry after a temporary

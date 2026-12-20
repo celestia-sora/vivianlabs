@@ -12,7 +12,8 @@ const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ownerIdPattern=/^[A-Za-z0-9_-]{1,128}$/;
 
 export type OAuthMode="testing"|"personal";
-export type Config={product:Product;mode:OAuthMode;email:string;clientId:string;secret:string;key:Buffer;mayPlanWrites:boolean};
+export type GrantKind="read"|"write";
+export type Config={product:Product;mode:OAuthMode;grant:GrantKind;email:string;clientId:string;secret:string;key:Buffer;mayPlanWrites:boolean};
 export type Actor={id:string;session:string};
 type User = { id:string; email?:string|null; email_confirmed_at?:string|null; is_anonymous?:boolean };
 const prefix=(product:Product)=>"VIVIAN_GOOGLE_"+product.toUpperCase()+"_";
@@ -38,7 +39,7 @@ export function config(product:Product,env:Record<string,string|undefined>=proce
      foreignIds.includes(clientId) || foreignSecrets.includes(secret) || value===env[other+"VAULT_KEY"] || value===env.VIVIAN_TASKS_VAULT_KEY) return null;
   const key=Buffer.from(value,"base64");
   if(key.length!==32 || key.toString("base64")!==value) return null;
-  return {product,mode,email,clientId,secret,key,mayPlanWrites:env[here+"WRITES_ENABLED"]==="1"};
+  return {product,mode,grant:"read",email,clientId,secret,key,mayPlanWrites:env[here+"WRITES_ENABLED"]==="1"};
 }
 export function verifiedOwner(c:Config,user:User,sessionToken:string):Actor|null {
   if(!ownerIdPattern.test(user.id) || user.id==="dev-local-preview" || user.is_anonymous ||
@@ -46,9 +47,9 @@ export function verifiedOwner(c:Config,user:User,sessionToken:string):Actor|null
      user.email?.trim().toLowerCase()!==c.email || !sessionToken || sessionToken==="dev-bypass") return null;
   return {id:user.id,session:digest(sessionToken)};
 }
-export const cookieName = (product:Product) => "__Host-vivian-google-"+product;
-export function readCookie(headers:Headers,product:Product) {
-  const name=cookieName(product)+"=";
+export const cookieName = (product:Product,grant:GrantKind="read") => "__Host-vivian-google-"+product+(grant==="write"?"-write":"");
+export function readCookie(headers:Headers,product:Product,grant:GrantKind="read") {
+  const name=cookieName(product,grant)+"=";
   const parts=(headers.get("cookie") ?? "").split(";").map((s)=>s.trim()).filter((s)=>s.startsWith(name));
   if(parts.length!==1) return "";
   const value=parts[0].slice(name.length);
@@ -60,9 +61,15 @@ export function sameHost(req:Request,callbackRequest=false) {
   if(callbackRequest) return req.method==="GET" && (!origin || origin===ORIGIN) && (!mode || mode==="navigate");
   return req.method==="POST" && origin===ORIGIN && (!site || site==="same-origin");
 }
-export function exactGrant(product:Product,input:unknown) {
+export function writeConfig(c:Config,env:Record<string,string|undefined>=process.env):Config|null {
+  return c.mayPlanWrites && env.VIVIAN_GOOGLE_WORKSPACE_WRITES_ENABLED==="1" ? {...c,grant:"write"} : null;
+}
+export function grantScopes(c:Pick<Config,"product"|"grant">):readonly string[] {
+  return c.grant==="write" ? SERVICES[c.product].writeScopes : [SERVICES[c.product].scope];
+}
+export function exactGrant(product:Product,input:unknown,provider:readonly string[]=[SERVICES[product].scope]) {
   if(typeof input!=="string" || input.length>1024) return false;
-  const expected=["openid","email",SERVICES[product].scope];
+  const expected=["openid","email",...provider];
   const seen=new Set(input.trim().split(/\s+/).map((s)=>s==="https://www.googleapis.com/auth/userinfo.email"?"email":s));
   return seen.size===expected.length && expected.every((s)=>seen.has(s));
 }
