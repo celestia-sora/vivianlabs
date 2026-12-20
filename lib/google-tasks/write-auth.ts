@@ -11,7 +11,13 @@ const tokenEndpoint="https://oauth2.googleapis.com/token";
 const opaquePattern=/^[\w-]{43}$/;
 const tokenPattern=/^[A-Za-z0-9._~+/=-]{8,4096}$/;
 const identityPattern=/^[\x21-\x7e]{1,255}$/;
-const SEVEN_DAYS=7*86400000, LOCK=15_000, NETWORK_TIMEOUT=6000;
+const LIMIT={testing:7*86400000,personal:90*86400000}, LOCK=15_000, NETWORK_TIMEOUT=6000;
+export type WriteMode=keyof typeof LIMIT;
+export function writeMode(c:Config,env:Record<string,string|undefined>=process.env):WriteMode|null{
+  if(env.VIVIAN_TASKS_OAUTH_PERSONAL_MODE!=="1")return "testing";
+  // No Personal fallback to Testing credentials, even if this module is used with an older base config.
+  return c.clientId===env.VIVIAN_TASKS_PERSONAL_CLIENT_ID&&c.secret===env.VIVIAN_TASKS_PERSONAL_CLIENT_SECRET?"personal":null;
+}
 const credential=(v:unknown):v is string=>typeof v==="string"&&tokenPattern.test(v);
 type Secret={v:2;access:string;accessAt:number;refresh:string;sub:string;scope:typeof WRITE_SCOPE;waitUntil:number};
 function accessAt(t:Record<string,unknown>,at:number){
@@ -23,13 +29,13 @@ function grantExpiry(t:Record<string,unknown>,at:number,limit:number){
   if(!Object.hasOwn(t,"refresh_token_expires_in"))return limit;
   const sec=t.refresh_token_expires_in;
   if(typeof sec!=="number"||!Number.isSafeInteger(sec)||sec<1)return fail("provider");
-  return Math.min(limit,at+Math.min(sec,604800)*1000);
+  return Math.min(limit,at+Math.min(sec,90*86400)*1000);
 }
 const options=()=>({redirect:"error",cache:"no-store",signal:AbortSignal.timeout(6000)} as const);
 const fail=(code:string):never=>{throw new Failure(code);};
 export type Grant={ownerId:string;txn:string;expiresAt:number;accessToken:string;grantedScopes:readonly [typeof WRITE_SCOPE]};
 type Read={ownerId:string;accessToken:string;expiresAt:number;grantedScopes:readonly string[]};
-const purpose=(c:Config,id:string)=>"tasks-write-grant-v1:"+hash(JSON.stringify([id,c.clientId]));
+const purpose=(id:string)=>"tasks-write-grant-v1:"+hash(id);
 export const taskWriteJournalOwner=(id:string)=>"tasks-write-journal-v1:"+hash(id);
 
 export function writeCookie(req:Request) {
@@ -43,9 +49,9 @@ export function isExactWriteGrant(scope:unknown) {
   const list=new Set(scope.trim().split(/\s+/).map(s=>s==="https://www.googleapis.com/auth/userinfo.email"?"email":s));
   return list.size===WRITE_SCOPES.length&&WRITE_SCOPES.every(s=>list.has(s));
 }
-export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Date.now) {
+export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Date.now, mode=writeMode(c)) {
   const nowExpiry=(r:Row)=>Date.parse(r.expires_at)>now()+5000;
-  const ctx=(r:Row)=>JSON.stringify(["google-tasks-write-grant-v1",CALLBACK,c.clientId,c.email,r.owner_id,r.txn,r.session_hash,r.browser_hash,r.phase,Date.parse(r.expires_at)]);
+  const ctx=(r:Row)=>JSON.stringify(["google-tasks-write-grant-v1",mode,CALLBACK,c.clientId,c.email,r.owner_id,r.txn,r.session_hash,r.browser_hash,r.phase,Date.parse(r.expires_at)]);
   const boxed=(r:Row,payload:unknown)=>({...r,box:seal(c,ctx(r),JSON.stringify(payload))});
   const unpack=(r:Row)=>JSON.parse(open(c,ctx(r),r.box));
   async function subject(accessToken:string) {
@@ -58,11 +64,11 @@ export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Dat
     return id.sub as string;
   }
   async function start(a:Actor,read:Read|null) {
-    if(!read||read.ownerId!==a.id||read.expiresAt<=now()+5000||read.grantedScopes.length!==1||
+    if(!mode||!read||read.ownerId!==a.id||read.expiresAt<=now()+5000||read.grantedScopes.length!==1||
        !exactGrant(["openid","email",read.grantedScopes[0]].join(" ")))return fail("connect-read-first");
     const expectedSub=await subject(read.accessToken);
     const binder=opaque(),state=opaque(),verifier=opaque();
-    const row:Row={owner_id:purpose(c,a.id),txn:hash(state),browser_hash:hash(binder),session_hash:a.session,
+    const row:Row={owner_id:purpose(a.id),txn:hash(state),browser_hash:hash(binder),session_hash:a.session,
       phase:"pending",expires_at:new Date(now()+10*60000).toISOString(),box:""};
     await db.put(boxed(row,{verifier,expectedSub}));
     const url=new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -74,7 +80,7 @@ export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Dat
   // Return null for a non-write callback; central dispatcher may then try the read binder.
   async function returned(q:URLSearchParams,binder:string):Promise<boolean|null>{
     const state=q.get("state")??"";
-    if(!opaquePattern.test(binder)||q.getAll("state").length!==1||!opaquePattern.test(state))return null;
+    if(!mode||!opaquePattern.test(binder)||q.getAll("state").length!==1||!opaquePattern.test(state))return null;
     const row=await db.find({txn:hash(state),browser_hash:hash(binder),phase:"pending"});
     if(!row?.owner_id.startsWith("tasks-write-grant-v1:"))return null;
     if(!nowExpiry(row))return false;
@@ -86,8 +92,8 @@ export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Dat
     return db.advance(row,boxed({...row,phase:"returned"},{...raw,code}));
   }
   async function finish(a:Actor,binder:string) {
-    if(!opaquePattern.test(binder))return fail("expired");
-    const row=await db.find({owner_id:purpose(c,a.id),session_hash:a.session,browser_hash:hash(binder),phase:"returned"});
+    if(!mode||!opaquePattern.test(binder))return fail("expired");
+    const row=await db.find({owner_id:purpose(a.id),session_hash:a.session,browser_hash:hash(binder),phase:"returned"});
     if(!row||!nowExpiry(row))return fail("expired");
     const raw=unpack(row);
     if(!opaquePattern.test(raw?.verifier)||typeof raw.code!=="string"||!identityPattern.test(raw.expectedSub))return fail("expired");
@@ -103,7 +109,7 @@ export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Dat
       if(!t||!isExactWriteGrant(t.scope))return fail("scope");
       const accessExpiry=accessAt(t,issued);
       if(!credential(t.refresh_token))return fail("consent");
-      const deadline=grantExpiry(t,issued,issued+SEVEN_DAYS);
+      const deadline=grantExpiry(t,issued,issued+LIMIT[mode]);
       const sub=await subject(t.access_token);
       if(sub!==raw.expectedSub)return fail("account");
       if(!nowExpiry(row)||deadline<=now()+5000)return fail("expired");
@@ -115,11 +121,12 @@ export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Dat
   }
   const rowKey=(r:Row)=>({owner_id:r.owner_id,txn:r.txn,phase:r.phase});
   async function persisted(a:Actor){
-    const r=await db.find({owner_id:purpose(c,a.id),phase:"lease"});
+    if(!mode)return null;
+    const r=await db.find({owner_id:purpose(a.id),phase:"lease"});
     if(!r)return null;
     if(!nowExpiry(r)){await db.remove(rowKey(r));return null;}
     let p:Secret;
-    try{p=unpack(r);}catch{return null;}
+    try{p=unpack(r);}catch{await db.remove(rowKey(r));return null;}
     if(p?.v!==2||p.scope!==WRITE_SCOPE||!credential(p.access)||!credential(p.refresh)||
        typeof p.sub!=="string"||!identityPattern.test(p.sub)||!Number.isSafeInteger(p.accessAt)||!Number.isSafeInteger(p.waitUntil))return null;
     return {r,p};
@@ -160,10 +167,10 @@ export function writeOAuth(c:Config,db:Store,fetcher:typeof fetch=fetch, now=Dat
     return project(a,released,updated);
   }
   async function current(a:Actor,txn:string) {
-    const r=await db.find({owner_id:purpose(c,a.id),txn,phase:"lease"});
+    const r=await db.find({owner_id:purpose(a.id),txn,phase:"lease"});
     return !!r&&nowExpiry(r);
   }
   // Disconnecting the main integration also drops the known owner's separate recent write grant.
-  const disconnect=(a:Actor)=>db.remove({owner_id:purpose(c,a.id)});
+  const disconnect=(a:Actor)=>db.remove({owner_id:purpose(a.id)});
   return {start,returned,finish,status,lease,current,disconnect};
 }

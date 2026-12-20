@@ -1,6 +1,6 @@
 import {notFound} from "next/navigation";
 import {config} from "@/lib/google-tasks/policy";
-import {writeEnabled} from "@/lib/google-tasks/write-auth";
+import {writeEnabled,writeMode} from "@/lib/google-tasks/write-auth";
 import {ScheduleTasks} from "./schedule";
 
 export const dynamic="force-dynamic";

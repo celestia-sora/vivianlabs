@@ -4,7 +4,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { broker, Failure } from "@/lib/google-tasks/broker";
 import { config, owner, safeRequest } from "@/lib/google-tasks/policy";
 import { taskStore } from "@/lib/google-tasks/store";
-import { writeCookie,writeEnabled,writeOAuth,WRITE_COOKIE } from "@/lib/google-tasks/write-auth";
+import { writeCookie,writeEnabled,writeMode,writeOAuth,WRITE_COOKIE } from "@/lib/google-tasks/write-auth";
 import { writeWorkflow } from "@/lib/google-tasks/write-workflow";
 import { writeJournal } from "@/lib/google-tasks/write-store";
 
@@ -33,7 +33,7 @@ async function smallJson(req:Request) {
 }
 export async function POST(req:Request,ctx:Ctx){
   const c=config(),{action}=await ctx.params;
-  if(!c||!writeEnabled()||!actions.has(action))return json({code:"NOT_AVAILABLE"},404);
+  if(!c||!writeEnabled()||!writeMode(c)||!actions.has(action))return json({code:"NOT_AVAILABLE"},404);
   if(!safeRequest(req)||new URL(req.url).searchParams.size)return json({code:"DENIED"},403);
   const auth=await requireAuthorizedUser(req);
   if(auth.denied)return auth.denied;

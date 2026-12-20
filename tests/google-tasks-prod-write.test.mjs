@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
 import {test} from "node:test";
 import {CALLBACK,hash,SCOPE} from "../lib/google-tasks/policy.ts";
-import {isExactWriteGrant,writeOAuth,WRITE_SCOPE,WRITE_SCOPES,taskWriteJournalOwner,writeCookie} from "../lib/google-tasks/write-auth.ts";
+import {isExactWriteGrant,writeOAuth,writeMode,WRITE_SCOPE,WRITE_SCOPES,taskWriteJournalOwner,writeCookie} from "../lib/google-tasks/write-auth.ts";
 import {writeWorkflow} from "../lib/google-tasks/write-workflow.ts";
 const config={email:"owner@example.test",clientId:"fixture-client.apps.googleusercontent.com",secret:"synthetic-only-secret",key:randomBytes(32)};
 const actor={id:"fixture-owner",session:hash("active-session")};
@@ -210,4 +210,25 @@ test("write grant renews only on demand, with one CAS claim; no wider or longer 
  now+=3600_001;bad=true;await assert.rejects(first.lease(actor),/reconnect/);assert.equal(await second.status(actor),false);
  bad=false;const reopened=await consent(first,{...read,expiresAt:now+3600000});await first.finish(actor,reopened.binder);
  now+=3600_001;revoked=true;await assert.rejects(first.lease(actor),/reconnect/);assert.equal(await first.status(actor),false);
+});
+
+test("Personal selects explicit separate OAuth credentials and a 90-day ceiling, never reuses Testing",async()=>{
+ const personal={...config,clientId:"personal-demo.apps.googleusercontent.com",secret:"personal-synthetic-secret"};
+ const env={VIVIAN_TASKS_OAUTH_PERSONAL_MODE:"1",VIVIAN_TASKS_PERSONAL_CLIENT_ID:personal.clientId,VIVIAN_TASKS_PERSONAL_CLIENT_SECRET:personal.secret};
+ assert.equal(writeMode(config,env),null);
+ assert.equal(writeMode(personal,env),"personal");
+ assert.equal(writeMode(config,{}),"testing");
+ const db=vault(), now=Date.now(), original=writeOAuth(config,db,oauth(),()=>now,"testing");
+ const old=await consent(original);await original.finish(actor,old.binder);assert.ok(await original.status(actor));
+ const personalBroker=writeOAuth(personal,db,oauth(),()=>now,"personal");
+ assert.equal(await personalBroker.status(actor),false);
+ assert.equal(await original.status(actor),false); // cannot revive the old cached grant after checking the new mode
+ const connected=await consent(personalBroker);await personalBroker.finish(actor,connected.binder);
+ assert.equal(Date.parse([...db.rows.values()][0].expires_at),now+90*86400_000);
+ const capDb=vault();
+ const cap=writeOAuth(personal,capDb,async (url,opts)=>{
+   const r=await oauth()(url,opts);
+   return url==="https://oauth2.googleapis.com/token"?wire({...await r.json(),refresh_token_expires_in:86400}):r;
+ },()=>now,"personal");
+ const shorter=await consent(cap);await cap.finish(actor,shorter.binder);assert.ok(await cap.lease(actor));assert.equal(Date.parse([...capDb.rows.values()][0].expires_at),now+86400_000);
 });
