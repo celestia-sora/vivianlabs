@@ -41,3 +41,16 @@ test('upstream rejection, network failure and invalid JSON remain controlled err
  assert.equal((await handler(async()=>new Response('not json'))()).status,504);
  const empty=await handler(async()=>Response.json({}))();assert.deepEqual(await empty.json(),{text:''});
 });
+
+test('Global keeps multilingual transcripts; five fixed modes send their own speech hint', async () => {
+ const mixed='วันนี้ปล่อย build ไหม？ あとでテストしよう';
+ for (const language of ['global','th','en','ja','ko','zh']) {
+  const call=handler(async (_url, {body}) => {
+   assert.equal(body.get('language_code'), language === 'global' ? null : language);
+   return Response.json({text: mixed});
+  });
+  const res=await call(language);
+  assert.equal(res.status,200);
+  assert.deepEqual(await res.json(),{text:mixed});
+ }
+});

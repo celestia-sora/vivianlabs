@@ -221,3 +221,8 @@ test("standalone non-verbal tags are valid TTS content, not empty speech", () =>
   assert.equal(hasStandaloneAudioEventTag("[playful]"), false);
   assert.equal(hasStandaloneAudioEventTag("[laughs] สวัสดี"), false);
 });
+
+test("Global doesn't Thai-localize numbers in mixed speech but still reads all-Thai numbers", () => {
+  assert.equal(speechText("โอเค season 2 พร้อมไหม どう？", "global"), "โอเค season 2 พร้อมไหม どう？");
+  assert.equal(speechTextWithAudioTags("[playful] อีก 15 นาที", "global"), "[playful] อีก สิบห้า นาที");
+});

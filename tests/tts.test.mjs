@@ -133,3 +133,14 @@ test("actual ElevenLabs payload preserves tags from multiple v4 categories with 
   assert.deepEqual(fixture.voiceLookups, [{ reqVoiceId: undefined, userId: "user-tts-1" }]);
   assert.equal(text, "(กอดอก) [tired] ราคา 1,250 บาท [chuckling] ลด 15% [whispering] ด- ด- เดี๋ยว! [keyboard typing]");
 });
+
+test("Global sends mixed Thai, English and Japanese to the voice without forcing a language", async () => {
+  const text = "[playful] ได้เลย season 2 はまだだよ";
+  const fixture = handler(async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(Object.hasOwn(body, "language_code"), false);
+    assert.deepEqual(body.inputs, [{ text, voice_id: "fixture-voice" }]);
+    return new Response(new Uint8Array([73, 68, 51]));
+  }, null, { text, language: "global" });
+  assert.equal((await fixture.post()).status, 200);
+});

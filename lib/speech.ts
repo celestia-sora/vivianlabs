@@ -183,6 +183,30 @@ export function thaiSpeechNumbers(value: string): string {
     .replace(/\uE000([\uE100-\uF8FF])\uE001/g, (_match, index: string) => identifiers[index.charCodeAt(0) - 0xE100]);
 }
 
+function globalSpeechNumbers(text: string): string {
+  // Keep model-specific number readings in foreign-language phrases (season 2,
+  // 第3話). Normalize Thai portions without treating one Thai word as a lock
+  // over the entire utterance. Audio-tag placeholders are opaque separators.
+  const foreign = /(?:\uE000[LM][\uE100-\uF8FF]\uE001|(?:(?!\p{Script=Thai})\p{L})[\p{M}\d]*)/gu;
+  if (!/\p{Script=Thai}/u.test(text)) return text;
+  let result = "", cursor = 0;
+  for (const token of text.matchAll(foreign)) {
+    const start = token.index!;
+    const span = text.slice(cursor, start);
+    result += format(span, cursor === 0) + token[0];
+    cursor = start + token[0].length;
+  }
+  return result + format(text.slice(cursor), cursor === 0);
+
+  function format(span: string, initial: boolean): string {
+    const thai = span.search(/\p{Script=Thai}/u);
+    if (thai < 0) return span;
+    // After a foreign word, neutral material before the next Thai word belongs
+    // to that word (e.g. “season 2 พร้อมไหม”). Keep its digits untouched.
+    return initial ? thaiSpeechNumbers(span) : span.slice(0, thai) + thaiSpeechNumbers(span.slice(thai));
+  }
+}
+
 function prepareSpeechText(value: string, language: string, preserveAudioTags: boolean): string {
   const tags: string[] = [];
   const laughterTokens: string[] = [];
@@ -222,7 +246,7 @@ function prepareSpeechText(value: string, language: string, preserveAudioTags: b
     .replace(/\.{3,}|…+/g, "…")
     .replace(/\s+/g, " ")
     .trim());
-  const spoken = language === "th" || (language === "global" && /[ก-๙]/u.test(cleaned)) ? thaiSpeechNumbers(cleaned) : cleaned;
+  const spoken = language === "th" ? thaiSpeechNumbers(cleaned) : language === "global" ? globalSpeechNumbers(cleaned) : cleaned;
   if (!preserveAudioTags) return spoken;
   return spoken
     .replace(/\uE000L([\uE100-\uF8FF])\uE001/gu, (_match, index: string) => laughterTokens[index.charCodeAt(0) - 0xE100] ?? "")
