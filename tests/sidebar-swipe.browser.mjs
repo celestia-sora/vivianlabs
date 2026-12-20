@@ -323,6 +323,13 @@ test("iPad-size WebKit dark: the pressed/swiped face does not shrink or expose r
     // Move far enough to expose both Pin and part of Delete on the same lane.
     await f.page.mouse.move(p.x - 94, p.y, { steps: 5 });
     await f.page.waitForFunction(key => document.querySelector('[data-chat-id="' + key + '"]')?.hasAttribute("data-dragging"), thread.id);
+    // WebKit posts the mouse moves before React has painted the final drag
+    // lane; data-dragging only proves the first move was processed.
+    await f.page.waitForFunction(({ key, expected }) => {
+      const row = document.querySelector('[data-chat-id="' + key + '"]');
+      const face = row?.querySelector(".vs-chat-item");
+      return face && Math.abs(face.getBoundingClientRect().left - row.getBoundingClientRect().left - expected) < 2;
+    }, { key: thread.id, expected: original.offset - 94 }, { timeout: 3000 });
     const { offset, width } = await dimensions();
     assert.ok(Math.abs(width - original.width) < 1, "pressed style must not scale the draggable face: " + JSON.stringify({ original, offset, width }));
     assert.ok(Math.abs(offset - original.offset + 94) < 2, "held row face follows the drag instead of jumping");

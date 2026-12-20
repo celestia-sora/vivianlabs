@@ -91,10 +91,11 @@ test("Five UI languages persist across Settings and Chat independently of the re
       localStorage.setItem("vivian_auth_token", "app-locale-test-only");
       if (!localStorage.getItem(replyKey)) localStorage.setItem(replyKey, lockedReply);
     }, { replyKey, lockedReply });
+    await context.routeWebSocket("**/*", (socket) => socket.close());
     await context.route("**/*", (route) => {
       const request = route.request(), url = new URL(request.url()), method = request.method();
       if (url.origin !== base.origin) return route.abort();
-      if (!url.pathname.startsWith("/api/")) return method === "GET" ? route.continue() : route.abort();
+      if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return method === "GET" ? route.continue() : route.abort();
       // No API request, including unknown routes and mutations, reaches the server.
       if (url.pathname === "/api/voice/preferences") {
         if (method === "GET") return route.fulfill({ json: { speechLanguage: replyMode } });
