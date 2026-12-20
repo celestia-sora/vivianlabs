@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Brain, Cloud, History, Image as ImageIcon, Phone, Pin, Search, Settings, Shirt, SlidersHorizontal, Volume2, X } from "lucide-react";
+import { getAuthToken } from "@/lib/auth/fetch";
 import Shell, { useShell } from "./shell";
 import { hapticFeedback } from "@/lib/haptics";
 import { useVivianLocale } from "@/lib/i18n/client";
@@ -23,7 +24,17 @@ const CARDS = [
 const PIN_KEY = "vivian-pinned-cards";
 const HOLD_MS = 500;
 
-function MoreView() {
+function MoreView({ tasksPilot }: { tasksPilot: boolean }) {
+  const [hasTasks, setHasTasks] = useState(false);
+  useEffect(() => {
+    if (!tasksPilot) return;
+    const token = getAuthToken();
+    if (!token) return;
+    const controller = new AbortController();
+    void fetch("/api/google/tasks/available", {method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal})
+      .then(r=>r.ok?r.json():null).then(v=>{if(!controller.signal.aborted && v?.available===true)setHasTasks(true);}).catch(()=>{});
+    return () => controller.abort();
+  }, [tasksPilot]);
   const { t } = useVivianLocale(SHELL_MESSAGES);
   const router = useRouter();
   const { canCall, startCall } = useShell();
@@ -94,6 +105,10 @@ function MoreView() {
       <div className="vs-more">
         <h1 className="sr-only">{t("เครื่องมือ Vivian")}</h1>
         <div className="vs-cards">
+          {hasTasks && (!query || "google tasks".includes(query.toLowerCase())) &&
+            <button type="button" className="vs-card" onClick={()=>router.push("/integrations/google-tasks")}>
+              <span className="vs-card-label">Google Tasks</span><span className="vs-card-icon"><Cloud size={20}/></span>
+            </button>}
           {filteredCards.map(({ key, label, Icon }) => {
             const isPinned = pinned.includes(key);
             return (
@@ -135,14 +150,14 @@ function MoreView() {
             );
           })}
         </div>
-        {!filteredCards.length && <p className="vs-more-empty" role="status">{t("ไม่พบเมนูที่ตรงกับคำค้น")}</p>}
+        {!filteredCards.length && !(hasTasks && "google tasks".includes(query.toLowerCase())) && <p className="vs-more-empty" role="status">{t("ไม่พบเมนูที่ตรงกับคำค้น")}</p>}
       </div>
     </>
   );
 }
 
-export default function MorePage() {
+export default function MorePage({tasksPilot=false}: {tasksPilot?:boolean}) {
   const { t } = useVivianLocale(SHELL_MESSAGES);
   const router = useRouter();
-  return <Shell title={<><span className="vs-more-title-mobile">{t("Hold to pin")}</span><span className="vs-more-title-wide">{t("เครื่องมือ")}</span></>} right={<button type="button" className="vs-round" aria-label={t("Settings")} onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView /></Shell>;
+  return <Shell title={<><span className="vs-more-title-mobile">{t("Hold to pin")}</span><span className="vs-more-title-wide">{t("เครื่องมือ")}</span></>} right={<button type="button" className="vs-round" aria-label={t("Settings")} onClick={() => router.push("/setting")}><Settings size={23} aria-hidden="true" /></button>}><MoreView tasksPilot={tasksPilot} /></Shell>;
 }
