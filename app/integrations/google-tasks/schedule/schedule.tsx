@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
+import { notifyVivianAndroid } from "@/lib/vivian-android";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { TaskEditor, type Row } from "./task-editor";
 import styles from "../tasks.module.css";
@@ -19,6 +20,7 @@ export function ScheduleTasks({personal}:{personal:boolean}){
     try {
       const token=getAuthToken();
       if(!token){setNotice("login");return;}
+      if(action==="start" && notifyVivianAndroid("browser-connect"))return;
       const r=await fetch(base+action,{method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+token},redirect:"error"});
       const data=await r.json();
       if(!r.ok){

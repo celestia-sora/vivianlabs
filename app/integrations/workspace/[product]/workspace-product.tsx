@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PluginsBackLink } from "@/app/components/plugins-entry";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
+import { notifyVivianAndroid } from "@/lib/vivian-android";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { defaultCalendarRange, normalizeCalendarZone, type CalendarRange, type CalendarWindow } from "@/lib/google-workspace-prod/calendar-range";
 import { SERVICES,type Product } from "@/lib/google-workspace-prod/services";
@@ -45,6 +46,7 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
     setNotice(null);setWorking(true);
     try {
       const token=getAuthToken();if(!token){setNotice("login");return;}
+      if(action==="start" && notifyVivianAndroid("browser-connect"))return;
       const fetchState=(next:string)=>{
         const ranged=product==="calendar" && next==="read";
         return fetch("/api/google/workspace/"+product+"/"+next,{

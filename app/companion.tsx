@@ -95,6 +95,7 @@ import { BottomTabs, Sidebar, SidebarButton, useChatDestination } from "./shell/
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
+import { notifyVivianAndroid } from "@/lib/vivian-android";
 import { CharacterModelChoices, CharacterStudioInspector, CharacterStudioPreview, type CharacterStudioTab } from "@/app/components/character-studio";
 import { CompanionQuickTools } from "@/app/components/companion-quick-tools";
 import { useVivianLocale } from "@/lib/i18n/client";
@@ -2773,6 +2774,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     if (cameraActive) {
       stopCamera();
     } else {
+      try {
+        if (notifyVivianAndroid("camera")) return;
+      } catch {
+        setErrorNotice("ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์ของกล้อง");
+        return;
+      }
       await startCamera();
     }
   }
