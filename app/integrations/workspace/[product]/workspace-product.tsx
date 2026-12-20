@@ -7,6 +7,7 @@ import { useVivianLocale } from "@/lib/i18n/client";
 import { SERVICES,type Product } from "@/lib/google-workspace-prod/services";
 import styles from "../../google-tasks/tasks.module.css";
 import WorkspaceWrite from "./workspace-write";
+import GmailSend from "./gmail-send";
 
 type Row={id:string;title:string;date?:string;start?:string;end?:string};
 type Notice="busy"|"cancelled"|"denied"|"fail"|"login"|"reconnect";
@@ -66,7 +67,7 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
   useEffect(()=>{
     if(once.current)return;once.current=true;
     const oauth=new URL(window.location.href).searchParams.get("oauth");
-    if(oauth && oauth!=="write-finish")history.replaceState(null,"",service.page);
+    if(oauth && oauth!=="write-finish" && oauth!=="send-finish")history.replaceState(null,"",service.page);
     queueMicrotask(()=>{
       if(oauth==="cancelled"){setNotice("cancelled");setWorking(false);}else void run(oauth==="finish"?"finish":"status");
     });
@@ -85,5 +86,6 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
       {(item.start??item.date)&&<small>{item.start??item.date}{item.end?" · "+item.end:""}</small>}</li>)}</ul>:items&&<p>{label(labels.empty)}</p>}
     {items&&more&&<p>{label(labels.more)}</p>}
     <WorkspaceWrite product={product} events={items??[]} onEventSaved={()=>void run("read")}/>
+    {product==="gmail"&&<GmailSend/>}
   </main>;
 }

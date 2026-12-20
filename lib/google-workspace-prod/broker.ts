@@ -33,7 +33,7 @@ export function makeBroker(c:Config,db:Store,fetcher:typeof fetch=fetch,now:()=>
   const scope=SERVICES[c.product].scope;
   const scopes=grantScopes(c);
   const cb=callback(c.product);
-  const context=(r:Row)=>JSON.stringify([c.grant==="write"?"vivian-workspace-write-v1":"vivian-workspace-v1",c.product,c.mode,cb,c.clientId,c.email,c.grant==="write"?scopes:scope,r.owner_id,r.flow,r.version,
+  const context=(r:Row)=>JSON.stringify([c.grant==="read"?"vivian-workspace-v1":"vivian-workspace-"+c.grant+"-v1",c.product,c.mode,cb,c.clientId,c.email,c.grant==="read"?scope:scopes,r.owner_id,r.flow,r.version,
     r.state_hash,r.browser_hash,r.session_hash,r.phase,r.deadline]);
   const seal=(r:Row,plain:unknown):Row=>({...r,sealed:box(c.key,context(r),plain)});
   const open=(r:Row)=>unbox(c.key,context(r),r.sealed);

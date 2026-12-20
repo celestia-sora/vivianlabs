@@ -16,7 +16,7 @@ type Reply=(body:unknown,status?:number)=>NextResponse;
 const idSchema=z.string().refine(validOpaque);
 const envelope=z.strictObject({id:idSchema,receipt:z.string().min(20).max(24_576)});
 const cancellation=z.strictObject({id:idSchema});
-async function smallBody(request:Request):Promise<unknown> {
+export async function smallBody(request:Request):Promise<unknown> {
   if(!request.body || request.headers.get("content-type")?.split(";")[0]!=="application/json" ||
      Number(request.headers.get("content-length"))>28_672)return undefined;
   const reader=request.body.getReader(),decoder=new TextDecoder();let bytes=0;let body="";

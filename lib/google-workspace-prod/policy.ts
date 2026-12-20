@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { ORIGIN, SERVICES, type Product } from "./services.ts";
+import { GMAIL_SEND_SCOPE, ORIGIN, SERVICES, type Product } from "./services.ts";
 
 export const TOKEN="https://oauth2.googleapis.com/token";
 export const USERINFO="https://openidconnect.googleapis.com/v1/userinfo";
@@ -12,7 +12,7 @@ const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ownerIdPattern=/^[A-Za-z0-9_-]{1,128}$/;
 
 export type OAuthMode="testing"|"personal";
-export type GrantKind="read"|"write";
+export type GrantKind="read"|"write"|"send";
 export type Config={product:Product;mode:OAuthMode;grant:GrantKind;email:string;clientId:string;secret:string;key:Buffer;mayPlanWrites:boolean};
 export type Actor={id:string;session:string};
 type User = { id:string; email?:string|null; email_confirmed_at?:string|null; is_anonymous?:boolean };
@@ -47,7 +47,7 @@ export function verifiedOwner(c:Config,user:User,sessionToken:string):Actor|null
      user.email?.trim().toLowerCase()!==c.email || !sessionToken || sessionToken==="dev-bypass") return null;
   return {id:user.id,session:digest(sessionToken)};
 }
-export const cookieName = (product:Product,grant:GrantKind="read") => "__Host-vivian-google-"+product+(grant==="write"?"-write":"");
+export const cookieName = (product:Product,grant:GrantKind="read") => "__Host-vivian-google-"+product+(grant==="read"?"":"-"+grant);
 export function readCookie(headers:Headers,product:Product,grant:GrantKind="read") {
   const name=cookieName(product,grant)+"=";
   const parts=(headers.get("cookie") ?? "").split(";").map((s)=>s.trim()).filter((s)=>s.startsWith(name));
@@ -64,7 +64,15 @@ export function sameHost(req:Request,callbackRequest=false) {
 export function writeConfig(c:Config,env:Record<string,string|undefined>=process.env):Config|null {
   return c.mayPlanWrites && env.VIVIAN_GOOGLE_WORKSPACE_WRITES_ENABLED==="1" ? {...c,grant:"write"} : null;
 }
+export function gmailSendConfig(c:Config,env:Record<string,string|undefined>=process.env):Config|null {
+  return c.product==="gmail" && env.VIVIAN_GOOGLE_WORKSPACE_WRITES_ENABLED==="1" &&
+    env.VIVIAN_GOOGLE_GMAIL_SEND_ENABLED==="1" ? {...c,grant:"send"} : null;
+}
 export function grantScopes(c:Pick<Config,"product"|"grant">):readonly string[] {
+  if(c.grant==="send") {
+    if(c.product!=="gmail") throw Error("invalid Google grant");
+    return [GMAIL_SEND_SCOPE];
+  }
   return c.grant==="write" ? SERVICES[c.product].writeScopes : [SERVICES[c.product].scope];
 }
 export function exactGrant(product:Product,input:unknown,provider:readonly string[]=[SERVICES[product].scope]) {

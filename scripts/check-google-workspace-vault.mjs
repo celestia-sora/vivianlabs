@@ -50,4 +50,31 @@ try{
   assert.equal(first.rows.length,1);
   assert.equal(replay.rows.length,0);
   console.log("Workspace SQL passed: permissions, existing read grant preservation, separate writes, Personal/Testing, and one-use approval CAS.");
+
+  await db.exec("reset role");
+  const sendMigration=await readFile(new URL("../supabase/migrations/20261220073822_google_gmail_send_approvals.sql",import.meta.url),"utf8");
+  await db.exec(sendMigration);
+  assert.deepEqual((await db.query("select grant_kind from public.vivian_google_gmail_owner order by grant_kind")).rows,[{grant_kind:"read"}]);
+  await db.exec("reset role");
+  for(const blocked of ["anon","authenticated"]){
+    await db.exec("set role "+blocked);
+    await assert.rejects(()=>db.query("select * from public.vivian_google_gmail_send_approvals"),error=>error.code==="42501");
+    await db.exec("reset role");
+  }
+  await db.exec("set role service_role");
+  await db.exec("insert into public.vivian_google_gmail_owner(owner_id,oauth_mode,grant_kind,flow,version,phase,sealed) values('owner','testing','send',repeat('O',43),repeat('P',43),'lease','send-vault')");
+  await assert.rejects(()=>db.exec("insert into public.vivian_google_calendar_owner(owner_id,oauth_mode,grant_kind,flow,version,phase,sealed) values('owner','testing','send',repeat('O',43),repeat('P',43),'lease','wrong-calendar-vault')"),e=>e.code==="23514");
+  assert.deepEqual((await db.query("select grant_kind from public.vivian_google_gmail_owner order by grant_kind")).rows,[{grant_kind:"read"},{grant_kind:"send"}]);
+  await db.exec("insert into public.vivian_google_gmail_send_approvals(owner_id,oauth_mode,id,flow,receipt_hash,phase,deadline) values('owner','testing',repeat('L',43),repeat('M',43),repeat('N',43),'review',1000)");
+  const status=()=>db.query("select phase,receipt_hash from public.vivian_google_gmail_send_approvals where owner_id='owner'");
+  const claim=()=>db.query("update public.vivian_google_gmail_send_approvals set phase='starting',deadline=2000 where owner_id='owner' and id=repeat('L',43) and receipt_hash=repeat('N',43) and phase='review' and deadline>1 returning id");
+  assert.equal((await claim()).rows.length,1);
+  assert.equal((await claim()).rows.length,0);
+  assert.equal((await db.query("update public.vivian_google_gmail_send_approvals set phase='google',deadline=3000,receipt_hash=repeat('Q',43) where owner_id='owner' and phase='starting' returning id")).rows.length,1);
+  assert.deepEqual((await status()).rows,[{phase:"google",receipt_hash:"Q".repeat(43)}]);
+  assert.equal((await db.query("update public.vivian_google_gmail_send_approvals set phase='finishing',deadline=4000 where owner_id='owner' and phase='google' and receipt_hash=repeat('N',43) returning id")).rows.length,0);
+  assert.equal((await db.query("update public.vivian_google_gmail_send_approvals set phase='finishing',deadline=4000 where owner_id='owner' and phase='google' and receipt_hash=repeat('Q',43) returning id")).rows.length,1);
+  await assert.rejects(()=>db.exec("insert into public.vivian_google_gmail_send_approvals(owner_id,oauth_mode,id,flow,receipt_hash,phase,deadline) values('owner','personal',repeat('A',43),repeat('B',43),repeat('C',43),'review',1000)"),
+    error=>error.code==="23505");
+  console.log("Workspace/Gmail SQL passed: independent grant kinds, role isolation, and cross-mode one-use send ledger.");
 }finally{await db.close();}

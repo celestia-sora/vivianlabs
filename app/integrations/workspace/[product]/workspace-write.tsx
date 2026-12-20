@@ -134,7 +134,7 @@ export default function WorkspaceWrite({product,events,onEventSaved}:{product:Pr
   return <section aria-label={calendar?"Calendar editing":"Gmail drafts"} className={styles.workspaceWrite}>
     <h2>{calendar?t("บันทึกอีเวนต์ส่วนตัว","Save personal events"):t("บันทึกฉบับร่าง Gmail","Save Gmail drafts")}</h2>
     <p>{calendar?t("เฉพาะปฏิทินหลักส่วนตัว ไม่เชิญแขก","Private events on your primary calendar only. No invitations."):
-      t("บันทึกเป็นฉบับร่างเท่านั้น หน้านี้ส่งอีเมลไม่ได้","Drafts only. This screen cannot send email.")}</p>
+      t("บันทึกร่างอย่างเดียว ไม่ส่งอีเมล","Saving a draft does not send email.")}</p>
     {!connected?<div className={styles.actions}><button type="button" disabled={busy} onClick={connect}>
       {calendar?t("อนุญาตสร้างและแก้อีเวนต์","Allow personal event writes"):t("อนุญาตบันทึกฉบับร่าง","Allow Gmail draft writes")}
     </button></div>:<button type="button" disabled={busy} onClick={disconnect}>{t("ยกเลิกสิทธิ์เขียนใน Vivian","Disconnect write access in Vivian")}</button>}

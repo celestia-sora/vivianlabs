@@ -8,6 +8,7 @@ export const SERVICES = {
     writeScopes:["https://www.googleapis.com/auth/gmail.drafts"],
     endpoint:"https://gmailmcp.googleapis.com/mcp/v1self" },
 } as const;
+export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 export type Product = keyof typeof SERVICES;
 export function productType(value: unknown): value is Product {
   return typeof value==="string" && Object.hasOwn(SERVICES,value);

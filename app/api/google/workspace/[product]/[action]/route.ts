@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { requireAuthorizedUser } from "@/lib/auth/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { makeBroker, WorkspaceFailure } from "@/lib/google-workspace-prod/broker";
-import { config, cookieName, readCookie, sameHost, verifiedOwner, writeConfig } from "@/lib/google-workspace-prod/policy";
+import { config, cookieName, gmailSendConfig, readCookie, sameHost, verifiedOwner, writeConfig } from "@/lib/google-workspace-prod/policy";
+import { gmailSendRoute, isSendAction } from "@/lib/google-workspace-prod/gmail-send-route";
 import { readWorkspace } from "@/lib/google-workspace-prod/read";
 import { ORIGIN, SERVICES, productType, type Product } from "@/lib/google-workspace-prod/services";
 import { workspaceStore } from "@/lib/google-workspace-prod/store";
@@ -21,7 +22,7 @@ function setCookie(response:NextResponse,product:Product,value:string,maxAge:num
 }
 export async function POST(request:Request,context:Params) {
   const {product,action}=await context.params;
-  if(!productType(product) || (!["available","start","status","finish","read","disconnect"].includes(action) && !isWriteAction(action)) ||
+  if(!productType(product) || (!["available","start","status","finish","read","disconnect"].includes(action) && !isWriteAction(action) && !isSendAction(action)) ||
      new URL(request.url).searchParams.size) return json({code:"not-available"},404);
   const c=config(product);
   if(!c) return json({code:"not-available"},404);
@@ -31,8 +32,12 @@ export async function POST(request:Request,context:Params) {
   const actor=verifiedOwner(c,auth.user,request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1]??"");
   if(!actor) return json({code:"not-available"},404);
   if(action==="available") return json({available:true});
-  if(!rateLimit(request,"google-workspace:"+product+":"+actor.id+":"+action,action==="start"||action==="write-start"?5:30).allowed) {
+  if(!rateLimit(request,"google-workspace:"+product+":"+actor.id+":"+action,action==="start"||action==="write-start"||action==="send-start"?5:30).allowed) {
     return json({code:"rate-limited"},429);
+  }
+  if(isSendAction(action)) {
+    const send=gmailSendConfig(c);
+    return send?gmailSendRoute(send,actor,action,request,json):json({code:"not-available"},404);
   }
   if(isWriteAction(action)) {
     const write=writeConfig(c);
@@ -50,10 +55,11 @@ export async function POST(request:Request,context:Params) {
     }
     if(action==="disconnect") {
       // Disconnect removes both modes for this provider, without affecting any other provider.
-      await Promise.all((["testing","personal"] as const).flatMap(mode=>(["read","write"] as const).map(grant=>
+      await Promise.all((["testing","personal"] as const).flatMap(mode=>(product==="gmail"?["read","write","send"] as const:["read","write"] as const).map(grant=>
         workspaceStore(product,mode,grant).remove({owner_id:actor.id}))));
       const disconnected=setCookie(json({connected:false}),product,"",0);
       disconnected.cookies.set(cookieName(product,"write"),"",{secure:true,httpOnly:true,sameSite:"lax",path:"/",maxAge:0});
+      if(product==="gmail")disconnected.cookies.set(cookieName(product,"send"),"",{secure:true,httpOnly:true,sameSite:"lax",path:"/",maxAge:0});
       return disconnected;
     }
     if(action==="status") return json({connected:await broker.status(actor)});
@@ -83,6 +89,10 @@ export async function GET(request:Request,context:Params) {
     else {
       const write=writeConfig(c);
       if(write && await makeBroker(write,workspaceStore(product,c.mode,"write")).returnedFromGoogle(query,readCookie(request.headers,product,"write"))) next="write-finish";
+      else {
+        const send=gmailSendConfig(c);
+        if(send && await makeBroker(send,workspaceStore("gmail",c.mode,"send")).returnedFromGoogle(query,readCookie(request.headers,"gmail","send"))) next="send-finish";
+      }
     }
   }catch{/* Do not log OAuth callback query strings or provider messages. */}
   return NextResponse.redirect(ORIGIN+SERVICES[product].page+"?oauth="+next,{status:303,headers});
