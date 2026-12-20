@@ -49,6 +49,7 @@ import { useSceneLibrary } from "@/lib/use-scene-library";
 import { SceneManager } from "@/app/components/scene-manager";
 import { SceneBackground } from "@/app/components/scene-background";
 import { StorageSettings } from "@/app/components/storage-status";
+import { PluginsEntry } from "@/app/components/plugins-entry";
 import {
   CLOUD_TIER_REQUIRED_MESSAGE,
   LimitReachedModal,
@@ -3867,6 +3868,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     descriptionBelow
                     control={<LanguageSelect kind="reply" label={t("ภาษาที่คุยกัน")} value={speechLanguage} options={replyLanguageOptions} onChange={saveLanguage} />}
                   />
+                  {isSettings && <PluginsEntry variant="settings" />}
                   <StorageSettings account={account} onRequestSelected={() => setRequestModalOpen(true)} />
                   <TahoeSettingRow
                     icon={<Info size={17} strokeWidth={1.85} />}

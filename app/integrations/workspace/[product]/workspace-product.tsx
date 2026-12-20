@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PluginsBackLink } from "@/app/components/plugins-entry";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useVivianLocale } from "@/lib/i18n/client";
@@ -15,7 +16,6 @@ type Row={id:string;title:string;date?:string;start?:string;end?:string};
 type Notice="busy"|"cancelled"|"denied"|"fail"|"login"|"reconnect"|"not-connected";
 const labels={
   "not-connected":["ยังไม่ได้เชื่อม Google Calendar","Google Calendar isn't connected yet.","Google カレンダーはまだ接続されていません。","Google 캘린더가 아직 연결되지 않았어요.","尚未连接 Google 日历。"],
-  back:["‹ เพิ่มเติม","‹ More","‹ その他","‹ 더보기","‹ 更多"],
   calendar:["ดูกิจกรรมในปฏิทินหลักตามช่วงวันที่ที่เลือก อ่านอย่างเดียว","See events from your primary calendar for the selected dates. Read-only.","メインカレンダーの予定を選択した期間で表示します。閲覧のみ。","선택한 기간의 기본 캘린더 일정을 봐요. 읽기 전용이에요.","查看主日历在所选时段的活动。只读。"],
   gmail:["ดูหัวข้ออีเมลล่าสุดในกล่องเข้า 7 วัน ไม่อ่านเนื้อหา ไม่ส่งเข้าแชต","See recent inbox subjects from the last seven days. No message bodies or model access.","過去7日間の受信トレイの件名を表示します。本文は読まず、モデルには渡しません。","최근 7일 받은편지함의 제목만 보여줘요. 본문을 읽거나 모델에 보내지 않아요.","查看过去七天收件箱主题。不读取正文，也不传给模型。"],
   connect:["เชื่อมบัญชี Google","Connect Google account","Google アカウントを接続","Google 계정 연결","连接 Google 账号"],
@@ -103,7 +103,7 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
     });
   },[run,service.page]);
   return <main className={styles.main}>
-    <Link href="/more">{label(labels.back)}</Link>
+    <PluginsBackLink/>
     <h1>{service.name}</h1><p>{label(labels[product])}</p>
     <p role="status">{working?label(labels.working):notice?label(labels[notice]):connected?label(labels.ready):null}</p>
     <div className={styles.actions}>
@@ -118,7 +118,9 @@ export default function WorkspaceProductPage({product}:{product:Product}) {
       {(item.start??item.date)&&<small>{item.start??item.date}{item.end?" · "+item.end:""}</small>}</li>)}</ul>:items&&<p>{label(labels.empty)}</p>}
     {items&&more&&<p>{label(labels.more)}</p>}
     </>}
-    <WorkspaceWrite product={product} events={items??[]} onEventSaved={()=>void run("read",range,timeZone)}/>
-    {product==="gmail"&&<GmailSend/>}
+    <div id={product==="calendar"?"calendar-write":"gmail-write"}>
+      <WorkspaceWrite product={product} events={items??[]} onEventSaved={()=>void run("read",range,timeZone)}/>
+    </div>
+    {product==="gmail"&&<div id="gmail-send"><GmailSend/></div>}
   </main>;
 }

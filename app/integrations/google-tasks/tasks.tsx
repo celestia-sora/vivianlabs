@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { PluginsBackLink } from "@/app/components/plugins-entry";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {getAuthToken} from "@/lib/auth/fetch";
 import {useVivianLocale} from "@/lib/i18n/client";
@@ -7,7 +8,6 @@ import styles from "./tasks.module.css";
 
 type Task={id:string;title:string;dueDate?:string;scheduledDate?:string};
 const words={
-  back:["‹ เพิ่มเติม","‹ More","‹ その他","‹ 더보기","‹ 更多"],
   detail:["ดูงานที่ยังไม่เสร็จในรายการหลักของคุณได้ครั้งละ 5 งาน Vivian อ่านได้อย่างเดียว และจะไม่แก้ไขงาน","View up to five open tasks from your default list. Vivian can read them, not edit them.","既定リストの未完了タスクを最大5件表示。Vivian は読み取り専用です。","기본 목록의 미완료 작업을 최대 5개까지 볼 수 있어요. Vivian은 읽기만 해요.","查看默认列表中最多五项未完成的任务。Vivian 只能读取，不能修改。"],
   connect:["เชื่อมต่อ Google Tasks","Connect Google Tasks","Google Tasks に接続","Google Tasks 연결","连接 Google Tasks"],
   read:["ดูงานของฉัน","Show my tasks","タスクを見る","내 작업 보기","查看我的任务"],
@@ -59,7 +59,7 @@ export default function Tasks({personalMode,scheduleAvailable}: {personalMode:bo
     queueMicrotask(()=>void run(flag==="finish"?"finish":"status"));
   },[run]);
   return <main className={styles.main}>
-    <Link href="/more">{label(words.back)}</Link>
+    <PluginsBackLink/>
     <h1>Google Tasks</h1><p>{label(words.detail)}</p><p>{label(personalMode ? words.personal : words.testing)}</p>
     <p role="status" aria-live="polite">{busy?label(words.wait):notice?label(words[notice]):connected?label(words.ready):null}</p>
     <div className={styles.actions}>
