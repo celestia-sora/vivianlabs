@@ -45,8 +45,8 @@ export async function loadCompanionState(userKey: string, db?: SupabaseClient): 
       .maybeSingle();
     if (error || !data) return fallback;
     return decayCompanionState(fromRow(data as Row));
-  } catch (error) {
-    console.warn("Companion state unavailable", error);
+  } catch {
+    console.warn("Companion state unavailable");
     return fallback;
   }
 }
@@ -66,10 +66,10 @@ export async function saveCompanionState(userKey: string, state: CompanionState,
       conversation_summary: state.conversationSummary.slice(0, 1800),
       last_idle_at: state.lastIdleAt,
       last_interaction_at: state.lastInteractionAt,
-      updated_at: new Date().toISOString(),
+      updated_at: "now", // PostgreSQL transaction time, with microsecond precision
     }, { onConflict: "user_key" });
-  } catch (error) {
-    console.warn("Companion state save unavailable", error);
+  } catch {
+    console.warn("Companion state save unavailable");
   }
 }
 
@@ -85,13 +85,34 @@ export async function loadMemorySummary(userKey: string, db?: SupabaseClient): P
   return typeof data?.memory_summary === "string" ? data.memory_summary : "";
 }
 
+// Anchor a refresh before collecting its inputs. Its final write is update-only:
+// even on the first generation, a later account reset cannot resurrect old data.
+export async function beginMemorySummaryRefresh(userKey: string, db: SupabaseClient) {
+  const owner = normalizeCompanionUserKey(userKey);
+  const init = await db.from("companion_state").upsert({ user_key: owner }, { onConflict: "user_key", ignoreDuplicates: true });
+  if (init.error) throw init.error;
+  const { data, error } = await db.from("companion_state").select("memory_summary,updated_at").eq("user_key", owner).single();
+  if (error || !data || typeof data.updated_at !== "string") throw new Error("Summary state unavailable");
+  return { summary: typeof data.memory_summary === "string" ? data.memory_summary : "", revision: data.updated_at };
+}
+
+export async function commitGeneratedMemorySummary(userKey: string, summary: string, revision: string, db: SupabaseClient) {
+  const owner = normalizeCompanionUserKey(userKey);
+  // Only send the revision in the filter. Filtering by the summary itself would put private text into request URLs.
+  const { data, error } = await db.from("companion_state")
+    .update({ memory_summary: summary, updated_at: "now" })
+    .eq("user_key", owner).eq("updated_at", revision).select("user_key").maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
 export async function saveMemorySummary(userKey: string, summary: string, db?: SupabaseClient): Promise<void> {
   const ownerKey = normalizeCompanionUserKey(userKey);
   const supabase = db ?? getSupabaseAdmin();
   const { error } = await supabase.from("companion_state").upsert({
     user_key: ownerKey,
     memory_summary: summary.trim().slice(0, 2000),
-    updated_at: new Date().toISOString(),
+    updated_at: "now", // PostgreSQL transaction time, with microsecond precision
   }, { onConflict: "user_key" });
   if (error) throw error;
 }

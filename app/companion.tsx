@@ -2855,8 +2855,13 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     setMemorySummaryNotice(null);
     try {
       const response = await authFetch("/api/memory/consolidate", { method: "POST" });
-      const data = await response.json().catch(() => null) as { summary?: string; error?: string } | null;
+      const data = await response.json().catch(() => null) as { summary?: string; updated?: boolean; code?: string; error?: string } | null;
       if (generation !== memoryGenerationRef.current || resettingRef.current) return;
+      if (response.status === 409 && data?.code === "SUMMARY_CHANGED") {
+        setMemorySummaryNotice("ความจำเปลี่ยนระหว่างสรุป จึงไม่ได้บันทึกทับ");
+        await loadMemory();
+        return;
+      }
       if (!response.ok || typeof data?.summary !== "string") {
         setMemorySummaryNotice("สรุปความจำตอนนี้ไม่ติดแฮะ ลองกดใหม่อีกทีนะ");
         return;
@@ -2864,7 +2869,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       setMemorySummary(data.summary);
       setMemorySummaryDraft(data.summary);
       setEditingMemorySummary(false);
-      setMemorySummaryNotice("อัปเดตสรุปความจำให้แล้ว");
+      setMemorySummaryNotice(data.updated === false
+        ? (data.summary ? "ยังไม่มีข้อมูลใหม่พอ เลยเก็บสรุปเดิมไว้" : "ยังไม่มีข้อมูลพอให้สรุป")
+        : "อัปเดตสรุปความจำให้แล้ว");
     } catch {
       if (generation === memoryGenerationRef.current) {
         setMemorySummaryNotice("สรุปความจำตอนนี้ไม่ติดแฮะ ลองกดใหม่อีกทีนะ");

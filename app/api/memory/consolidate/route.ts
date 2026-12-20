@@ -1,19 +1,19 @@
 import { requireAuthorizedUser } from "@/lib/auth/server";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { loadMemorySummary, saveMemorySummary } from "@/lib/companion-store";
-import { memoryConsolidationEnabled } from "@/lib/memory-v2";
+import { beginMemorySummaryRefresh, commitGeneratedMemorySummary, loadMemorySummary, saveMemorySummary } from "@/lib/companion-store";
+import { isSecretLike, isExpiredMood, memoryConsolidationEnabled, type V2MemoryRow } from "@/lib/memory-v2";
 import { runConsolidation } from "@/lib/memory-consolidation";
 import {
   buildGroqSummaryPayload,
   buildMemorySummaryInput,
   isMissingSupersededColumnError,
-  MEMORY_SUMMARY_EMPTY_MESSAGE,
+  usableMemorySummary,
   MEMORY_SUMMARY_SYSTEM_PROMPT,
   sanitizeSummaryText,
-  type MemorySummarySourceItem,
 } from "@/lib/memory-summary";
 
+const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 const groqMemoryModelName = () =>
   process.env.GROQ_MEMORY_MODEL ?? "openai/gpt-oss-20b";
 const groqFallbackModelName = () =>
@@ -35,15 +35,14 @@ async function callGroqSummary(apiKey: string, model: string, userContent: strin
     body: JSON.stringify(buildGroqSummaryPayload(model, userContent)),
   });
   if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    console.warn("Groq summary generation failed", { model, status: response.status, detail: errText.slice(0, 200) });
+    console.warn("Groq summary generation failed", { model, status: response.status });
     return { summary: "", status: response.status };
   }
   const data = await response.json() as {
     choices?: Array<{ finish_reason?: string; message?: { content?: string | null } }>;
   };
   const choice = data.choices?.[0];
-  const summary = sanitizeSummaryText(choice?.message?.content ?? "");
+  const summary = choice?.finish_reason === "length" ? "" : sanitizeSummaryText(choice?.message?.content ?? "");
   if (!summary) {
     console.warn("Groq summary generation returned empty content", { model, finishReason: choice?.finish_reason ?? "unknown" });
   }
@@ -70,9 +69,11 @@ async function callGeminiSummary(apiKey: string, userContent: string): Promise<s
     return "";
   }
   const data = await response.json() as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ thought?: boolean; text?: string }> } }>;
   };
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  const candidate = data.candidates?.[0];
+  if (candidate?.finishReason && candidate.finishReason !== "STOP") return "";
+  const text = candidate?.content?.parts?.filter(p => !p.thought).map((p) => p.text ?? "").join("") ?? "";
   return sanitizeSummaryText(text);
 }
 
@@ -82,9 +83,9 @@ export async function GET(request: Request) {
   try {
     const supabase = getSupabaseAdmin();
     const summary = await loadMemorySummary(user.id, supabase);
-    return NextResponse.json({ summary });
+    return json({ summary });
   } catch {
-    return NextResponse.json({ summary: "" }, { status: 503 });
+    return json({ error: "Memory summary unavailable" }, 503);
   }
 }
 
@@ -119,18 +120,20 @@ export async function POST(request: Request) {
 
   const groqApiKey = process.env.GROQ_API_KEY?.trim() ?? "";
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-  if (!groqApiKey && !geminiApiKey) {
-    return NextResponse.json({ error: "No summary provider configured" }, { status: 503 });
-  }
-
   try {
     const supabase = getSupabaseAdmin();
+    const snapshot = await beginMemorySummaryRefresh(user.id, supabase);
+    const unchanged = async () => json({
+      summary: usableMemorySummary(await loadMemorySummary(user.id, supabase)),
+      updated: false,
+      reason: "insufficient-evidence",
+    });
 
     // fallback if superseded_by migration isn't applied yet
-    let memories: MemorySummarySourceItem[] = [];
+    let memories: V2MemoryRow[] = [];
     const primaryQuery = await supabase
       .from("memories")
-      .select("memory, category, importance")
+      .select("memory,category,importance,superseded_by,type,last_accessed_at,last_used_at,created_at,updated_at")
       .eq("user_key", user.id)
       .is("superseded_by", null)
       .order("importance", { ascending: false })
@@ -147,56 +150,41 @@ export async function POST(request: Request) {
         .order("updated_at", { ascending: false })
         .limit(100);
       if (fallbackQuery.error) throw fallbackQuery.error;
-      memories = (fallbackQuery.data ?? []) as MemorySummarySourceItem[];
+      memories = (fallbackQuery.data ?? []) as V2MemoryRow[];
     } else {
-      memories = (primaryQuery.data ?? []) as MemorySummarySourceItem[];
+      memories = (primaryQuery.data ?? []) as V2MemoryRow[];
     }
 
-    // include recent user messages in case memory extraction hasn't populated rows yet
-    let recentUserMessages: Array<{ content?: string | null }> = [];
-    try {
-      const { data: convs } = await supabase
-        .from("conversations")
-        .select("id")
-        .eq("user_key", user.id)
-        .order("updated_at", { ascending: false })
-        .limit(5);
-      const convIds = (convs ?? []).map((c) => c.id).filter(Boolean);
-      if (convIds.length > 0) {
-        const { data: msgs } = await supabase
-          .from("messages")
-          .select("content")
-          .in("conversation_id", convIds)
-          .eq("role", "user")
-          .order("created_at", { ascending: false })
-          .limit(30);
-        recentUserMessages = (msgs ?? []) as Array<{ content?: string | null }>;
-      }
-    } catch (msgErr) {
-      console.warn("Recent user messages unavailable for summary", msgErr);
-    }
-
-    const input = buildMemorySummaryInput(memories, recentUserMessages);
-    if (input.count === 0) {
-      await saveMemorySummary(user.id, MEMORY_SUMMARY_EMPTY_MESSAGE, supabase);
-      return NextResponse.json({ summary: MEMORY_SUMMARY_EMPTY_MESSAGE });
-    }
+    const convs = await supabase.from("conversations").select("id")
+      .eq("user_key", user.id).order("updated_at", { ascending: false }).limit(5);
+    if (convs.error) throw convs.error;
+    const ids = (convs.data ?? []).map(c => c.id);
+    const recent = ids.length ? await supabase.from("messages").select("content")
+      .in("conversation_id", ids).eq("role", "user").order("created_at", { ascending: false }).limit(30)
+      : { data: [], error: null };
+    if (recent.error) throw recent.error;
+    const facts = memories.filter(m => typeof m.memory === "string" && !isSecretLike(m.memory) &&
+      !isSecretLike(m.category ?? "") && !isExpiredMood(m) && !/^(?:mood expired|consolidated duplicate) \(\d+\)$/i.test(m.memory.trim()));
+    const messages = (recent.data ?? []).filter(m => typeof m.content === "string" && !isSecretLike(m.content));
+    const input = buildMemorySummaryInput(facts, messages, isSecretLike(snapshot.summary) ? "" : snapshot.summary);
+    if (!input.count) return await unchanged();
+    if (!groqApiKey && !geminiApiKey) return json({ error: "No summary provider configured" }, 503);
 
     const userContent = input.text;
     let summary = "";
 
     if (groqApiKey) {
       const primaryModel = groqMemoryModelName();
-      const first = await callGroqSummary(groqApiKey, primaryModel, userContent).catch((err) => {
-        console.warn("Groq primary summary request error", err);
+      const first = await callGroqSummary(groqApiKey, primaryModel, userContent).catch(() => {
+        console.warn("Groq primary summary request error");
         return { summary: "" };
       });
       summary = first.summary;
 
       const fallbackModel = groqFallbackModelName();
       if (!summary && fallbackModel !== primaryModel) {
-        const second = await callGroqSummary(groqApiKey, fallbackModel, userContent).catch((err) => {
-          console.warn("Groq fallback summary request error", err);
+        const second = await callGroqSummary(groqApiKey, fallbackModel, userContent).catch(() => {
+          console.warn("Groq fallback summary request error");
           return { summary: "" };
         });
         summary = second.summary;
@@ -204,22 +192,22 @@ export async function POST(request: Request) {
     }
 
     if (!summary && geminiApiKey) {
-      summary = await callGeminiSummary(geminiApiKey, userContent).catch((err) => {
-        console.warn("Gemini fallback summary request error", err);
+      summary = await callGeminiSummary(geminiApiKey, userContent).catch(() => {
+        console.warn("Gemini fallback summary request error");
         return "";
       });
     }
 
-    if (!summary) {
-      return NextResponse.json({ error: "Summary generation failed" }, { status: 503 });
+    if (!summary) return json({ error: "Summary generation failed" }, 503);
+    summary = usableMemorySummary(summary);
+    if (!summary || isSecretLike(summary)) return await unchanged();
+    if (!await commitGeneratedMemorySummary(user.id, summary, snapshot.revision, supabase)) {
+      return json({ error: "Summary changed during generation", code: "SUMMARY_CHANGED" }, 409);
     }
-
-    await saveMemorySummary(user.id, summary, supabase);
-
-    return NextResponse.json({ summary });
-  } catch (err) {
-    console.warn("Memory summary generation unavailable", err);
-    return NextResponse.json({ error: "Memory summary unavailable" }, { status: 503 });
+    return json({ summary, updated: true });
+  } catch {
+    console.warn("Memory summary generation unavailable");
+    return json({ error: "Memory summary unavailable" }, 503);
   }
 }
 
@@ -240,8 +228,8 @@ export async function PATCH(request: Request) {
   try {
     const supabase = getSupabaseAdmin();
     await saveMemorySummary(user.id, summary, supabase);
-    return NextResponse.json({ summary });
+    return json({ summary });
   } catch {
-    return NextResponse.json({ error: "Memory summary unavailable" }, { status: 503 });
+    return json({ error: "Memory summary unavailable" }, 503);
   }
 }

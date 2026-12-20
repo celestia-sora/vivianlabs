@@ -57,6 +57,15 @@ test("buildMemorySummaryInput includes recent user chat messages when memories l
   assert.equal(result.text.includes("โอเค"), false);
 });
 
+test("a prior summary is context, not fresh evidence; hot categories remain bounded", () => {
+  const summary = "ใช้ชื่อเล่นว่าเมฆ ".repeat(140);
+  assert.equal(buildMemorySummaryInput([], [], summary).count, 0);
+  assert.equal(buildMemorySummaryInput([], [], summary).text, "");
+  const input = buildMemorySummaryInput(Array.from({ length: 40 }, () => ({ memory: "ชา", category: "a".repeat(5000) })), [], summary);
+  assert.ok(input.text.includes("ชื่อเล่นว่าเมฆ"));
+  assert.ok(input.text.includes("- [" + "a".repeat(40) + "] ชา"));
+  assert.ok(input.text.length <= MEMORY_SUMMARY_INPUT_CHAR_CAP);
+});
 test("sanitizeSummaryText strips think tags and trims", () => {
   const raw = "<think>internal reasoning</think>\n\nผู้ใช้ชอบชาเย็นหวานน้อย  ";
   assert.equal(sanitizeSummaryText(raw), "ผู้ใช้ชอบชาเย็นหวานน้อย");
@@ -67,6 +76,7 @@ test("isMissingSupersededColumnError detects missing column errors only", () => 
   assert.equal(isMissingSupersededColumnError({ code: "42703", message: "column memories.superseded_by does not exist" }), true);
   assert.equal(isMissingSupersededColumnError({ message: "Could not find the 'superseded_by' column" }), true);
   assert.equal(isMissingSupersededColumnError({ code: "23505", message: "duplicate key value" }), false);
+  assert.equal(isMissingSupersededColumnError({ code: "42703", message: "column memories.other_column does not exist" }), false);
 });
 
 test("buildMemorySummaryPromptBlock omits empty and placeholder summaries", () => {

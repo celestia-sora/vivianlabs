@@ -16,17 +16,17 @@ export async function GET(request: Request) {
     const { data: conversation } = await supabase.from("conversations").select("id").eq("user_key", userKey).order("updated_at", { ascending: false }).limit(1).maybeSingle();
     const { data: messages } = conversation ? await supabase.from("messages").select("role,content,created_at").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(100) : { data: [] };
     let companion: unknown = defaultCompanionState();
-    let memorySummary = "";
+    let memorySummary: string | undefined;
     try {
       const loaded = await supabase.from("companion_state").select("affinity,trust,familiarity,mood,mood_intensity,last_idle_at,last_interaction_at").eq("user_key", userKey).maybeSingle();
       if (!loaded.error && loaded.data) companion = loaded.data;
     } catch { /* table may not exist yet */ }
     try {
       memorySummary = await loadMemorySummary(userKey, supabase);
-    } catch { /* column may not exist yet */ }
-    return NextResponse.json({ memories: data ?? [], messages: messages ?? [], companion, memorySummary });
-  } catch (error) {
-    console.error("Memory load failed", error);
+    } catch { /* Preserve the client’s last good summary if the read fails. */ }
+    return NextResponse.json({ memories: data ?? [], messages: messages ?? [], companion, memorySummary }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    console.error("Memory load failed");
     return NextResponse.json({ memories: [], error: "Memory database is not ready" }, { status: 503 });
   }
 }
@@ -43,8 +43,8 @@ export async function POST(request: Request) {
     const { data, error } = await supabase.from("memories").upsert({ user_key: userKey, memory, category: body.category ?? "general", importance: Math.min(5, Math.max(1, body.importance ?? 3)), updated_at: new Date().toISOString() }, { onConflict: "user_key,memory" }).select().single();
     if (error) throw error;
     return NextResponse.json({ memory: data });
-  } catch (error) {
-    console.error("Memory save failed", error);
+  } catch {
+    console.error("Memory save failed");
     return NextResponse.json({ error: "Memory database is not ready" }, { status: 503 });
   }
 }
@@ -61,8 +61,8 @@ export async function PATCH(request: Request) {
     const { data, error } = await supabase.from("memories").update({ memory, category: body.category ?? "general", importance: Math.min(5, Math.max(1, body.importance ?? 3)), updated_at: new Date().toISOString() }).eq("user_key", userKey).eq("id", body.id).select().single();
     if (error) throw error;
     return NextResponse.json({ memory: data });
-  } catch (error) {
-    console.error("Memory update failed", error);
+  } catch {
+    console.error("Memory update failed");
     return NextResponse.json({ error: "Memory database is not ready" }, { status: 503 });
   }
 }
@@ -94,8 +94,8 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: "Invalid delete request" }, { status: 400 });
-  } catch (error) {
-    console.error("Memory delete failed", error);
+  } catch {
+    console.error("Memory delete failed");
     return NextResponse.json({ error: "Memory database is not ready" }, { status: 503 });
   }
 }

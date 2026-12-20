@@ -35,6 +35,7 @@ function createMockSupabase() {
   const legacyClaims = [];
   const bucketObjects = new Map();
   let nextSeqId = 1;
+  let stateTimestamp = Date.UTC(2026, 10, 23, 6);
 
   const db = {
     tables,
@@ -222,6 +223,10 @@ function createMockSupabase() {
         single() { singleMode = "single"; return q; },
         then(resolve, reject) {
           let result;
+          // Emulate PostgreSQL evaluating the "now" timestamptz input at write time.
+          if (table === "companion_state" && payload?.updated_at === "now") {
+            payload = { ...payload, updated_at: new Date(++stateTimestamp).toISOString() };
+          }
           const nowIso = "2026-11-23T06:00:00.000Z";
           if (action === "insert") {
             const rows = Array.isArray(payload) ? payload : [payload];
@@ -1153,6 +1158,134 @@ test("memory and memory/consolidate strictly isolate rows per user.id", async ()
     }),
   );
   assert.equal(h.db.tables.memories.filter((m) => m.user_key === "u-mem-a").length, 0);
+});
+
+
+function summaryFixtureRoute(method, payload) {
+  return new Request("https://vivian.example/api/memory/consolidate", {
+    method,
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+  });
+}
+
+test("refresh never replaces an owner's saved summary with an empty input or a model placeholder", async () => {
+  let calls = 0;
+  const h = createHarness({ fetch: async () => {
+    calls++;
+    return Response.json({ choices: [{ message: { content: "ยังไม่มีข้อมูลเพียงพอ" } }] });
+  } });
+  h.setUser({ id: "owner-a", email: "a@example.test" });
+  const route = h.routes.consolidate;
+  const original = "เฉพาะบัญชีเอ: ชื่อแมวทดสอบคือเมฆ";
+  assert.equal((await route.PATCH(summaryFixtureRoute("PATCH", { summary: original }))).status, 200);
+  for (const hasFacts of [false, true]) {
+    if (hasFacts) h.db.tables.memories.push({ user_key: "owner-a", memory: "ชอบดูแมว", category: "preference", importance: 3 });
+    const res = await route.POST(summaryFixtureRoute("POST"));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { summary: original, updated: false, reason: "insufficient-evidence" });
+    assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, original);
+    assert.equal(res.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(calls, hasFacts ? 1 : 0);
+  }
+});
+
+test("summary refresh treats a source outage as a failure, not evidence that memory is empty", async () => {
+  let calls = 0;
+  const h = createHarness({
+    supabaseClient: (db) => ({ ...db, from(table) {
+      if (table === "messages") {
+        const q = db.from(table);
+        q.then = (resolve, reject) => Promise.resolve({ data: null, error: { code: "PGRST000" } }).then(resolve, reject);
+        return q;
+      }
+      return db.from(table);
+    } }),
+    fetch: async () => { calls++; return Response.json({}); },
+  });
+  h.setUser({ id: "owner-a", email: "a@example.test" });
+  h.db.tables.conversations.push({ user_key: "owner-a", id: "thread-a" });
+  const route = h.routes.consolidate;
+  await route.PATCH(summaryFixtureRoute("PATCH", { summary: "Keep manually saved data" }));
+  const res = await route.POST(summaryFixtureRoute("POST"));
+  assert.equal(res.status, 503);
+  assert.equal(calls, 0);
+  assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, "Keep manually saved data");
+});
+
+test("provider failures and truncated generation never replace a previously saved summary", async () => {
+  for (const outcome of ["unavailable", "truncated"]) {
+    const h = createHarness({ fetch: async () => outcome === "unavailable"
+      ? Response.json({ error: { message: "simulated provider failure" } }, { status: 503 })
+      : Response.json({ choices: [{ finish_reason: "length", message: { content: "partial response" } }] })
+    });
+    const route = h.routes.consolidate;
+    h.setUser({ id: "owner-a", email: "a@example.test" });
+    await route.PATCH(summaryFixtureRoute("PATCH", { summary: "durable" }));
+    h.db.tables.memories.push({ user_key: "owner-a", memory: "ชา", category: "preference", importance: 2 });
+    assert.equal((await route.POST(summaryFixtureRoute("POST"))).status, 503);
+    assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, "durable");
+  }
+});
+
+test("first summary refresh uses only this owner's eligible evidence and persists its generated result", async () => {
+  const outputs = [];
+  const h = createHarness({ fetch: async (_url, init) => {
+    outputs.push(JSON.parse(init.body).messages[1].content);
+    return Response.json({ choices: [{ message: { content: "ชอบสวนไผ่" } }] });
+  } });
+  h.setUser({ id: "owner-a", email: "a@example.test" });
+  h.db.tables.conversations.push({ user_key: "owner-a", id: "a" }, { user_key: "owner-b", id: "b" });
+  h.db.tables.messages.push(
+    { conversation_id: "a", role: "user", content: "สถานที่โปรดคือสวนไผ่" },
+    { conversation_id: "a", role: "user", content: "password: synthetic-only-secret" },
+    { conversation_id: "a", role: "assistant", content: "assistant-only-evidence" },
+    { conversation_id: "b", role: "user", content: "other-owner-should-never-appear" },
+  );
+  h.db.tables.memories.push(
+    { user_key: "owner-a", memory: "superseded-old-place", category: "preference", importance: 4, superseded_by: 3 },
+    { user_key: "owner-a", memory: "mood expired (124)", category: "general", importance: 1 },
+  );
+  const result = await h.routes.consolidate.POST(summaryFixtureRoute("POST", { userKey: "owner-b" }));
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).summary, "ชอบสวนไผ่");
+  assert.equal(outputs.length, 1);
+  assert.match(outputs[0], /สวนไผ่/);
+  assert.doesNotMatch(outputs[0], /other-owner|assistant-only|synthetic-only-secret|superseded-old|mood expired/);
+  assert.equal((await (await h.routes.consolidate.GET(summaryFixtureRoute("GET"))).json()).summary, "ชอบสวนไผ่");
+  h.setUser({ id: "owner-b", email: "b@example.test" });
+  assert.equal((await (await h.routes.consolidate.GET(summaryFixtureRoute("GET"))).json()).summary, "");
+});
+
+test("in-flight generation cannot undo a newer manual edit, clear, or account reset", async () => {
+  for (const action of ["edit", "clear", "reset"]) {
+    let release, entered;
+    const started = new Promise((resolve) => { entered = resolve; });
+    const wait = new Promise((resolve) => { release = resolve; });
+    const h = createHarness({ fetch: async () => {
+      entered();
+      await wait;
+      return Response.json({ choices: [{ message: { content: "stale generated text" } }] });
+    } });
+    h.setUser({ id: "owner-a", email: "a@example.test" });
+    h.db.tables.memories.push({ user_key: "owner-a", memory: "original evidence", category: "general", importance: 3 });
+    const route = h.routes.consolidate;
+    if (action !== "reset") await route.PATCH(summaryFixtureRoute("PATCH", { summary: "saved before refresh" }));
+    const generation = route.POST(summaryFixtureRoute("POST"));
+    await started;
+    const expected = action === "edit" ? "newer manual edit" : "";
+    if (action === "reset") {
+      const reset = await h.routes.memory.DELETE(new Request("https://vivian.example/api/memory", {
+        method: "DELETE", body: JSON.stringify({ scope: "all" }),
+      }));
+      assert.equal(reset.status, 200);
+    } else {
+      await route.PATCH(summaryFixtureRoute("PATCH", { summary: expected }));
+    }
+    release();
+    assert.equal((await generation).status, 409, action);
+    assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, expected);
+    if (action === "reset") assert.equal(h.db.tables.companion_state.length, 0);
+  }
 });
 
 test("models, scenes, and storage/status enforce free, selected (512 MiB private), and sorachan (shared + full) tiers", async () => {
