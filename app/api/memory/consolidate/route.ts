@@ -13,6 +13,11 @@ import {
   sanitizeSummaryText,
 } from "@/lib/memory-summary";
 
+export const maxDuration = 45;
+const PROVIDER_BUDGET_MS = 30_000;
+const REQUEST_BUDGET_MS = 35_000;
+const ATTEMPT_MS = 9_000;
+
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 const groqMemoryModelName = () =>
   process.env.GROQ_MEMORY_MODEL ?? "openai/gpt-oss-20b";
@@ -24,19 +29,19 @@ const geminiSummaryModelName = () => {
   return "gemini-2.5-flash";
 };
 
-async function callGroqSummary(apiKey: string, model: string, userContent: string): Promise<{ summary: string; status?: number; finishReason?: string }> {
+async function callGroqSummary(apiKey: string, model: string, userContent: string, signal: AbortSignal): Promise<string> {
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
-    signal: AbortSignal.timeout(30000),
+    signal,
     body: JSON.stringify(buildGroqSummaryPayload(model, userContent)),
   });
   if (!response.ok) {
     console.warn("Groq summary generation failed", { model, status: response.status });
-    return { summary: "", status: response.status };
+    return "";
   }
   const data = await response.json() as {
     choices?: Array<{ finish_reason?: string; message?: { content?: string | null } }>;
@@ -44,19 +49,19 @@ async function callGroqSummary(apiKey: string, model: string, userContent: strin
   const choice = data.choices?.[0];
   const summary = choice?.finish_reason === "length" ? "" : sanitizeSummaryText(choice?.message?.content ?? "");
   if (!summary) {
-    console.warn("Groq summary generation returned empty content", { model, finishReason: choice?.finish_reason ?? "unknown" });
+    console.warn("Groq summary generation returned incomplete or empty content", { model });
   }
-  return { summary, status: response.status, finishReason: choice?.finish_reason };
+  return summary;
 }
 
-async function callGeminiSummary(apiKey: string, userContent: string): Promise<string> {
+async function callGeminiSummary(apiKey: string, userContent: string, signal: AbortSignal): Promise<string> {
   const model = geminiSummaryModelName();
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(30000),
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      signal,
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: MEMORY_SUMMARY_SYSTEM_PROMPT }] },
         contents: [{ role: "user", parts: [{ text: userContent }] }],
@@ -121,7 +126,9 @@ export async function POST(request: Request) {
   const groqApiKey = process.env.GROQ_API_KEY?.trim() ?? "";
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
   try {
-    const supabase = getSupabaseAdmin();
+    const deadline = Date.now() + PROVIDER_BUDGET_MS;
+    const requestSignal = AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_BUDGET_MS)]);
+    const supabase = getSupabaseAdmin(requestSignal);
     const snapshot = await beginMemorySummaryRefresh(user.id, supabase);
     const unchanged = async () => json({
       summary: usableMemorySummary(await loadMemorySummary(user.id, supabase)),
@@ -133,8 +140,8 @@ export async function POST(request: Request) {
     let memories: V2MemoryRow[] = [];
     const primaryQuery = await supabase
       .from("memories")
-      .select("memory,category,importance,superseded_by,type,last_accessed_at,last_used_at,created_at,updated_at")
-      .eq("user_key", user.id)
+      .select("memory,category,importance,superseded_by,superseded,type,last_accessed_at,last_used_at,created_at,updated_at")
+      .eq("user_key", user.id).eq("superseded", false)
       .is("superseded_by", null)
       .order("importance", { ascending: false })
       .order("updated_at", { ascending: false })
@@ -144,8 +151,8 @@ export async function POST(request: Request) {
       if (!isMissingSupersededColumnError(primaryQuery.error)) throw primaryQuery.error;
       const fallbackQuery = await supabase
         .from("memories")
-        .select("memory, category, importance")
-        .eq("user_key", user.id)
+        .select("memory,category,importance,superseded")
+        .eq("user_key", user.id).eq("superseded", false)
         .order("importance", { ascending: false })
         .order("updated_at", { ascending: false })
         .limit(100);
@@ -170,37 +177,32 @@ export async function POST(request: Request) {
     if (!input.count) return await unchanged();
     if (!groqApiKey && !geminiApiKey) return json({ error: "No summary provider configured" }, 503);
 
-    const userContent = input.text;
+    // One end-to-end budget, not three independent 30s timeouts. Try another provider
+    // before a second model on the same provider; reserve time for the final DB write.
+    const attempts: Array<(signal: AbortSignal) => Promise<string>> = [];
+    const primary = groqMemoryModelName();
+    const fallback = groqFallbackModelName();
+    if (groqApiKey) attempts.push(signal => callGroqSummary(groqApiKey, primary, input.text, signal));
+    if (geminiApiKey) attempts.push(signal => callGeminiSummary(geminiApiKey, input.text, signal));
+    if (groqApiKey && primary !== fallback) attempts.push(signal => callGroqSummary(groqApiKey, fallback, input.text, signal));
+
     let summary = "";
-
-    if (groqApiKey) {
-      const primaryModel = groqMemoryModelName();
-      const first = await callGroqSummary(groqApiKey, primaryModel, userContent).catch(() => {
-        console.warn("Groq primary summary request error");
-        return { summary: "" };
-      });
-      summary = first.summary;
-
-      const fallbackModel = groqFallbackModelName();
-      if (!summary && fallbackModel !== primaryModel) {
-        const second = await callGroqSummary(groqApiKey, fallbackModel, userContent).catch(() => {
-          console.warn("Groq fallback summary request error");
-          return { summary: "" };
-        });
-        summary = second.summary;
-      }
-    }
-
-    if (!summary && geminiApiKey) {
-      summary = await callGeminiSummary(geminiApiKey, userContent).catch(() => {
-        console.warn("Gemini fallback summary request error");
+    let insufficient = false;
+    for (const attempt of attempts) {
+      const ms = Math.min(ATTEMPT_MS, deadline - Date.now());
+      if (ms <= 0 || requestSignal.aborted) break;
+      const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(ms)]);
+      const raw = await attempt(signal).catch(() => {
+        console.warn("Summary provider request unavailable");
         return "";
       });
+      if (!raw) continue;
+      const usable = usableMemorySummary(raw);
+      if (!usable || isSecretLike(usable)) { insufficient = true; continue; }
+      summary = usable;
+      break;
     }
-
-    if (!summary) return json({ error: "Summary generation failed" }, 503);
-    summary = usableMemorySummary(summary);
-    if (!summary || isSecretLike(summary)) return await unchanged();
+    if (!summary) return insufficient ? await unchanged() : json({ error: "Summary generation failed" }, 503);
     if (!await commitGeneratedMemorySummary(user.id, summary, snapshot.revision, supabase)) {
       return json({ error: "Summary changed during generation", code: "SUMMARY_CHANGED" }, 409);
     }

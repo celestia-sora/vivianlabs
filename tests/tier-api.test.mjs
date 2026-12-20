@@ -1197,13 +1197,13 @@ test("refresh never replaces an owner's saved summary with an empty input or a m
   const original = "เฉพาะบัญชีเอ: ชื่อแมวทดสอบคือเมฆ";
   assert.equal((await route.PATCH(summaryFixtureRoute("PATCH", { summary: original }))).status, 200);
   for (const hasFacts of [false, true]) {
-    if (hasFacts) h.db.tables.memories.push({ user_key: "owner-a", memory: "ชอบดูแมว", category: "preference", importance: 3 });
+    if (hasFacts) h.db.tables.memories.push({ user_key: "owner-a", superseded: false, memory: "ชอบดูแมว", category: "preference", importance: 3 });
     const res = await route.POST(summaryFixtureRoute("POST"));
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { summary: original, updated: false, reason: "insufficient-evidence" });
     assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, original);
     assert.equal(res.headers.get("Cache-Control"), "private, no-store");
-    assert.equal(calls, hasFacts ? 1 : 0);
+    assert.equal(calls, hasFacts ? 2 : 0);
   }
 });
 
@@ -1230,6 +1230,28 @@ test("summary refresh treats a source outage as a failure, not evidence that mem
   assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, "Keep manually saved data");
 });
 
+test("placeholder primary response falls through to a complete secondary summary", async () => {
+  const calls = [];
+  const h = createHarness({
+    env: { GEMINI_API_KEY: "fixture-secondary" },
+    fetch: async (url, init) => {
+      assert.ok(init.signal instanceof AbortSignal);
+      calls.push(String(url));
+      if (String(url).includes("groq.com")) return Response.json({ choices: [{ message: { content: "ยังไม่มีข้อมูลเพียงพอ" } }] });
+      assert.equal(String(url).includes("fixture-secondary"), false);
+      return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [
+        { thought: true, text: "do not store this" }, { text: "ชอบชา" },
+      ] } }] });
+    },
+  });
+  h.setUser({ id: "owner-a", email: "a@example.test" });
+  h.db.tables.memories.push({ user_key: "owner-a", superseded: false, memory: "ชา", category: "preference", importance: 3 });
+  const res = await h.routes.consolidate.POST(summaryFixtureRoute("POST"));
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).summary, "ชอบชา");
+  assert.equal(calls.length, 2);
+});
+
 test("provider failures and truncated generation never replace a previously saved summary", async () => {
   for (const outcome of ["unavailable", "truncated"]) {
     const h = createHarness({ fetch: async () => outcome === "unavailable"
@@ -1239,7 +1261,7 @@ test("provider failures and truncated generation never replace a previously save
     const route = h.routes.consolidate;
     h.setUser({ id: "owner-a", email: "a@example.test" });
     await route.PATCH(summaryFixtureRoute("PATCH", { summary: "durable" }));
-    h.db.tables.memories.push({ user_key: "owner-a", memory: "ชา", category: "preference", importance: 2 });
+    h.db.tables.memories.push({ user_key: "owner-a", superseded: false, memory: "ชา", category: "preference", importance: 2 });
     assert.equal((await route.POST(summaryFixtureRoute("POST"))).status, 503);
     assert.equal((await (await route.GET(summaryFixtureRoute("GET"))).json()).summary, "durable");
   }
@@ -1260,15 +1282,16 @@ test("first summary refresh uses only this owner's eligible evidence and persist
     { conversation_id: "b", role: "user", content: "other-owner-should-never-appear" },
   );
   h.db.tables.memories.push(
-    { user_key: "owner-a", memory: "superseded-old-place", category: "preference", importance: 4, superseded_by: 3 },
-    { user_key: "owner-a", memory: "mood expired (124)", category: "general", importance: 1 },
+    { user_key: "owner-a", memory: "legacy-retired-place", category: "preference", importance: 4, superseded: true },
+    { user_key: "owner-a", superseded: false, memory: "superseded-old-place", category: "preference", importance: 4, superseded_by: 3 },
+    { user_key: "owner-a", superseded: false, memory: "mood expired (124)", category: "general", importance: 1 },
   );
   const result = await h.routes.consolidate.POST(summaryFixtureRoute("POST", { userKey: "owner-b" }));
   assert.equal(result.status, 200);
   assert.equal((await result.json()).summary, "ชอบสวนไผ่");
   assert.equal(outputs.length, 1);
   assert.match(outputs[0], /สวนไผ่/);
-  assert.doesNotMatch(outputs[0], /other-owner|assistant-only|synthetic-only-secret|superseded-old|mood expired/);
+  assert.doesNotMatch(outputs[0], /other-owner|assistant-only|synthetic-only-secret|superseded-old|legacy-retired|mood expired/);
   assert.equal((await (await h.routes.consolidate.GET(summaryFixtureRoute("GET"))).json()).summary, "ชอบสวนไผ่");
   h.setUser({ id: "owner-b", email: "b@example.test" });
   assert.equal((await (await h.routes.consolidate.GET(summaryFixtureRoute("GET"))).json()).summary, "");
@@ -1285,7 +1308,7 @@ test("in-flight generation cannot undo a newer manual edit, clear, or account re
       return Response.json({ choices: [{ message: { content: "stale generated text" } }] });
     } });
     h.setUser({ id: "owner-a", email: "a@example.test" });
-    h.db.tables.memories.push({ user_key: "owner-a", memory: "original evidence", category: "general", importance: 3 });
+    h.db.tables.memories.push({ user_key: "owner-a", superseded: false, memory: "original evidence", category: "general", importance: 3 });
     const route = h.routes.consolidate;
     if (action !== "reset") await route.PATCH(summaryFixtureRoute("PATCH", { summary: "saved before refresh" }));
     const generation = route.POST(summaryFixtureRoute("POST"));
