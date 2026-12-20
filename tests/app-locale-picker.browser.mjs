@@ -20,12 +20,12 @@ const variants = [
   { name: "desktop", viewport: { width: 1440, height: 900 }, theme: "dark", system: "light", touch: false },
 ];
 const languageNames = ["ไทย", "English", "日本語", "한국어", "简体中文"];
+const replyModes = ["en", "global", "ja", "ko", "th", "zh"];
 const user = { id: "picker-fixture", email: "picker@example.test" };
 const profile = { displayName: "Picker QA", relationship: "close_friend", onboarded: true };
 const fixtures = {
   "/api/account": { user, tier: "free", userProfile: profile, storage: { usedBytes: 0, limitBytes: null }, capabilities: {} },
   "/api/user-profile": { userId: user.id, profile },
-  "/api/voice/preferences": { speechLanguage: "global" },
   "/api/conversations": { conversations: [], messages: [], nextCursor: null, nextOffset: null },
   "/api/models": { models: [], tier: "free", cloudAllowed: false, preference: null },
   "/api/scenes": { scenes: [], preferences: { preset: "day", autoScene: false } },
@@ -65,22 +65,28 @@ async function inspectPicker(page, listbox) {
     const hit = (element, x, y) => element.contains(document.elementFromPoint(x, y));
     return {
       viewport: { width: document.documentElement.clientWidth, height: window.innerHeight },
-      menu: box(menu),
+      menu: box(menu.closest(".vivian-language-popup") ?? menu),
       options: Array.from(menu.querySelectorAll('[role="option"]'), (option) => {
-        const label = option.querySelector("span:last-child") ?? option;
         const area = box(option);
-        const textRange = document.createRange();
-        textRange.selectNodeContents(label);
-        const { x, y, width, height } = textRange.getBoundingClientRect();
-        const style = getComputedStyle(label);
+        const walk = document.createTreeWalker(option, NodeFilter.SHOW_TEXT);
+        const labels = [];
+        for (let text = walk.nextNode(); text; text = walk.nextNode()) {
+          const label = text.textContent.trim();
+          if (!label) continue;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          const style = getComputedStyle(text.parentElement);
+          if (!width || !height || style.visibility !== "visible") continue;
+          labels.push({ label, rect: { x, y, width, height },
+            hit: hit(option, x + width / 2, y + height / 2), ink: rgba(style.webkitTextFillColor || style.color) });
+        }
         // Read the actual rendered row fill from a PNG later, not from the
         // option's often-transparent background-color property.
         const sample = { x: Math.floor(area.x + 7), y: Math.floor(area.y + area.height / 2) };
         return {
-          name: label.textContent.trim(), area, text: { x, y, width, height }, sample,
-          hit: hit(option, x + width / 2, y + height / 2),
+          name: labels.map(({ label }) => label).join(" "), area, labels, sample,
           sampleInside: hit(option, sample.x + 0.5, sample.y + 0.5),
-          ink: rgba(style.webkitTextFillColor || style.color),
         };
       }),
     };
@@ -92,7 +98,7 @@ async function inspectPicker(page, listbox) {
     if (!option.sampleInside || x < 0 || y < 0 || x >= info.width || y >= info.height) continue;
     const pixel = (y * info.width + x) * info.channels;
     option.surface = Array.from(data.subarray(pixel, pixel + 3));
-    option.contrast = Number(contrast(option.ink, option.surface).toFixed(2));
+    for (const label of option.labels) label.contrast = Number(contrast(label.ink, option.surface).toFixed(2));
   }
   return measured;
 }
@@ -104,14 +110,35 @@ function measureFailures({ menu, options, viewport }) {
     x + width <= viewport.width + 0.5 && y + height <= viewport.height + 0.5;
   const failures = [];
   if (!within(menu)) failures.push("listbox extends beyond the viewport");
-  for (const { name, area, text, hit, contrast } of options) {
-    if (!within(area) || !within(text) || !hit) failures.push(name + " is cut off or covered");
-    if (!(contrast >= 4.5)) failures.push(name + " text contrast is below 4.5:1 (" + (contrast ?? "sample hidden") + ")");
+  for (const { name, area, labels } of options) {
+    if (!labels.length || !within(area) || labels.some(({ rect, hit }) => !within(rect) || !hit)) {
+      failures.push(name + " is cut off or covered");
+    }
+    for (const { label, contrast } of labels) if (!(contrast >= 4.5)) {
+      failures.push(label + " text contrast is below 4.5:1 (" + (contrast ?? "sample hidden") + ")");
+    }
   }
   return failures;
 }
 
-test("Language picker fully fits and has readable selected/unselected text in the app theme", { timeout: 140_000 }, async (t) => {
+async function checkOpenedPicker(page, trigger, t) {
+  await trigger.waitFor();
+  await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "nearest" }));
+  await trigger.press("Enter");
+  const menu = page.getByRole("listbox");
+  await menu.waitFor();
+  assert.equal(await menu.getAttribute("id"), await trigger.getAttribute("aria-controls"));
+  const sample = await inspectPicker(page, menu);
+  if (process.env.VIVIAN_TEST_PICKER_DETAILS === "1") t.diagnostic(JSON.stringify(sample));
+  assert.deepEqual(measureFailures(sample), [], JSON.stringify(sample));
+  return menu;
+}
+
+async function focusReturns(trigger) {
+  assert.equal(await trigger.evaluate((node) => document.activeElement === node), true, "picker restores trigger focus");
+}
+
+test("App and reply language pickers fit and have readable selected/unselected text", { timeout: 140_000 }, async (t) => {
   const executablePath = process.env.VIVIAN_TEST_BROWSER;
   const browser = await engine.launch({
     headless: true,
@@ -127,10 +154,22 @@ test("Language picker fully fits and has readable selected/unselected text in th
         } : {}),
       });
       try {
+        const replyWrites = [];
+        let replyMode = "global";
         await context.routeWebSocket("**/*", (socket) => socket.close());
         await context.route("**/*", (route) => {
-          const request = route.request(), url = new URL(request.url());
-          if (url.origin !== base.origin || request.method() !== "GET") return route.abort();
+          const request = route.request(), url = new URL(request.url()), method = request.method();
+          if (url.origin !== base.origin) return route.abort();
+          if (url.pathname === "/api/voice/preferences") {
+            if (method === "GET") return route.fulfill({ json: { speechLanguage: replyMode } });
+            if (method !== "PATCH") return route.abort();
+            const value = request.postDataJSON()?.speechLanguage;
+            replyWrites.push(value);
+            if (!replyModes.includes(value)) return route.abort();
+            replyMode = value;
+            return route.fulfill({ json: { speechLanguage: replyMode } });
+          }
+          if (method !== "GET") return route.abort();
           if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return route.continue();
           return route.fulfill(Object.hasOwn(fixtures, url.pathname) ? { json: fixtures[url.pathname] }
             : { status: 503, json: { error: "Outside language picker fixture" } });
@@ -138,7 +177,8 @@ test("Language picker fully fits and has readable selected/unselected text in th
         await context.addInitScript((appTheme) => {
           localStorage.setItem("vivian_auth_token", "language-picker-fixture-only");
           localStorage.setItem("vivian-theme", appTheme);
-          localStorage.setItem("vivian-app-locale", "th");
+          if (!localStorage.getItem("vivian-app-locale")) localStorage.setItem("vivian-app-locale", "th");
+          if (!localStorage.getItem("vivian-speech-language")) localStorage.setItem("vivian-speech-language", "global");
         }, scenario.theme);
         const page = await context.newPage();
         page.setDefaultTimeout(9_000);
@@ -147,28 +187,43 @@ test("Language picker fully fits and has readable selected/unselected text in th
         await trigger.waitFor();
         await page.waitForFunction(({ theme, system }) => document.documentElement.dataset.vivianTheme === theme &&
           window.matchMedia("(prefers-color-scheme: dark)").matches === (system === "dark"), scenario);
-        await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "nearest" }));
-        await trigger.press("Enter");
-        const menu = page.getByRole("listbox");
-        await menu.waitFor();
-        assert.equal(await menu.getAttribute("id"), await trigger.getAttribute("aria-controls"));
+        const menu = await checkOpenedPicker(page, trigger, t);
         for (const name of languageNames) await menu.getByRole("option", { name, exact: true }).waitFor();
         assert.equal(await menu.getByRole("option").count(), languageNames.length);
         assert.equal(await menu.getByRole("option", { name: "ไทย", exact: true }).getAttribute("aria-selected"), "true");
-        const sample = await inspectPicker(page, menu);
-        const errors = measureFailures(sample);
-        if (process.env.VIVIAN_TEST_PICKER_DETAILS === "1") t.diagnostic(JSON.stringify(sample));
-        assert.deepEqual(errors, [], JSON.stringify(sample));
 
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "hidden" });
-        assert.equal(await trigger.evaluate((node) => document.activeElement === node), true, "Escape restores trigger focus");
+        await focusReturns(trigger);
         if (scenario.touch) await trigger.tap(); else await trigger.click();
         const option = menu.getByRole("option", { name: "简体中文", exact: true });
         if (scenario.touch) await option.tap(); else await option.click();
         await menu.waitFor({ state: "hidden" });
         await page.waitForFunction(() => document.documentElement.lang === "zh-Hans");
-        assert.equal(await trigger.evaluate((node) => document.activeElement === node), true, "selection restores trigger focus");
+        await focusReturns(trigger);
+        assert.deepEqual(replyWrites, [], "choosing an app language does not write reply settings");
+
+        if (scenario.a55) {
+          for (const path of [null, "/setting?panel=voice"]) {
+            if (path) await page.goto(new URL(path, base).href, { waitUntil: "domcontentloaded" });
+            await page.waitForFunction(() => document.documentElement.lang === "zh-Hans");
+            const replyTrigger = page.locator('[data-reply-language] button[aria-haspopup="listbox"]');
+            const replyMenu = await checkOpenedPicker(page, replyTrigger, t);
+            const modes = replyMenu.getByRole("option");
+            assert.deepEqual((await modes.evaluateAll((rows) => rows.map((row) => row.dataset.replyLanguageOption))).sort(), replyModes);
+            const active = path ? "ja" : "global";
+            assert.equal(await modes.and(page.locator('[data-reply-language-option="' + active + '"]')).getAttribute("aria-selected"), "true");
+            const desired = path ? "global" : "ja";
+            const changed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/voice/preferences" &&
+              response.request().method() === "PATCH");
+            await modes.and(page.locator('[data-reply-language-option="' + desired + '"]')).tap();
+            await replyMenu.waitFor({ state: "hidden" });
+            assert.equal((await changed).ok(), true);
+            assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-Hans");
+            await focusReturns(replyTrigger);
+          }
+          assert.deepEqual(replyWrites, ["ja", "global"], "reply selection works in both General and Voice");
+        }
       } finally {
         await context.close();
       }
