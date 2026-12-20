@@ -6,7 +6,7 @@ Meet Vivian — a shy, polite, slightly awkward tsundere AI companion with her o
 - **Source code:** [github.com/celestia-sora/vivianlabs](https://github.com/celestia-sora/vivianlabs)
 - **Sign-in service:** [vivianAuth](https://github.com/celestia-sora/vivianAuth) (Cloudflare Workers + D1)
 - **Built with:** Next.js 16.3.3, React 19, TypeScript, Tailwind CSS v4, PixiJS v6 (`pixi-live2d-display/cubism4`), Supabase, Cloudflare R2
-- **Development style:** Heavily vibe-coded
+- **Warning:** Heavily vibe-coded
 
 ---
 
