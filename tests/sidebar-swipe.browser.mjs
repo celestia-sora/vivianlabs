@@ -95,7 +95,19 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false } = {
   const point = async (locator, fx = 0.5) => {
     // The drawer's opening spring can leave a laid-out row off-screen. Wait
     // for a real hit target just as Playwright.tap() does before raw CDP input.
-    await locator.tap({ trial: true });
+    await locator.scrollIntoViewIfNeeded();
+    await locator.evaluate((el, fx) => new Promise((resolve, reject) => {
+      const start = performance.now(); let prev = null, stable = 0;
+      function check() {
+        const r = el.getBoundingClientRect(), x = r.x + r.width * fx, y = r.y + r.height / 2;
+        if (el.contains(document.elementFromPoint(x, y)) && prev && Math.abs(prev.x - x) < .25 && Math.abs(prev.y - y) < .25) stable++;
+        else stable = 0;
+        if (stable >= 2) return resolve();
+        if (performance.now() - start > 5000) return reject(new Error("Synthetic pointer target is not hit-testable/stable"));
+        prev = { x, y }; requestAnimationFrame(check);
+      }
+      check();
+    }), fx);
     const box = await locator.boundingBox();
     assert.ok(box);
     return { x: box.x + box.width * fx, y: box.y + box.height / 2 };
@@ -113,6 +125,16 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false } = {
     await drag(await point(main(thread), 0.78), -115, 1);
     await action(thread, "Hold to delete").waitFor();
     assert.equal(await row(thread).getAttribute("data-open"), "true");
+    // A transforming foreground and a clip-path reveal do not change the
+    // button's bounding box; wait until the Pin side of the tray is uncovered.
+    await page.waitForFunction(key => {
+      const el = document.querySelector('[data-chat-id="' + key + '"]');
+      if (!el) return false;
+      const face = el.querySelector(".vs-chat-item"), tray = el.querySelector(".vs-thread-actions");
+      const pin = tray?.querySelector("button"), r = pin?.getBoundingClientRect();
+      return r && Math.abs(face.getBoundingClientRect().right - tray.getBoundingClientRect().left) < 1 &&
+        pin.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }, thread.id);
   };
   return { page, drawer, row, main, action, menu, active, waitActive, point, drag, reveal, send, writes, deleted, pending, settle };
 }
@@ -192,8 +214,10 @@ test("A55: only a completed hold deletes; requests are optimistic, single and re
   }
   await holdUntilGone(doomed);
   await f.settle(doomed, 200);
+  // A new intentional interaction must not be swallowed by the release guard.
   await f.reveal(restore);
   await f.action(restore, "Pin").tap();
+  await f.page.waitForFunction(key => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]").includes(key), restore.id);
   await f.reveal(restore);
   await holdUntilGone(restore);
   await f.settle(restore, 503);
