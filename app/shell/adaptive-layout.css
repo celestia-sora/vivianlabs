@@ -3,14 +3,14 @@
 /* Three app layouts, one history and one composer. Coarse-pointer wide devices
    keep the tablet navigation even in landscape; short phone landscape never enters it. */
 @media (min-width: 740px) and (min-height: 540px), (min-width: 1120px) and (pointer: fine) {
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) { --vivian-side: 84px; --vs-tab-rail: 0px; }
+  :is(.vs-page, .companion-shell) { --vivian-side: 84px; --vs-tab-rail: 0px; }
 
   .vs-page { padding-inline-start: var(--vivian-side); }
   .companion-shell:not(.is-settings-surface) > .companion-stage {
     inset-inline-start: var(--vivian-side);
     inline-size: calc(100% - var(--vivian-side));
   }
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs {
+  :is(.vs-page, .companion-shell) > .vs-tabs {
     position: absolute;
     inset: 0 auto 0 0;
     inset-inline-start: 0;
@@ -26,14 +26,14 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs::before { content: none; }
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-track { flex-direction: column; --vs-tab-width: 62px; --vs-tab-height: 58px; --vs-tab-gap: 8px; --vs-tab-step-x: 0px; --vs-tab-step-y: calc(var(--vs-tab-height) + var(--vs-tab-gap)); }
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab-puck {
+  :is(.vs-page, .companion-shell) > .vs-tabs::before { content: none; }
+  :is(.vs-page, .companion-shell) > .vs-tabs .vs-tab-track { flex-direction: column; --vs-tab-width: 62px; --vs-tab-height: 58px; --vs-tab-gap: 8px; --vs-tab-step-x: 0px; --vs-tab-step-y: calc(var(--vs-tab-height) + var(--vs-tab-gap)); }
+  :is(.vs-page, .companion-shell) > .vs-tabs .vs-tab-puck {
     inset-block: 0 auto;
     block-size: var(--vs-tab-height);
     border-radius: 16px;
   }
-  :is(.vs-page, .companion-shell:where(:not(.is-settings-surface))) > .vs-tabs .vs-tab { border-radius: 16px; }
+  :is(.vs-page, .companion-shell) > .vs-tabs .vs-tab { border-radius: 16px; }
   .vs-page .vs-more .vs-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .companion-shell:not(.is-settings-surface) .companion-stage .orb-dock { bottom: max(18px, env(safe-area-inset-bottom)); }
   .companion-shell:not(.is-settings-surface) .companion-stage:has(.composer-pill.is-open) .speech-stack {
@@ -86,7 +86,7 @@
   .vs-page .vs-drawer .vs-desktop-brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 17px; font-size: 16px; font-weight: 680; }
   .vs-page .vs-desktop-brand img { border-radius: 7px; }
 
-  .companion-shell:not(.is-settings-surface) { --vivian-side: 76px; }
+  .companion-shell { --vivian-side: 76px; }
   .companion-shell:not(.is-settings-surface) .companion-stage {
     --vivian-tools-column: clamp(300px, 30vw, 460px);
     --vivian-dock-edge: max(26px, env(safe-area-inset-right));
@@ -104,7 +104,7 @@
   .companion-shell:not(.is-settings-surface) .companion-stage .speech-stack .vivian-speech { text-align: start; }
 }
 
-/* The wider settings app already has its own section navigation. Do not
+/* Settings keeps its own section navigation inside the shared rail. Do not
    replace, resize, or animate the Character editor with the outer shell. */
 
 @media (min-width: 740px) and (min-height: 540px), (min-width: 1120px) and (pointer: fine) {

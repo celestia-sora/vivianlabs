@@ -399,15 +399,18 @@ body { background: var(--vs-bg); }
 
 /* Deep-linked Companion tools sit alongside navigation, unlike true dialogs.
    Leave both the compact bottom rail and the adaptive side rail unobstructed. */
+.companion-shell.is-settings-surface > .floating-overlay,
 .companion-shell > .floating-overlay.is-route-panel {
   inset-inline-start: var(--vivian-side, 0px);
   bottom: var(--vs-tab-rail);
 }
+.companion-shell.is-settings-surface > .floating-overlay > .floating-workspace.menu-window,
 .companion-shell > .floating-overlay.is-route-panel > .floating-workspace.menu-window {
   max-inline-size: calc(100% - 32px);
   max-block-size: calc(100% - 32px);
 }
 @media (max-width: 540px), (max-width: 760px) and (orientation: portrait) {
+  .companion-shell.is-settings-surface > .floating-overlay > .floating-workspace.menu-window,
   .companion-shell > .floating-overlay.is-route-panel > .floating-workspace.menu-window {
     position: absolute;
     inset: 0;
@@ -419,9 +422,8 @@ body { background: var(--vs-bg); }
   }
 }
 
-/* A route-level settings surface keeps the bottom navigation on screen. */
+/* A route-level settings surface uses the shared app navigation. */
 .companion-shell.is-settings-surface { background: var(--vs-bg); }
-.is-settings-surface .floating-overlay { bottom: var(--vs-tab-rail); }
 .is-settings-surface .floating-scrim { display: none; }
 #vivian-personality { scroll-margin-block-start: 10px; }
 .is-settings-surface .floating-workspace.menu-window {
