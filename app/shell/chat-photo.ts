@@ -1,6 +1,24 @@
 import { getAuthToken } from "@/lib/auth/fetch";
 
-export const CHAT_PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif";
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+const PHOTO_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"];
+export const CHAT_PHOTO_ACCEPT = [...PHOTO_TYPES, ...PHOTO_EXTENSIONS].join(",");
+
+export function pastedChatPhoto(clipboard: DataTransfer): File | undefined {
+  const acceptable = (file: File | null) => {
+    if (!file?.size) return false;
+    const mime = file.type.toLowerCase();
+    return PHOTO_TYPES.includes(mime) ||
+      ((!mime || mime === "application/octet-stream") && PHOTO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext)));
+  };
+  for (const item of Array.from(clipboard.items ?? [])) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (file && acceptable(file)) return file;
+  }
+  // Some WebKit paste paths expose the image as a File rather than an item.
+  return Array.from(clipboard.files ?? []).find(acceptable);
+}
 
 export type ChatPhoto = { src: string; width: number; height: number };
 export type ChatDraft = { text: string; photo: ChatPhoto | null };

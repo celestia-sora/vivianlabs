@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { ArrowUp, Loader2, Mic, Plus, Square, X } from "lucide-react";
 import Image from "next/image";
 import Shell, { useShell } from "./shell";
 import roomMotion from "./conversation-motion.module.css";
 import { useChatReadingPosition } from "./use-chat-reading-position";
-import { CHAT_PHOTO_ACCEPT, EMPTY_CHAT_DRAFT, chatPhotoErrorText, getChatPhotoMemory, prepareChatPhoto, type ChatPhoto } from "./chat-photo";
+import { CHAT_PHOTO_ACCEPT, EMPTY_CHAT_DRAFT, chatPhotoErrorText, getChatPhotoMemory, pastedChatPhoto, prepareChatPhoto, type ChatPhoto } from "./chat-photo";
 import photoStyles from "./chat-photo.module.css";
 import AIMessage from "@/components/ui/smoothui/ai-message";
 import { InlineLoading } from "@/app/components/loading-indicators";
@@ -337,10 +337,24 @@ function HomeComposer({
     updateDraft({ text: value, photo: photoRef.current });
   }
 
-  async function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
+  function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file || disabled || sending || getChatPhotoMemory() !== photoMemory) return;
+    if (file && !disabled && !sending && getChatPhotoMemory() === photoMemory) void attachPhoto(file);
+  }
+
+  function pastePhoto(event: ClipboardEvent<HTMLInputElement>) {
+    if (!event.clipboardData || event.defaultPrevented || disabled || sending || getChatPhotoMemory() !== photoMemory) return;
+    const file = pastedChatPhoto(event.clipboardData);
+    if (!file) return;
+    // Claim only a real image. In a mixed payload, keep the existing caption
+    // rather than replacing it with a copied website's URL or HTML fallback.
+    event.preventDefault();
+    draftRef.current = event.currentTarget.value;
+    void attachPhoto(file);
+  }
+
+  async function attachPhoto(file: File) {
     const generation = ++photoGeneration.current;
     photoPendingRef.current = true;
     setPhotoPending(true);
@@ -708,6 +722,7 @@ function HomeComposer({
         <input
           value={draft}
           enterKeyHint="send"
+          onPaste={pastePhoto}
           onChange={(event) => {
             const next = event.target.value;
             setDraft(next);
