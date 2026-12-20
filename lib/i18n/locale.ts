@@ -1,3 +1,5 @@
+import { preferredUiLocale } from "../../public/vivian-home/device-locale.mjs";
+
 // UI locale is intentionally independent from the chat and speech setting.
 export const APP_LOCALES = ["th", "en", "ja", "ko", "zh"] as const;
 export type AppLocale = (typeof APP_LOCALES)[number];
@@ -18,6 +20,10 @@ export type LabelVariables = Readonly<Record<string, string | number>>;
 
 export function isAppLocale(value: unknown): value is AppLocale {
   return typeof value === "string" && (APP_LOCALES as readonly string[]).includes(value);
+}
+
+export function getDeviceAppLocale(browser: Pick<Navigator, "languages" | "language">): AppLocale {
+  return preferredUiLocale([...(browser.languages ?? []), browser.language], APP_LOCALES, DEFAULT_APP_LOCALE);
 }
 
 export function getLabel(locale: AppLocale, labels: LocalizedLabel | MessageRow, variables?: LabelVariables): string {

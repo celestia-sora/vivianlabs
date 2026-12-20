@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { APP_LOCALES, APP_LOCALE_TAGS, getLabel, isAppLocale, translateMessage } from "../lib/i18n/locale.ts";
+import { APP_LOCALES, APP_LOCALE_TAGS, getDeviceAppLocale, getLabel, isAppLocale, translateMessage } from "../lib/i18n/locale.ts";
 import { CHAT_MESSAGES } from "../lib/i18n/chat.ts";
 import { SHELL_MESSAGES } from "../lib/i18n/shell.ts";
 import { AUTH_MESSAGES } from "../lib/i18n/auth.ts";
@@ -40,4 +40,13 @@ test("retry wait copy is localized, but never changes retry timing or eligibilit
     assert.equal(notice.retryAt, 16000);
     assert.equal(notice.action, "retry");
   }
+});
+
+test("device locale chooses the first supported BCP 47 preference and falls back to Thai", () => {
+  assert.equal(getDeviceAppLocale({ languages: ["ja-JP", "en-GB"], language: "ja-JP" }), "ja");
+  assert.equal(getDeviceAppLocale({ languages: ["fr-FR", "en-GB", "ja-JP"], language: "fr-FR" }), "en");
+  assert.equal(getDeviceAppLocale({ languages: ["zh-Hant-TW"], language: "zh-Hant-TW" }), "zh");
+  assert.equal(getDeviceAppLocale({ languages: ["ZH_cn"], language: "zh-CN" }), "zh");
+  assert.equal(getDeviceAppLocale({ languages: [], language: "ko-KR" }), "ko");
+  assert.equal(getDeviceAppLocale({ languages: ["fr-FR", "de-DE"], language: "fr-FR" }), "th");
 });

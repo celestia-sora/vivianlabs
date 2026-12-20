@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
-  APP_LOCALE_STORAGE_KEY, APP_LOCALE_TAGS, DEFAULT_APP_LOCALE, getLabel, isAppLocale, translateMessage,
+  APP_LOCALE_STORAGE_KEY, APP_LOCALE_TAGS, DEFAULT_APP_LOCALE, getDeviceAppLocale, getLabel, isAppLocale, translateMessage,
   type AppLocale, type LabelVariables, type LocalizedLabel, type MessageMap, type MessageRow,
 } from "./locale";
 
@@ -11,10 +11,9 @@ let memoryLocale: AppLocale | undefined;
 
 function snapshot(): AppLocale {
   if (memoryLocale) return memoryLocale;
-  try {
-    const stored = window.localStorage.getItem(APP_LOCALE_STORAGE_KEY);
-    return memoryLocale = isAppLocale(stored) ? stored : DEFAULT_APP_LOCALE;
-  } catch { return memoryLocale = DEFAULT_APP_LOCALE; }
+  let stored: unknown;
+  try { stored = window.localStorage.getItem(APP_LOCALE_STORAGE_KEY); } catch { /* Use browser preference. */ }
+  return memoryLocale = isAppLocale(stored) ? stored : getDeviceAppLocale(window.navigator);
 }
 
 function onStorage(event: StorageEvent) {

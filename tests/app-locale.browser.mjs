@@ -83,7 +83,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
   try {
     const context = await browser.newContext({
       viewport: useWebKit ? { width: 820, height: 1180 } : { width: 384, height: 832 },
-      isMobile: true, hasTouch: true, locale: "en-US", serviceWorkers: "block", reducedMotion: "reduce",
+      isMobile: true, hasTouch: true, locale: "th-TH", serviceWorkers: "block", reducedMotion: "reduce",
     });
     const posts = [], replyWrites = [], jsErrors = [];
     let replyMode = lockedReply, allowReplyWrite = false;
@@ -214,5 +214,84 @@ test("Five UI languages persist across Settings and Chat independently of the re
     assert.equal(posts[1].language, "global");
     assert.equal(posts[1].messages.at(-1).content, nextInput);
     assert.deepEqual(jsErrors, []);
+  } finally { await browser.close(); }
+});
+
+test("fresh device defaults agree across the landing and app, without saving or changing reply mode", { timeout: 90_000 }, async () => {
+  const executablePath = process.env.VIVIAN_TEST_BROWSER;
+  const browser = useWebKit ? await webkit.launch() : await chromium.launch({
+    headless: true, ...(executablePath ? { executablePath } : existsSync(chromium.executablePath()) ? {} : { channel: "chrome" }),
+  });
+  try {
+    const cases = [
+      { device: ["ja-JP"], expected: "ja" },
+      { device: ["en-GB", "ja-JP"], expected: "en" },
+      { device: ["es-MX", "zh-Hant-TW", "en-GB"], expected: "zh" },
+      { device: ["zh-CN"], expected: "zh" },
+      { device: ["fr-FR", "de-DE"], expected: "th" },
+    ];
+    for (const { device, expected } of cases) {
+      const context = await browser.newContext({ viewport: { width: 384, height: 832 }, serviceWorkers: "block" });
+      try {
+        await context.addInitScript(({ device, replyKey }) => {
+          Object.defineProperties(navigator, {
+            languages: { configurable: true, get: () => device },
+            language: { configurable: true, get: () => device[0] },
+          });
+          localStorage.setItem("vivian_auth_token", "app-locale-device-fixture");
+          if (!localStorage.getItem(replyKey)) localStorage.setItem(replyKey, "global");
+        }, { device, replyKey });
+        let replyWrites = 0;
+        await context.route("**/*", (route) => {
+          const request = route.request(), url = new URL(request.url()), method = request.method();
+          if (url.origin !== base.origin) return route.abort();
+          if (!url.pathname.startsWith("/api/")) return method === "GET" ? route.continue() : route.abort();
+          if (url.pathname === "/api/voice/preferences") {
+            if (method === "GET") return route.fulfill({ json: { speechLanguage: "global" } });
+            ++replyWrites;
+            return route.abort();
+          }
+          if (url.pathname === "/api/conversations" && method === "GET") {
+            return route.fulfill({ json: { conversations: [], messages: [], nextCursor: null } });
+          }
+          if (method === "GET" && Object.hasOwn(responseFixtures, url.pathname)) {
+            return route.fulfill({ json: responseFixtures[url.pathname] });
+          }
+          return route.abort();
+        });
+        const landing = await context.newPage(), app = await context.newPage();
+        await Promise.all([landing.goto(new URL("/home", base).href), app.goto(new URL(settingsPath, base).href)]);
+        const label = locales.find(({ code }) => code === expected);
+        const picker = landing.locator("#landing-language");
+        await picker.waitFor({ state: "visible" });
+        await checkSettings(app, label);
+        assert.equal(await landing.locator("html").getAttribute("lang"), label.lang, device.join(", "));
+        assert.equal(await picker.inputValue(), expected);
+        assert.deepEqual(await landing.evaluate(([localeKey, replyKey]) => [
+          localStorage.getItem(localeKey), localStorage.getItem(replyKey)
+        ], [localeKey, replyKey]), [null, "global"], "detecting a locale must not save it or touch reply mode");
+        assert.equal(await landing.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+        if (expected === "ja") {
+          await picker.selectOption("en");
+          const en = locales.find(({ code }) => code === "en");
+          const ko = locales.find(({ code }) => code === "ko");
+          const { trigger, listbox } = await checkSettings(app, en);
+          await trigger.click();
+          await listbox.getByRole("option", { name: "한국어", exact: true }).click();
+          await checkSettings(app, ko);
+          await landing.waitForFunction(() => document.documentElement.lang === "ko");
+          await landing.reload();
+          assert.equal(await picker.inputValue(), "ko", "an explicit setting survives navigation");
+          await app.reload();
+          await checkSettings(app, ko);
+          await app.evaluate((key) => localStorage.removeItem(key), localeKey);
+          await landing.waitForFunction(() => document.documentElement.lang === "ja");
+          await app.reload();
+          await checkSettings(app, label);
+          assert.equal(await landing.evaluate((key) => localStorage.getItem(key), replyKey), "global");
+        }
+        assert.equal(replyWrites, 0);
+      } finally { await context.close(); }
+    }
   } finally { await browser.close(); }
 });

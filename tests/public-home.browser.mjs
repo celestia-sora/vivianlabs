@@ -31,6 +31,7 @@ for (const { name, width, height, mobile } of [
   test(`public landing is usable without a session on ${name}`, async (t) => {
     const context = await browser.newContext({
       viewport: { width, height },
+      locale: "th-TH",
       isMobile: mobile,
       hasTouch: mobile,
       reducedMotion: "reduce",
@@ -67,6 +68,8 @@ for (const { name, width, height, mobile } of [
     assert.equal(publicFile.headers()["content-security-policy"], policy);
 
     assert.equal(await page.locator("html").getAttribute("lang"), "th");
+    assert.equal(await page.locator(".studio-mark").innerText(), "Vivian");
+    assert.equal(await page.locator(".comparison-card.ours h3").innerText(), "Vivian");
     assert.equal(await page.getByRole("heading", { level: 1, name: "นี่คือ Iroha" }).isVisible(), true);
     assert.equal(await page.locator("nav.vs-tabs").count(), 0);
     assert.equal(await page.locator('iframe, form, dialog, script:not([src="/vivian-home/locale.js"])').count(), 0);
@@ -97,7 +100,7 @@ for (const { name, width, height, mobile } of [
       assert.equal(await page.locator("#" + id).count(), 1, "Existing fragment #" + id);
     }
 
-    const chat = page.getByRole("link", { name: "เริ่มคุยกับ Vivian", exact: true });
+    const chat = page.getByRole("link", { name: "ไปคุยกับ Vivian", exact: true });
     assert.equal(await page.locator('a[href="/chat"]').count(), 1);
     assert.equal(await chat.getAttribute("href"), "/chat");
     assert.equal(await chat.getAttribute("target"), null);
@@ -138,7 +141,7 @@ for (const { name, width, height, mobile } of [
 }
 
 test("the chat link opens the real same-origin route in the same tab with JavaScript off", async (t) => {
-  const context = await browser.newContext({ javaScriptEnabled: false });
+  const context = await browser.newContext({ javaScriptEnabled: false, locale: "ja-JP" });
   t.after(() => context.close());
   const page = await context.newPage();
   await page.goto(url("/home"), { waitUntil: "load" });
@@ -146,7 +149,7 @@ test("the chat link opens the real same-origin route in the same tab with JavaSc
   assert.equal(await page.locator(".comparison-card").count(),4);
   const [chatResponse] = await Promise.all([
     page.waitForResponse((response) => response.url() === url("/chat") && response.request().isNavigationRequest()),
-    page.getByRole("link", { name: "เริ่มคุยกับ Vivian", exact: true }).click(),
+    page.getByRole("link", { name: "ไปคุยกับ Vivian", exact: true }).click(),
   ]);
   assert.equal(chatResponse.status(), 200);
   assert.equal(new URL(page.url()).pathname, "/chat");

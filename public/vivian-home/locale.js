@@ -1,3 +1,5 @@
+import { preferredUiLocale } from "./device-locale.mjs";
+
 // The Thai default is complete HTML (including FAQ and comparison) with JavaScript off.
 (() => {
   const key = "vivian-app-locale";
@@ -11,28 +13,28 @@
   for (const img of images) th[img.dataset.alt] = img.alt;
   const dictionaries = {th, ...{
   "en": {
-    "title": "Meet Iroha · Vivian Labs",
-    "summary": "Meet Iroha, the original character of Vivian Labs. Chat with Vivian in the languages you use and set the stage with your own model.",
+    "title": "Vivian · Come say hi",
+    "summary": "Meet Iroha, Vivian’s original character. Chat with your AI companion in your own words or set the scene with a model you bring.",
     "language": "App language",
     "jump": "Compare",
-    "eyebrow": "A Vivian Labs original character",
+    "eyebrow": "A Vivian original character",
     "heading": "Meet Iroha",
-    "lead": "A star on her beret, a scarf pulled up to her cheeks. Iroha is the face of Vivian Labs; Vivian is the AI companion you’ll meet in chat.",
+    "lead": "Star pin, scarf up to her cheeks. That’s Iroha. The AI companion waiting to chat with you is Vivian.",
     "cta": "Chat with Vivian",
     "artAlt": "Iroha in a star-pinned beret, her periwinkle hair spilling over a striped scarf",
-    "stageTitle": "Make the conversation yours",
-    "stageIntro": "Just here to chat? Start with a message. Want a character on screen? Bring your own model into the scene.",
+    "stageTitle": "Chat your way",
+    "stageIntro": "Here for a quick chat? Jump right in. Want a whole scene? Bring your model and make it yours.",
     "modelLabel": "Set the scene",
     "model": "Import your own Live2D or 3D model, pick a backdrop, then drag or zoom to frame it.",
     "langLabel": "Switch languages mid-thought",
     "lang": "Keep the menus in English and replies in Japanese, or use Mixed to mix languages in the same sentence.",
-    "chatLabel": "Show it or say it",
+    "chatLabel": "Send a pic or call",
     "chat": "Attach or paste a photo when it’s easier to show Vivian what you mean, or switch to a voice call.",
     "screenAlt": "Actual Vivian app with an imported blue-haired model in a Christmas room",
     "screenCap": "From the live app · Example of an imported model",
     "compareTitle": "Four apps, four things to compare",
-    "compareIntro": "See how language, characters, memory, and ways to chat differ, then pick what fits you.",
-    "faq": "Before you start",
+    "compareIntro": "Bring your own model, jump into roleplay, or stick with one companion? Here’s how the options stack up for each.",
+    "faq": "Wait, quick question",
     "q1": "Is Iroha an included model?",
     "a1": "No. Iroha is our original character in the artwork. Companion displays a model you import; models aren’t included. You can chat without one.",
     "q2": "How do languages work?",
@@ -40,7 +42,7 @@
     "q3": "Can I start for free?",
     "a3": "Sign in to chat. The Free plan includes 5 messages per day and resets at midnight in Bangkok. Your account’s cloud storage and plan details are in Settings.",
     "updates": "Release notes",
-    "foot": "A Celestia Studio project",
+    "foot": "Made by Celestia Studio",
     "compareNote": "Colors mark categories, not scores. Unverified doesn’t mean unavailable. Features may vary by plan.",
     "clLanguage": "Language",
     "clAvatar": "Character",
@@ -69,28 +71,28 @@
     "ckChat": "Text chat, voice calls, and video calls."
   },
   "ja": {
-    "title": "Irohaに会おう · Vivian Labs",
-    "summary": "Vivian Labsのオリジナルキャラクター、Irohaを紹介。好きな言語と自分のモデルでVivianとおしゃべり。",
+    "title": "Vivian · ちょっと話そ",
+    "summary": "Vivianのオリジナルキャラ、Irohaを紹介。好きな言葉でおしゃべりしたり、自分のモデルでシーンを作ったり。",
     "language": "アプリの言語",
-    "jump": "比べる",
-    "eyebrow": "Vivian Labsのオリジナルキャラクター",
+    "jump": "比べてみる",
+    "eyebrow": "Vivianのオリジナルキャラ",
     "heading": "Irohaに会おう",
-    "lead": "星のついたベレー帽に、頬までふわっと巻いたマフラー。IrohaはVivian Labsの顔。チャットで話せるAIの相棒はVivianだよ。",
+    "lead": "星のピン、ほっぺまでマフラー。こちらはIroha。チャットで待ってるAIの相棒はVivianだよ。",
     "cta": "Vivianと話す",
     "artAlt": "星のピンをつけたベレー帽をかぶり、縞のマフラーに頬をうずめる薄紫色の髪のIroha",
-    "stageTitle": "自分らしく話そう",
-    "stageIntro": "気軽に話すならチャットへ。画面にキャラクターを登場させたいなら、自分のモデルを持ち込もう。",
-    "modelLabel": "自分だけのシーン",
+    "stageTitle": "自分のノリで話そ",
+    "stageIntro": "ちょっと話したいだけなら、すぐチャットへ。シーンも作りたいなら、自分のモデルを持ち込もう。",
+    "modelLabel": "好きなシーンを作る",
     "model": "自分のLive2Dや3Dモデルを読み込み、背景を選んだら、ドラッグやズームで位置を調整。",
-    "langLabel": "会話の途中で言語を切り替え",
+    "langLabel": "途中で言語を変えてもOK",
     "lang": "メニューは日本語、返事は英語でもOK。Mixedなら、一文の中で言語を混ぜて話せるよ。",
     "chatLabel": "写真でも、声でも",
     "chat": "言葉にしにくいものは、写真を添付したり貼り付けたりして見せてみよう。音声通話でも話せるよ。",
     "screenAlt": "クリスマスの部屋に読み込んだ青髪のモデルを表示しているVivianの実際の画面",
     "screenCap": "実際のアプリ画面 · 読み込んだモデルの例",
     "compareTitle": "4つのアプリを4つの視点で比較",
-    "compareIntro": "言語、キャラクター、記憶、話し方の違いから、自分に合うアプリを選ぼう。",
-    "faq": "はじめる前に",
+    "compareIntro": "自分のモデルを使う？ ロールプレイする？ それとも同じ相棒と話す？ やりたいことで比べてみよう。",
+    "faq": "その前に、ちょっと質問",
     "q1": "Irohaのモデルは付いてくる？",
     "a1": "Irohaはイラストに登場するオリジナルキャラクター。コンパニオンで使うモデルは自分で読み込む仕組みで、モデルは付属しないよ。チャットはモデルなしでOK。",
     "q2": "言語はどう設定するの？",
@@ -98,7 +100,7 @@
     "q3": "無料で始められる？",
     "a3": "ログインすれば、Freeプランで1日5メッセージまで送れるよ。上限はタイ時間の午前0時にリセット。アカウントのプランやクラウド容量は設定で確認できるよ。",
     "updates": "更新履歴",
-    "foot": "Celestia Studioのプロジェクト",
+    "foot": "制作：Celestia Studio",
     "compareNote": "色は項目の目印で、点数ではありません。「未確認」は非対応を意味しません。機能はプランによって異なります。",
     "clLanguage": "言語",
     "clAvatar": "キャラクター",
@@ -127,28 +129,28 @@
     "ckChat": "テキストチャット、音声通話、ビデオ通話。"
   },
   "ko": {
-    "title": "Iroha를 만나봐요 · Vivian Labs",
-    "summary": "Vivian Labs의 오리지널 캐릭터 Iroha를 소개해요. 내 모델로 장면을 꾸미고 편한 언어로 Vivian과 대화해요.",
+    "title": "Vivian · 우리 잠깐 얘기할래요?",
+    "summary": "Vivian의 오리지널 캐릭터 Iroha를 만나 보세요. 편한 언어로 수다 떨고, 내 모델로 장면도 꾸며요.",
     "language": "앱 언어",
-    "jump": "비교하기",
-    "eyebrow": "Vivian Labs 오리지널 캐릭터",
+    "jump": "비교해 보기",
+    "eyebrow": "Vivian 오리지널 캐릭터",
     "heading": "안녕, Iroha!",
-    "lead": "별을 단 베레모에 볼까지 감싼 목도리. Iroha는 Vivian Labs의 얼굴이에요. 채팅에서 만나는 AI 친구의 이름은 Vivian이에요.",
+    "lead": "별 핀에 볼까지 감싼 목도리, 이쪽은 Iroha예요. 채팅에서 여러분을 기다리는 AI 친구는 Vivian이고요.",
     "cta": "Vivian과 대화하기",
     "artAlt": "별 핀을 단 베레모를 쓰고 줄무늬 목도리에 볼을 묻은 연보라색 머리의 Iroha",
-    "stageTitle": "나답게 대화하기",
-    "stageIntro": "수다만 떨고 싶다면 채팅으로 시작해요. 화면에 캐릭터를 띄우고 싶다면 내 모델을 불러와요.",
-    "modelLabel": "내가 꾸미는 장면",
+    "stageTitle": "내 스타일대로 수다 떨기",
+    "stageIntro": "잠깐 수다 떨 거면 바로 채팅으로! 화면 속 장면까지 꾸미고 싶다면 내 모델을 불러와요.",
+    "modelLabel": "취향대로 장면 꾸미기",
     "model": "내 Live2D 또는 3D 모델을 불러와 배경을 고른 뒤, 드래그하거나 확대해서 구도를 맞춰요.",
-    "langLabel": "말하다가 언어를 바꿔도 OK",
+    "langLabel": "말하다 언어를 바꿔도 OK",
     "lang": "메뉴는 한국어로, 답변은 일본어로 설정해도 돼요. Mixed을 고르면 한 문장 안에서 여러 언어를 섞어 말할 수 있어요.",
-    "chatLabel": "사진으로, 목소리로",
+    "chatLabel": "사진을 보내거나 통화해요",
     "chat": "말로 설명하기 어려울 땐 사진을 첨부하거나 붙여 넣어 보여 주세요. 음성 통화로 이어가도 좋아요.",
     "screenAlt": "크리스마스 방에 불러온 파란 머리 모델을 띄운 Vivian의 실제 앱 화면",
     "screenCap": "실제 앱 화면 · 불러온 모델 사용 예시",
     "compareTitle": "앱 4개를 보는 4가지 기준",
-    "compareIntro": "언어, 캐릭터, 기억, 대화 방식의 차이를 보고 나에게 맞는 앱을 골라요.",
-    "faq": "시작하기 전에",
+    "compareIntro": "내 모델을 띄울까, 역할극을 할까, 한 친구와 계속 얘기할까? 하고 싶은 걸 기준으로 비교해 봐요.",
+    "faq": "잠깐, 이게 궁금해요",
     "q1": "Iroha 모델도 제공되나요?",
     "a1": "아니요. Iroha는 이 일러스트에 등장하는 오리지널 캐릭터예요. 컴패니언 화면은 직접 불러온 모델을 사용하며 모델은 기본 제공되지 않아요. 채팅은 모델 없이도 가능해요.",
     "q2": "언어는 어떻게 설정해요?",
@@ -156,7 +158,7 @@
     "q3": "무료로 시작할 수 있나요?",
     "a3": "로그인하면 Free 플랜으로 하루에 메시지 5개를 보낼 수 있어요. 한도는 태국 시간 자정에 초기화돼요. 계정의 클라우드 용량과 플랜은 설정에서 확인할 수 있어요.",
     "updates": "업데이트 기록",
-    "foot": "Celestia Studio 프로젝트",
+    "foot": "Celestia Studio 제작",
     "compareNote": "색은 항목을 구분할 뿐, 점수가 아니에요. 미확인은 미지원을 뜻하지 않아요. 기능은 요금제마다 다를 수 있어요.",
     "clLanguage": "언어",
     "clAvatar": "캐릭터",
@@ -185,28 +187,28 @@
     "ckChat": "채팅, 음성 통화, 영상 통화."
   },
   "zh": {
-    "title": "认识 Iroha · Vivian Labs",
-    "summary": "认识 Vivian Labs 的原创角色 Iroha。带上自己的模型，用喜欢的语言和 Vivian 聊天。",
+    "title": "Vivian · 来聊两句",
+    "summary": "认识 Vivian 的原创角色 Iroha。想用什么语言就怎么聊，也可以带上自己的模型布置场景。",
     "language": "应用语言",
     "jump": "对比看看",
-    "eyebrow": "Vivian Labs 原创角色",
+    "eyebrow": "Vivian 原创角色",
     "heading": "认识 Iroha",
-    "lead": "一顶别着星星的贝雷帽，一条裹着脸颊的围巾。Iroha 是 Vivian Labs 的看板娘，和你聊天的 AI 搭子则叫 Vivian。",
+    "lead": "星星别针，围巾裹到脸颊。这位是 Iroha。在聊天里等你的 AI 搭子叫 Vivian。",
     "cta": "和 Vivian 聊聊",
     "artAlt": "浅紫发的 Iroha 戴着别有星星的贝雷帽，把脸颊藏在条纹围巾里",
-    "stageTitle": "聊出自己的风格",
-    "stageIntro": "只想聊两句？直接发消息就好。想让角色出镜？把自己的模型带进场景吧。",
-    "modelLabel": "自己布置场景",
+    "stageTitle": "想怎么聊，就怎么聊",
+    "stageIntro": "只想聊两句？发条消息就行。想让场景更有你的味道？把自己的模型带进来。",
+    "modelLabel": "把场景布置成你喜欢的样子",
     "model": "导入自己的 Live2D 或 3D 模型，选好背景，再拖动或缩放来调整构图。",
-    "langLabel": "聊到一半也能换语言",
+    "langLabel": "聊到一半换语言也行",
     "lang": "菜单用中文，回复用日语也没问题。选 Mixed，还可以在一句话里混用多种语言。",
     "chatLabel": "发张图，或直接开口",
     "chat": "碰到说不清的东西，就把照片贴进聊天框或作为附件发送，也可以切到语音通话。",
     "screenAlt": "Vivian 应用实拍：导入的蓝发模型站在圣诞主题房间里",
     "screenCap": "应用实拍 · 自行导入的模型示例",
     "compareTitle": "四款应用，四个对比角度",
-    "compareIntro": "从语言、角色、记忆和聊天方式入手，挑一款最适合你的。",
-    "faq": "开始前你可能想问",
+    "compareIntro": "想带自己的模型、玩角色扮演，还是只想跟一个搭子慢慢聊？按你想做的事来比一比。",
+    "faq": "等等，还有个问题",
     "q1": "会附送 Iroha 的模型吗？",
     "a1": "不会哦。Iroha 是宣传插画里的原创角色。伙伴界面展示的是你自己导入的模型，不附带模型。没有模型也可以聊天。",
     "q2": "语言怎么选？",
@@ -214,7 +216,7 @@
     "q3": "可以免费开始吗？",
     "a3": "登录后，Free 方案每天可以发 5 条消息，泰国时间午夜重置额度。账号的云存储空间和方案详情可以在设置里查看。",
     "updates": "更新日志",
-    "foot": "Celestia Studio 出品",
+    "foot": "Celestia Studio 制作",
     "compareNote": "颜色用于区分维度，不代表评分。未核实不等于不支持。不同方案的功能可能不同。",
     "clLanguage": "语言",
     "clAvatar": "角色",
@@ -243,8 +245,11 @@
     "ckChat": "文字聊天、语音通话和视频通话。"
   }
 }};
-  function apply(value) {
-    const locale = Object.hasOwn(tags, value) ? value : "th";
+  // A browser default is display-only, never stored as a user's choice.
+  const resolve = (saved) => Object.hasOwn(tags, saved) ? saved : preferredUiLocale(
+    [...(navigator.languages ?? []), navigator.language], Object.keys(tags), "th"
+  );
+  function apply(locale) {
     const copy = dictionaries[locale];
     document.documentElement.lang = tags[locale];
     document.title = copy.title;
@@ -256,7 +261,7 @@
   }
   let saved;
   try { saved = localStorage.getItem(key); } catch { /* Page works without storage. */ }
-  apply(saved);
+  apply(resolve(saved));
   picker.hidden = false;
   picker.addEventListener("change", () => {
     const value = picker.value;
@@ -264,6 +269,6 @@
     try { localStorage.setItem(key, value); } catch { /* Still applies in this tab. */ }
   });
   window.addEventListener("storage", (event) => {
-    if (event.key === key || event.key === null) apply(event.newValue);
+    if (event.key === key || event.key === null) apply(resolve(event.newValue));
   });
 })();
