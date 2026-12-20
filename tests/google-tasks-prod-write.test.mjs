@@ -29,7 +29,7 @@ function oauth(scope=WRITE_SCOPES.join(" "),writeSubject="google-test-owner") {
   if(input==="https://oauth2.googleapis.com/token"){
    assert.equal(init.body.get("redirect_uri"),CALLBACK);
    assert.equal(init.redirect,"error");assert.equal(init.body.get("code"),"mock-auth-code");
-   return wire({expires_in:3600,scope,token_type:"Bearer",access_token:grant.accessToken});
+   return wire({expires_in:3600,scope,token_type:"Bearer",access_token:grant.accessToken,refresh_token:"fake-write-refresh-token"});
   }
   assert.equal(input,"https://openidconnect.googleapis.com/v1/userinfo");
   const auth=init.headers.Authorization;
@@ -70,11 +70,11 @@ function provider(){
  };
  return {remote,tasks,writes};
 }
-async function consent(b) {
- const s=await b.start(actor,read);
+async function consent(b, source=read) {
+ const s=await b.start(actor,source);
  const location=new URL(s.url);
  assert.equal(location.searchParams.get("scope"),WRITE_SCOPES.join(" "));
- assert.equal(location.searchParams.get("access_type"),"online");assert.equal(location.searchParams.get("code_challenge_method"),"S256");
+ assert.equal(location.searchParams.get("access_type"),"offline");assert.equal(location.searchParams.get("code_challenge_method"),"S256");
  const q=new URLSearchParams({state:location.searchParams.get("state"),code:"mock-auth-code"});
  assert.equal(await b.returned(q,"a".repeat(43)),null);
  assert.equal(await b.returned(q,s.binder),true);
@@ -91,7 +91,7 @@ test("write OAuth separate and exact; requires same authenticated read owner, br
  const finishes=await Promise.allSettled([b.finish(actor,s.binder),b.finish(actor,s.binder)]);
  assert.equal(finishes.filter(x=>x.status==="fulfilled").length,1);
  assert.deepEqual((await b.lease(actor)).grantedScopes,[WRITE_SCOPE]);
- assert.equal(await b.lease({...actor,session:"different"}),null);
+ assert.ok(await b.lease({...actor,session:"different"})); assert.equal(await b.lease({...actor,id:"another-owner"}),null);
  assert.ok(!JSON.stringify([...db.rows.values()]).includes(grant.accessToken));
  assert.ok(!db.rows.has(actor.id));
  await b.disconnect(actor);assert.equal(await b.lease(actor),null);
@@ -183,4 +183,31 @@ test("production write HTTP route is separately flagged, owner/session/Origin ga
    globalThis.fetch=native;delete globalThis.__tasksWriteStore;delete globalThis.__tasksWriteJournal;
    for(const[k,v] of Object.entries(before)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
  }
+});
+
+test("write grant renews only on demand, with one CAS claim; no wider or longer grant",async()=>{
+ let now=Date.now(), refreshes=0, bad=false, revoked=false;
+ const db=vault();
+ const p=async(input,init)=>{
+  if(input!=="https://oauth2.googleapis.com/token"||init.body.get("grant_type")!=="refresh_token")return oauth()(input,init);
+  refreshes++;
+  assert.equal(init.body.get("refresh_token"),"fake-write-refresh-token");
+  assert.equal(init.body.has("scope"),false);
+  if(revoked)return wire({error:"invalid_grant"},400);
+  return wire({token_type:"Bearer",access_token:"new-fake-write-token",expires_in:3600,...(bad?{scope:"openid email "+SCOPE}:{})});
+ };
+ const first=writeOAuth(config,db,p,()=>now), second=writeOAuth(config,db,p,()=>now);
+ const s=await consent(first);
+ await first.finish(actor,s.binder);
+ const original=await first.lease(actor), deadline=Date.parse([...db.rows.values()][0].expires_at);
+ assert.equal(deadline,now+7*86400_000);
+ now+=3600_001;
+ assert.equal(await first.status(actor),true);assert.equal(refreshes,0);
+ const outcomes=await Promise.allSettled([first.lease(actor),second.lease(actor)]);
+ assert.ok(outcomes.some(x=>x.status==="fulfilled"&&x.value?.accessToken==="new-fake-write-token"));assert.equal(refreshes,1);
+ assert.equal(await first.current(actor,original.txn),false);
+ assert.equal(Date.parse([...db.rows.values()][0].expires_at),deadline);
+ now+=3600_001;bad=true;await assert.rejects(first.lease(actor),/reconnect/);assert.equal(await second.status(actor),false);
+ bad=false;const reopened=await consent(first,{...read,expiresAt:now+3600000});await first.finish(actor,reopened.binder);
+ now+=3600_001;revoked=true;await assert.rejects(first.lease(actor),/reconnect/);assert.equal(await first.status(actor),false);
 });

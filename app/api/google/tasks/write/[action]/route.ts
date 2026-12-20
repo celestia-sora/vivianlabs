@@ -54,10 +54,10 @@ export async function POST(req:Request,ctx:Ctx){
       await grant.disconnect(a);
       const r=json({connected:false});setCookie(r,"",0);return r;
     }
+    if(action==="status")return json({connected:await grant.status(a)});
     const lease=await grant.lease(a);
-    if(action==="status")return json({connected:!!lease});
     if(!lease)return json({ok:false,code:"read-only"},403);
-    const current=async()=>writeEnabled()&&(await grant.lease(a))?.txn===lease.txn;
+    const current=async()=>writeEnabled()&&await grant.current(a,lease.txn);
     const workflow=writeWorkflow(c,writeJournal());
     if(action==="read"){
       const rows=await workflow.list(lease);
@@ -69,5 +69,5 @@ export async function POST(req:Request,ctx:Ctx){
     const body=await smallJson(req);if(body===undefined)return json({ok:false,code:"invalid"},400);
     const r=await workflow[action](a,lease,body,current);
     return json(r.ok&&action==="prepare"?{...r,account:c.email}:r,r.ok?200:409);
-  } catch(e) {return json({code:e instanceof Failure?e.code:"unavailable"},e instanceof Failure?409:503);}
+  } catch(e) {return json({code:e instanceof Failure?e.code:"unavailable"},e instanceof Failure&&["expired","scope","account","consent","reconnect","connect-read-first"].includes(e.code)?409:503);}
 }

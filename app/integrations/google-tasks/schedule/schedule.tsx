@@ -54,7 +54,7 @@ export function ScheduleTasks(){
     <Link href="/integrations/google-tasks">{th?"‹ Google Tasks":"‹ Google Tasks"}</Link>
     <h1>{th?"เตือนด้วย Google Tasks":"Google Tasks reminders"}</h1>
     <p>{th?"การเชื่อมหลักยังอ่านอย่างเดียว ถ้าเปิดสิทธิ์เพิ่ม Vivian จะสร้างงานใหม่หรือนัดเวลาใหม่เฉพาะรายการที่กดยืนยัน ไม่ลบงาน ไม่แก้กำหนดส่ง และไม่ส่งงานเข้าแชต":"The main connection stays read-only. If you grant separate scheduling access, Vivian only creates or reschedules tasks you confirm. It does not delete tasks, change deadlines or send your tasks to chat."}</p>
-    <p role="status">{busy?th?"รอสักครู่…":"One moment…":notice?notices[notice]:connected?th?"ตั้งเตือนได้ · สิทธิ์นี้มีอายุสูงสุด 30 นาที":"Scheduling allowed · this grant lasts up to 30 minutes":null}</p>
+    <p role="status">{busy?th?"รอสักครู่…":"One moment…":notice?notices[notice]:connected?th?"ตั้งเตือนได้ · ต่ออายุให้เมื่อใช้งาน สิทธิ์ทดสอบสูงสุด 7 วัน":"Scheduling enabled · renews when you use it; test grant up to 7 days":null}</p>
     <div className={styles.actions}>
       {notice==="login"?<Link href="/login">{th?"เข้าสู่ระบบ":"Sign in"}</Link>:notice!=="denied"&&<>
         {!connected&&<button disabled={busy} onClick={()=>void run("start")}>{th?"อนุญาตให้ตั้งเตือน":"Allow scheduling"}</button>}
