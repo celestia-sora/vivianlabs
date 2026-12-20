@@ -11,10 +11,10 @@ const make = (id, title, time) => ({ id, title, updatedAt: time, cloud: true, me
 }] });
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
-function fixture({ unsaved = false } = {}) {
+function fixture({ unsaved = false, saved } = {}) {
   const original = [make(a, 'First', 200), make(b, 'Second', 100)];
   if (unsaved) { original[0].cloud = false; original[0].messages[0].synced = false; }
-  const store = new Map([[contract.HISTORY_CACHE_KEY, JSON.stringify(original)], [contract.HISTORY_ACTIVE_KEY, a]]);
+  const store = new Map([[contract.HISTORY_CACHE_KEY, JSON.stringify(saved ?? original)], [contract.HISTORY_ACTIVE_KEY, a]]);
   const localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) };
   const window = Object.assign(new EventTarget(), { setInterval: () => 1 });
   let identity = 'test-owner', session = null;
@@ -66,7 +66,7 @@ test('hold confirmation hides the exact row immediately, deduplicates DELETE and
   assert.equal(one, two);
   assert.deepEqual(Array.from(h.view.conversations, item => item.id), [a]);
   assert.equal(h.view.activeConversationId, a);
-  assert.equal(f.cached().some(item => item.id === b), false);
+  assert.equal(f.cached().find(item => item.id === b)?.deletionUnconfirmed, true);
   await turn(); assert.deepEqual(f.deletes.map(item => item.id), [b]);
   f.gets[0].resolve(f.original); await before;
   assert.equal(h.view.conversations.some(item => item.id === b), false);
@@ -126,4 +126,32 @@ test('finish an in-flight create before DELETE; never send a delayed DELETE unde
     assert.equal(await pending, !switchUser);
     h.close();
   }
+});
+
+test('a fresh document keeps unsettled local data without replaying the delete or implicitly reuploading it', async () => {
+  const f = fixture({ unsaved: true }), h = await f.mount();
+  const pending = h.render().deleteConversation(a); await turn(); h.close();
+  const interrupted = f.cached().find(item => item.id === a);
+  assert.equal(interrupted.deletionUnconfirmed, true); assert.equal(interrupted.messages[0].text, 'First');
+  const reopened = fixture({ saved: f.cached() }), next = await reopened.mount();
+  const refresh = next.render().refresh();
+  reopened.gets[0].resolve([]); await refresh;
+  assert.equal(next.view.conversations.find(item => item.id === a).messages[0].text, 'First');
+  next.render(); reopened.window.dispatchEvent(new Event('online')); await turn();
+  assert.equal(reopened.puts.length, 0); assert.equal(reopened.deletes.length, 0);
+  next.close();
+  f.deletes[0].resolve(); assert.equal(await pending, true); assert.equal(f.cached().some(item => item.id === a), false);
+});
+
+test('a fully synced row with an interrupted deletion disappears once a fresh GET confirms absence', async () => {
+  const f = fixture(), h = await f.mount();
+  const pending = h.render().deleteConversation(a); await turn(); h.close();
+  const reopened = fixture({ saved: f.cached() }), next = await reopened.mount();
+  const refresh = next.render().refresh();
+  reopened.gets[0].resolve([f.original[1]]); await refresh;
+  assert.equal(next.view.conversations.some(item => item.id === a), false);
+  assert.notEqual(next.view.activeConversationId, a);
+  assert.notEqual(next.view.messages[0]?.text, 'First');
+  assert.equal(reopened.puts.length, 0); assert.equal(reopened.deletes.length, 0);
+  next.close(); f.deletes[0].resolve(); await pending;
 });

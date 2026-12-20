@@ -11,6 +11,8 @@ export interface HistoryConversation {
   updatedAt: number;
   messages: HistoryMessage[];
   cloud?: boolean;
+  /** Local cache only. A previous document closed before DELETE was acknowledged. */
+  deletionUnconfirmed?: boolean;
 }
 export const HISTORY_CACHE_KEY = "vivian-conversations-v1";
 export const HISTORY_ACTIVE_KEY = "vivian-active-conversation";
@@ -25,6 +27,7 @@ export function normalizeHistory(input: unknown): HistoryConversation[] {
     return {
       id: historyUuid(item.id) ? item.id : crypto.randomUUID(),
       cloud: item.cloud === true,
+      ...(item.deletionUnconfirmed === true ? { deletionUnconfirmed: true } : {}),
       title: typeof item.title === "string" ? item.title.slice(0, 80) : "Daily Talk", updatedAt,
       messages: item.messages.filter((message: HistoryMessage) => message && ["me", "vivian"].includes(message.from) && typeof message.text === "string" && message.text.trim()).map((message: HistoryMessage, index: number) => ({
         ...message, id: historyUuid(message.id) ? message.id : crypto.randomUUID(),

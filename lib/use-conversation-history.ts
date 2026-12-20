@@ -45,7 +45,13 @@ function historyReducer(view: HistoryView, action: HistoryAction): HistoryView {
     const firstUser = filtered.find((message) => message.from === "me");
     const title = existing?.title && existing.title !== "Daily Talk" ? existing.title : firstUser?.text.slice(0, 42) ?? "Daily Talk";
     const updatedAt = Math.max(existing?.updatedAt ?? 0, ...filtered.map((message) => Date.parse(message.timestamp ?? "") || 0));
-    const item = { id: view.activeConversationId, title, updatedAt: updatedAt || Date.now(), messages: filtered, cloud: existing?.cloud };
+    // An interrupted deletion must not recreate the cloud thread just because
+    // a route mounted. A new user turn deliberately resumes the local thread.
+    const preserveMarker = existing?.deletionUnconfirmed && !filtered.some(message =>
+      message.from === "me" && !existing.messages.some(previous => previous.id === message.id));
+    const item = { id: view.activeConversationId, title, updatedAt: updatedAt || Date.now(), messages: filtered,
+      cloud: preserveMarker || !existing?.deletionUnconfirmed ? existing?.cloud : false,
+      ...(preserveMarker ? { deletionUnconfirmed: true } : {}) };
     return { ...view, messages, conversations: [item, ...view.conversations.filter((conversation) => conversation.id !== item.id)] };
   }
   if (action.kind === "conversations") return { ...view, conversations: action.value };
@@ -71,8 +77,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
   const acknowledged = useRef(new Set<string>()), known = useRef(new Set<string>());
   const cache = useCallback((items: HistoryConversation[]) => {
     if (!mounted.current) return;
-    const hidden = historyMutations().hidden;
-    const saved = items.filter(item => !hidden.has(item.id)).map((item) => ({ ...item, cloud: known.current.has(item.id) || item.cloud, messages: item.messages.map((message) => ({ ...message, synced: message.synced || acknowledged.current.has(message.id!) })) }));
+    const saved = historyMutations().forCache(items).map((item) => ({ ...item, cloud: known.current.has(item.id) || item.cloud, messages: item.messages.map((message) => ({ ...message, synced: message.synced || acknowledged.current.has(message.id!) })) }));
     try { localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(saved)); } catch {}
   }, []);
   const sync = useCallback(async (): Promise<void> => {
@@ -86,6 +91,7 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
         const staleIds = new Set<string>();
         for (const conversation of state.current.conversations) {
           // keep welcome-only threads local until the user sends a message
+          if (conversation.deletionUnconfirmed) continue;
           if (!conversation.messages.some((message) => message.from === "me")) continue;
           const pending = conversation.messages.filter((message) => !message.synced && !acknowledged.current.has(message.id!));
           for (let index = 0; index < pending.length; index += 100) {
@@ -157,7 +163,8 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       for (const id of Array.from(known.current)) {
         if (!ids.has(id)) known.current.delete(id);
       }
-      const local = state.current.conversations.filter((item) => !mutations.hidden.has(item.id) && ((!item.cloud && !known.current.has(item.id)) || ids.has(item.id)));
+      const local = state.current.conversations.filter((item) => !mutations.hidden.has(item.id) && ((!item.cloud && !known.current.has(item.id)) || ids.has(item.id) ||
+        (item.deletionUnconfirmed && item.messages.some(message => !message.synced))));
       const merged = mergeHistory(cloud, local);
       setConversations(merged);
       const restoreInitial = cloudRestoreId.current === state.current.activeConversationId && !state.current.messages.some((message) => message.from === "me");
@@ -166,6 +173,11 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
       if (!state.current.busy && active) {
         setActiveConversationId(active.id);
         setMessages(active.messages.length ? active.messages : initialRef.current ? [initialRef.current] : []);
+      }
+      if (!active && !state.current.busy &&
+          state.current.conversations.some(item => item.id === state.current.activeConversationId && item.deletionUnconfirmed)) {
+        setActiveConversationId(crypto.randomUUID());
+        setMessages(initialRef.current ? [initialRef.current] : []);
       }
       cache(merged);
       setNotice(null);
@@ -203,6 +215,8 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
         const raw = JSON.parse(localStorage.getItem(HISTORY_CACHE_KEY) ?? "[]");
         const normalized = normalizeHistory(raw);
         cached = normalized.filter(item => !mutations.hidden.has(item.id));
+        if (cached.some(item => item.deletionUnconfirmed))
+          dispatch({ kind: "deleteNotice", value: "ยังยืนยันการลบครั้งก่อนไม่ได้ ถ้าแชตยังอยู่ ปัดซ้ายแล้วกดลบค้างเพื่อลองอีกครั้ง" });
         const storedActive = localStorage.getItem(HISTORY_ACTIVE_KEY);
         const index = Array.isArray(raw) ? raw.findIndex((item) => item.id === storedActive) : -1;
         const storedId = normalized[index]?.id;
