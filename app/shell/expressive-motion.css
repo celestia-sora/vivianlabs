@@ -53,10 +53,10 @@
   .vs-thread-row:nth-child(3) { --vx-drawer-delay: 245ms; }
   .vs-thread-row:nth-child(4) { --vx-drawer-delay: 270ms; }
   .vs-drawer-footer { --vx-drawer-delay: 100ms; }
-  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button, .vs-chat-item, .vs-thread-pin) {
+  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button) {
     transition: transform var(--vx-settle) var(--vx-spring), color 130ms ease-out, background-color 150ms ease-out;
   }
-  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button, .vs-chat-item, .vs-thread-pin):active:not(:disabled) {
+  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button):active:not(:disabled) {
     transform: scale(.94);
     transition-duration: var(--vx-press);
   }

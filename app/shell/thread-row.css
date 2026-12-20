@@ -2,29 +2,33 @@
 .vs-thread-list .vs-thread-row {
   position: relative; display: block; overflow: hidden; isolation: isolate; min-height: 44px;
   border-radius: 12px; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  /* A stationary clip keeps Safari from painting a transformed child outside the rounded row. */
+  clip-path: inset(0 round 12px);
 }
 .vs-thread-list .vs-thread-row:focus-within, .vs-thread-list .vs-thread-row:hover { background: transparent; }
+.vs-thread-lane {
+  position: relative; width: 100%;
+  transform: translateX(var(--thread-offset)); transition: transform 195ms cubic-bezier(.2,.78,.24,1);
+}
+.vs-thread-row[data-dragging] .vs-thread-lane { transition: none; }
 .vs-thread-row .vs-chat-item {
-  position: relative; z-index: 1; width: 100%; padding-inline: 8px;
-  transform: translate3d(var(--thread-offset),0,0); touch-action: pan-y;
-  transition: transform 195ms cubic-bezier(.2,.78,.24,1); border-radius: inherit;
+  position: relative; width: 100%; padding-inline: 8px; touch-action: pan-y;
 }
 .vs-thread-row .vs-chat-item:focus-visible { outline-offset: -3px; }
 .vs-thread-row .vs-chat-item:hover, .vs-thread-row .vs-chat-item:focus-visible { background: var(--vs-surface-2); }
 .vs-thread-row .vs-thread-title { display: flex; align-items: center; gap: 5px; }
 .vs-thread-title svg { flex: none; color: var(--vs-accent); }
 .vs-thread-actions {
-  position: absolute; inset: 0 0 0 auto; width: var(--thread-tray); display: flex; align-items: stretch;
-  clip-path: inset(0 0 0 calc(var(--thread-tray) + var(--thread-offset)));
-  transition: clip-path 195ms cubic-bezier(.2,.78,.24,1);
+  /* The actions start exactly where the title ends, on the same moving layer. */
+  position: absolute; inset: 0 auto 0 100%; width: var(--thread-tray); display: flex; align-items: stretch;
 }
-.vs-thread-row[data-dragging] .vs-chat-item, .vs-thread-row[data-dragging] .vs-thread-actions { transition: none; }
+.vs-thread-actions[aria-hidden="true"] .vs-thread-action-label { visibility: hidden; }
 .vs-thread-row .vs-thread-action {
   position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   flex: 1; width: auto; min-height: 44px; height: auto; overflow: hidden; padding: 0; margin: 0; border: 0; border-radius: 0;
   font: 600 11px/1.1 var(--vs-font); cursor: pointer; touch-action: manipulation;
 }
-.vs-thread-actions .vs-thread-pin { border-radius: 9px 0 0 9px; color: var(--vs-fg); background: var(--vs-surface-2); }
+.vs-thread-actions .vs-thread-pin { color: var(--vs-fg); background: var(--vs-surface-2); }
 .vs-thread-actions .vs-thread-pin[aria-pressed="true"] { color: var(--vs-accent); }
 .vs-thread-actions .vs-thread-pin:disabled { opacity: .6; }
 .vs-thread-row .vs-thread-delete { background: #783a49; color: #fff; touch-action: none; -webkit-touch-callout: none; }
@@ -52,7 +56,7 @@
 @keyframes vs-thread-return { from { opacity: .3; transform: translateX(-7px); } }
 .vs-thread-notice { margin: 4px 8px; color: var(--vs-fg); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
-  .vs-thread-row .vs-chat-item, .vs-thread-row .vs-thread-actions { transition: none; }
+  .vs-thread-lane { transition: none; }
   .vs-thread-delete .vs-delete-water { transition: none; }
   .vs-thread-delete[data-holding] .vs-delete-water { transition: transform var(--thread-hold) linear; }
   .vs-thread-delete .vs-delete-water svg { display: none; animation: none; }
