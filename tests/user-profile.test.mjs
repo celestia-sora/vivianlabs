@@ -363,6 +363,10 @@ test("/api/chat strictly isolates non-Sorachan accounts (even before onboarding)
   const chatRoute = load(
     "../app/api/chat/route.ts",
     {
+      "@/lib/chat-grounding": load("../lib/chat-grounding.ts", {}, globals),
+      "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts"),
+      "@/lib/chat-deadline": load("../lib/chat-deadline.ts"),
+      "@/lib/memory-summary": load("../lib/memory-summary.ts"),
       "@/lib/chat-stream": load("../lib/chat-stream.ts", {}, globals),
       "@/lib/chat-history": load("../lib/chat-history.ts", {}, globals),
       "@/lib/chat-history-store": { saveHistory: async () => {} },
@@ -389,6 +393,7 @@ test("/api/chat strictly isolates non-Sorachan accounts (even before onboarding)
       "@/lib/user-profile": userProfileMod,
       "@/lib/user-profile-store": userProfileStoreMod,
       "@/lib/companion-store": {
+        loadMemorySummary: async () => "",
         loadCompanionState: async () => companion.defaultCompanionState(),
         saveCompanionState: async () => {},
       },

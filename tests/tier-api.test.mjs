@@ -673,6 +673,7 @@ function createHarness(options = {}) {
       "../app/api/chat/route.ts",
       {
         "@/lib/chat-stream": load("../lib/chat-stream.ts", {}, globals),
+        "@/lib/chat-grounding": load("../lib/chat-grounding.ts", {}, globals),
         "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts", {}, globals),
         "@/lib/chat-deadline": load("../lib/chat-deadline.ts", {}, globals),
         "@/lib/chat-history": chatHistory,
@@ -688,7 +689,7 @@ function createHarness(options = {}) {
         "@/lib/companion-store": companionStore,
         "@/lib/elevenlabs-voice": elevenLabsVoice,
         "@/lib/memory-summary": load("../lib/memory-summary.ts", {}, globals),
-        "@/lib/tts-session-factory": { createTtsSession: () => ({ pushDelta() {}, async finish() {}, abort() {} }) },
+        "@/lib/tts-session-factory": { createTtsSession: options.createTtsSession ?? (() => ({ pushDelta() {}, async finish() {}, abort() {} })) },
         "@/lib/tts-stream-session": { StreamingTtsSession: class { pushDelta() {} async finish() {} abort() {} } },
         "@/lib/supabase-admin": supabaseAdminMod,
         "@/lib/tools": load("../lib/tools.ts", {}, globals),
@@ -1011,6 +1012,100 @@ test("private-memory search on a fresh chat uses saved notes without invoking an
   assert.equal((await h.routes.chat.POST(recallRequest("Search my memories for my old project name"))).status, 200);
   assert.match(answerPrompt, /violet bicycle/);
   assert.deepEqual(outbound, ["api.groq.com"]);
+});
+
+test("Thai identity recall grounds the answer in saved and current user details, not an earlier sarcastic guess", async () => {
+  const prompts = [];
+  const h = createHarness({ fetch: async (_url, { body }) => {
+    prompts.push(JSON.parse(body).messages);
+    return Response.json({ choices: [{ message: { content: "จำได้ว่าเธอเล่าว่าทำงานตัดต่อค่ะ เรื่องอื่นวิเวียนไม่แน่ใจนะ" } }] });
+  } });
+  h.setUser({ id: "recall-whoami", email: "recall-whoami@example.invalid" });
+  assert.equal((await h.routes.consolidate.PATCH(saveSummaryRequest("ผู้ใช้สนใจแอนิเมชัน"))).status, 200);
+  const first = await h.routes.chat.POST(recallRequest("จำเราได้ป่าว"));
+  assert.equal(first.status, 200);
+  assert.match(prompts[0][0].content, /ถ้าไม่รู้ว่าเขาทำอะไรหรือเป็นอะไรให้บอกว่าไม่รู้/);
+  const response = await h.routes.chat.POST(recallRequest("", { messages: [
+    { role: "user", content: "เราทำงานตัดต่อ" },
+    { role: "assistant", content: "[playful] คนที่คุยเรื่อง AI กับอนิเมะจนดึกดื่น แล้วก็ชอบโม้เรื่องโปรเจกต์ที่ไม่เคยเสร็จสักที" },
+    { role: "user", content: "ฉันใคร เป็นอะไร" },
+  ] }));
+  assert.equal(response.status, 200);
+  assert.doesNotMatch(JSON.stringify(prompts[1]), /ชอบโม้|ไม่เคยเสร็จสักที/);
+  assert.match(prompts[1][0].content, /ผู้ใช้สนใจแอนิเมชัน/);
+  assert.match(prompts[1][1].content, /เราทำงานตัดต่อ/);
+  assert.match((await response.json()).text, /เรื่องอื่นวิเวียนไม่แน่ใจ/);
+});
+
+test("Thai correction survives a Groq compact retry and Gemini fallback; repeated insult never reaches chat, voice or memory", async () => {
+  const rejected = "[playful] คนที่คุยเรื่อง AI กับอนิเมะจนดึกดื่น แล้วก็ชอบโม้เรื่องโปรเจกต์ที่ไม่เคยเสร็จสักที";
+  const modelRepeat = "[slightly flustered] ก็คนที่คุยเรื่อง AI กับอนิเมะจนดึกดื่น แล้วก็ชอบโม้เรื่องโปรเจกต์ที่ไม่เคยเสร็จสักทีไง";
+  const sent = [], voice = [];
+  let attempts = 0;
+  const h = createHarness({
+    env: { GEMINI_API_KEY: "fixture-gemini" },
+    createTtsSession: () => ({ pushDelta(text) { voice.push(text); }, async finish() {}, abort() {} }),
+    fetch: async (url, { body }) => {
+      const payload = JSON.parse(body);
+      if (String(url).includes(":embedContent")) return Response.json({ embedding: { values: [1] } });
+      sent.push(payload);
+      if (String(url).includes("groq.com")) return new Response(null, { status: ++attempts === 1 ? 413 : 503 });
+      const event = "data: " + JSON.stringify({ candidates: [{ content: { parts: [{ text: modelRepeat }] }, finishReason: "STOP" }] }) + "\n\n";
+      return new Response(event, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  h.setUser({ id: "recall-corrected", email: "recall-corrected@example.invalid" });
+  const archived = "ผู้ใช้มีโปรเจกต์แอนิเมชันที่ยังทำอยู่";
+  assert.equal((await h.routes.consolidate.PATCH(saveSummaryRequest(archived))).status, 200);
+  const conversationId = randomUUID();
+  const userMessageId = randomUUID();
+  const assistantMessageId = randomUUID();
+  const request = new Request("https://vivian.example/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    body: JSON.stringify({ language: "th", streamAudio: true, conversationId, userMessageId, assistantMessageId, conversationCreate: true, messages: [
+      { role: "user", content: "ฉันใคร เป็นอะไร" },
+      { role: "assistant", content: rejected },
+      { role: "user", content: "แย่จัด โปรเจค มันจบได้ที่ไหนเล่า" },
+    ] }),
+  });
+  const response = await h.routes.chat.POST(request);
+  const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(events.find((event) => event.event === "reply").status, 200);
+  const text = events.find((event) => event.event === "reply").data.text;
+  assert.match(text, /ขอโทษนะ/);
+  assert.doesNotMatch(text, /ชอบโม้|ไม่เคยเสร็จสักที/);
+  assert.deepEqual(voice, [text], "do not speak unchecked provider chunks on a correction turn");
+  assert.equal(sent.length, 3);
+  for (const attempt of sent) {
+    const prompt = attempt.messages?.[0].content ?? attempt.systemInstruction.parts[0].text;
+    assert.match(prompt, /ข้อมูลที่ผู้ใช้แก้ล่าสุดแทนความจำเก่าและคำตอบเก่า/);
+    assert.match(prompt, /ให้รับคำแก้หรือรับว่าพูดเกินข้อมูลก่อนอย่างจริงใจ/);
+    assert.match(prompt, /LANGUAGE LOCK — FINAL RULE/);
+    assert.ok(prompt.includes(archived));
+    assert.doesNotMatch(JSON.stringify(attempt), /ชอบโม้|ไม่เคยเสร็จสักที/);
+    assert.match(JSON.stringify(attempt), /โปรเจค มันจบได้ที่ไหนเล่า/);
+  }
+  assert.equal(h.db.tables.messages.find((row) => row.client_message_id === assistantMessageId).content, text);
+  assert.equal(h.db.tables.companion_state.find((row) => row.user_key === "recall-corrected").memory_summary, archived);
+});
+
+test("an accepted Thai correction keeps the model's factual response; an ordinary turn keeps assistant dialogue", async () => {
+  const sent = [];
+  const h = createHarness({ fetch: async (_url, { body }) => {
+    sent.push(JSON.parse(body));
+    return Response.json({ choices: [{ message: { content: "ขอโทษนะ เข้าใจแล้วว่าเธอปิดงานแอนิเมชันไปเมื่อวานค่ะ" } }] });
+  } });
+  h.setUser({ id: "recall-good-correction", email: "recall-good-correction@example.invalid" });
+  const prior = "ถ้าจำไม่ผิดเธอทำงานแอนิเมชันยังไม่เสร็จ";
+  const messages = [{ role: "user", content: "คุยเรื่องงานกันนะ" }, { role: "assistant", content: prior }];
+  let res = await h.routes.chat.POST(recallRequest("", { messages: [...messages, { role: "user", content: "ไม่ใช่ เราปิดงานแอนิเมชันเมื่อวานแล้ว" }] }));
+  assert.equal(res.status, 200);
+  assert.match((await res.json()).text, /ปิดงานแอนิเมชันไปเมื่อวาน/);
+  assert.doesNotMatch(JSON.stringify(sent.at(-1)), /ถ้าจำไม่ผิด/);
+  res = await h.routes.chat.POST(recallRequest("", { messages: [...messages, { role: "user", content: "วิเวียนคิดว่าไง" }] }));
+  assert.equal(res.status, 200);
+  assert.match(JSON.stringify(sent.at(-1).messages.slice(1)), /ถ้าจำไม่ผิด/);
+  assert.doesNotMatch(sent.at(-1).messages[0].content, /ถ้าจำไม่ผิด/);
 });
 
 test("account recall distinguishes unavailable reads from an empty account and still answers", async () => {

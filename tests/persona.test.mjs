@@ -121,7 +121,7 @@ test("per-turn route keeps the Thai voice, capability boundary, and reply cap", 
   assert.match(route, /ห้ามใช้ "ครับ" หรือ "ผม" แทนตัว Vivian/);
   assert.match(route, /ในเสียง Vivian โดยตรง/);
   assert.match(route, /ไม่ใช่หน้าที่ให้สั่ง ควบคุม หรือติดตามกิจวัตรตลอดเวลา/);
-  assert.match(route, /limitReplyCharacters\(generatedText, replyCharacterLimit\)/);
+  assert.match(route, /limitReplyCharacters\(groundedText, replyCharacterLimit\)/);
   assert.match(route, /LANGUAGE LOCK — FINAL RULE/);
   assert.match(app, /saveLanguage/);
   assert.doesNotMatch(app, /localStorage\.setItem\("vivian-speech-language"/);
@@ -143,7 +143,7 @@ test("layer precedence: immutable core > owner instructions > defaults > context
   // Owner instructions override configurable defaults, while safety and truth remain fixed.
   assert.match(persona, /Non-overridable: safety, consent, factual honesty/);
   assert.match(route, /const systemPrompt = assembleChatPrompt\(layers\)/);
-  assert.match(assembly, /parts\.core \+ parts\.summary \+ parts\.profile \+ parts\.owner \+ parts\.language/);
+  assert.match(assembly, /parts\.core \+ parts\.summary \+ parts\.profile \+ parts\.owner \+ grounding \+ parts\.language/);
   assert.match(systemDoc, /Priority order \(highest first/);
 });
 
@@ -240,6 +240,7 @@ test("relationship state keeps Vivian's initiative without inventing closeness",
 // overall 8K cap. Token counts are calibrated against the real Qwen3
 // tokenizer (Thai ≈ 0.6, Latin ≈ 0.21 tokens/char) with a small safety
 // margin, mirroring OpenAmika's static-prefix + per-block char budgets.
+const { groundChatTurn } = await import("../lib/chat-grounding.ts");
 const { assembleChatPrompt, estimatedPromptTokens } = await import("../lib/chat-prompt-budget.ts");
 const { buildMemorySummaryPromptBlock } = await import("../lib/memory-summary.ts");
 const core = persona.match(/export const vivianPersonaPrompt = `([\s\S]*?)`;/)[1];
@@ -257,7 +258,8 @@ test("large Thai input retains the full saved summary, owner instructions and sa
   const owner = "\n\nOWNER CUSTOM INSTRUCTIONS — HIGHEST PRIORITY\n" + "ท".repeat(2000);
   const dialogue = [{ content: "ค".repeat(1800) }];
   const layers = {
-    core, owner, summary, dialogue, profile: "\n\nPROFILE\n" + "น".repeat(700),
+    core, owner, summary, dialogue, grounding: groundChatTurn([{ role: "user", content: "จำเราได้ป่าว" }]).grounding,
+    profile: "\n\nPROFILE\n" + "น".repeat(700),
     facts: "\n\nFacts:\n" + ("- " + "ข".repeat(200) + "\n").repeat(8),
     conversation: "\n\nConversation\n" + "ย".repeat(1800),
     tools: "\n\nTools\n" + "ม".repeat(800), defaults: defaultLore, antiRepeat: "ว".repeat(650), language: "\n\nLANGUAGE LOCK — FINAL RULE",
@@ -265,7 +267,7 @@ test("large Thai input retains the full saved summary, owner instructions and sa
   for (const compact of [false, true]) {
     const prompt = assembleChatPrompt(layers, compact);
     assert.ok(prompt.includes(summary) && prompt.includes(owner) && prompt.includes(core));
-    assert.ok(prompt.endsWith(layers.language));
+    assert.ok(prompt.endsWith(layers.grounding + layers.language));
     const estimated = estimatedPromptTokens(prompt + dialogue[0].content) + 1200 + 32;
     assert.ok(estimated <= 8000, `estimated ${estimated} including history and output allowance`);
   }

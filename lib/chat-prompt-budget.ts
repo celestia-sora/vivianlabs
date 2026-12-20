@@ -18,6 +18,7 @@ interface PromptLayers {
   tools: string;
   defaults: string;
   antiRepeat: string;
+  grounding?: string;
   language: string;
   dialogue: readonly { content: string }[];
 }
@@ -42,7 +43,8 @@ function fitBlock(text: string, budget: number, whole = false): string {
 export function assembleChatPrompt(parts: PromptLayers, compact = false): string {
   // Always preserve the complete immutable core, owner settings and saved account summary.
   // The finalized language rule stays last on every provider, including a size retry.
-  const required = parts.core + parts.summary + parts.profile + parts.owner + parts.language;
+  const grounding = parts.grounding ?? "";
+  const required = parts.core + parts.summary + parts.profile + parts.owner + grounding + parts.language;
   const dialogueCost = parts.dialogue.reduce((n, turn) => n + estimatedPromptTokens(turn.content) + 8, 0);
   let room = Math.max(0, (compact ? 6600 : 7800) - 1200 - dialogueCost - estimatedPromptTokens(required) - 32);
   const choose = (s: string, whole = false) => {
@@ -60,6 +62,6 @@ export function assembleChatPrompt(parts: PromptLayers, compact = false): string
     ? parts.defaults
     : parts.defaults.slice(0, optionalChars).replace(/[^\n]*$/, "");
   const defaults = compact ? "" : choose(lore);
-  return (parts.core + defaults + tools + conversation + parts.summary + facts + parts.profile + parts.owner + antiRepeat + parts.language)
+  return (parts.core + defaults + tools + conversation + parts.summary + facts + parts.profile + parts.owner + antiRepeat + grounding + parts.language)
     .replace(/\n{3,}/g, "\n\n");
 }

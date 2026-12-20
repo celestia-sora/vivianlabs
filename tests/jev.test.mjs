@@ -14,11 +14,11 @@ function load(path, imports = {}, globals = {}) {
   const exports = {};
   runInNewContext(sources.get(path), {
     exports, Error, Date, performance, AbortSignal, setTimeout, clearTimeout,
-    process: { env: {} }, console: { warn() {}, error() {}, log() {}, debug() {} },
+    process: { env: {} }, console: { warn() {}, error() {}, log() {}, debug() {}, info() {} },
     require(name) {
       if (name in imports) return imports[name];
       if (name === "server-only") return {};
-      if (name === "next/server") return require(name);
+      if (name === "next/server" || name === "node:timers/promises") return require(name);
       throw new Error(`Unexpected import: ${name}`);
     },
     ...globals,
@@ -252,6 +252,10 @@ function chatFixture({ values, jevFetch, env = {}, denied = null, groqReply, gem
   const userProfileMod = load("../lib/user-profile.ts");
   const userProfileStoreMod = load("../lib/user-profile-store.ts", { "./user-profile": userProfileMod });
   const imports = {
+    "@/lib/chat-grounding": load("../lib/chat-grounding.ts"),
+    "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts"),
+    "@/lib/chat-deadline": load("../lib/chat-deadline.ts"),
+    "@/lib/memory-summary": load("../lib/memory-summary.ts"),
     "@/lib/scene-store": {
       loadSceneContext: async () => { if (sceneFailure) throw new Error("Storage offline"); return sceneContext; },
       executeSceneDecision: async (_context, decision) => { if (sceneExecutionFailure) throw new Error("Storage offline"); return decision ?? { change: false }; },
@@ -279,7 +283,7 @@ function chatFixture({ values, jevFetch, env = {}, denied = null, groqReply, gem
     "@/lib/speech": load("../lib/speech.ts"),
     "@/lib/memory-recall": recall,
     "@/lib/memory-embeddings": embeddings,
-    "@/lib/companion-store": { loadCompanionState: async () => { calls.push({ kind: "state" }); return companion.defaultCompanionState(); }, saveCompanionState: () => assert.fail("Background writes must not run in fixtures") },
+    "@/lib/companion-store": { loadMemorySummary: async () => "", loadCompanionState: async () => { calls.push({ kind: "state" }); return companion.defaultCompanionState(); }, saveCompanionState: () => assert.fail("Background writes must not run in fixtures") },
     "@/lib/supabase-admin": { getSupabaseAdmin() {
       return { from(table) {
         if (table === "vivian_user_custom_instructions" || table === "vivian_user_profiles") {
