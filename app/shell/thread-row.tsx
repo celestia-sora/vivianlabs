@@ -7,7 +7,44 @@ import { hapticFeedback, hapticPatterns } from "@/lib/haptics";
 const HOLD = 750;
 const TRAY = 128;
 
-type Hold = { pointer: number; x: number; y: number } | { key: string };
+type PointerHold = { pointer: number; x: number; y: number };
+type Hold = PointerHold | { key: string };
+
+// Chromium/Samsung can hit-test a legacy click again when the held element
+// has already unmounted. Quarantine just the release of this committed hold,
+// not the next fresh tap (and never a keyboard/assistive activation).
+function suppressHoldRelease(hold: PointerHold) {
+  let release = { x: hold.x, y: hold.y };
+  let timer = window.setTimeout(cleanup, 15_000);
+  function cleanup() {
+    window.clearTimeout(timer);
+    window.removeEventListener("pointerdown", cleanup, true);
+    window.removeEventListener("pointerup", lift, true);
+    window.removeEventListener("pointercancel", lift, true);
+    window.removeEventListener("click", click, true);
+    window.removeEventListener("blur", cleanup);
+  }
+  function lift(event: globalThis.PointerEvent) {
+    if (event.pointerId !== hold.pointer) return;
+    // Some browsers give a cancel at (0, 0) after the original target disappears.
+    if (event.type === "pointerup") release = { x: event.clientX, y: event.clientY };
+    window.clearTimeout(timer);
+    timer = window.setTimeout(cleanup, 450);
+  }
+  function click(event: MouseEvent) {
+    if (!event.isTrusted || event.detail === 0 || event.button !== 0) return;
+    if (Math.hypot(event.clientX - release.x, event.clientY - release.y) > 26
+        && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 26) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cleanup();
+  }
+  window.addEventListener("pointerdown", cleanup, true);
+  window.addEventListener("pointerup", lift, true);
+  window.addEventListener("pointercancel", lift, true);
+  window.addEventListener("click", click, true);
+  window.addEventListener("blur", cleanup, { once: true });
+}
 function HoldDelete({ title, disabled, commit }: { title: string; disabled: boolean; commit: () => void }) {
   const active = useRef<Hold | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -39,6 +76,7 @@ function HoldDelete({ title, disabled, commit }: { title: string; disabled: bool
     timer.current = setTimeout(() => {
       const el = button.current;
       if (active.current !== hold || !el?.isConnected || el.disabled || el.closest("[inert]") || document.hidden) { stop(); return; }
+      if ("pointer" in hold) suppressHoldRelease(hold);
       stop();
       hapticFeedback(hapticPatterns.confirm);
       commit();
