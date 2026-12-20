@@ -96,6 +96,9 @@ import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
 import { CharacterModelChoices, CharacterStudioInspector, CharacterStudioPreview, type CharacterStudioTab } from "@/app/components/character-studio";
 import { CompanionQuickTools } from "@/app/components/companion-quick-tools";
+import { useVivianLocale } from "@/lib/i18n/client";
+import { APP_LOCALES, APP_LOCALE_NAMES, APP_LOCALE_TAGS } from "@/lib/i18n/locale";
+import { COMPANION_MESSAGES } from "@/lib/i18n/companion";
 import { InlineLoading, LoadingPage } from "@/app/components/loading-indicators";
 
 async function availableModelPackage(pack: ModelPackage, cloud: CloudLibrary | Promise<CloudLibrary | null> | null, signal?: AbortSignal): Promise<ModelPackage | undefined> {
@@ -173,6 +176,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T) {
 type VivianView = "companion" | "setting" | "call";
 
 export default function Companion({ accountEmail: initialAccountEmail, accountId: initialAccountId, view = "companion", onCloseCall, onCallReady }: { accountEmail: string; accountId: string; view?: VivianView; onCloseCall?: () => void; onCallReady?: () => void }) {
+  const { locale, setLocale, t } = useVivianLocale(COMPANION_MESSAGES);
   const isSettings = view === "setting";
   const callOnly = view === "call";
   const router = useRouter();
@@ -430,7 +434,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [modelReload, setModelReload] = useState(0);
   const [graphicsLost, setGraphicsLost] = useState(false);
   const [modelPaused, setModelPaused] = useState(false);
-  const [textureSummary, setTextureSummary] = useState<string | null>(null);
+  const [textureSummary, setTextureSummary] = useState<{ render: number; source: number } | null>(null);
   const [activeExpression, setActiveExpression] = useState<string | null>(null);
   const [activeExpressions, setActiveExpressions] = useState<string[]>([]);
   const [activeExpressionsModelId, setActiveExpressionsModelId] = useState<string | null>(null);
@@ -514,20 +518,20 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const isFocused = model.id === (pendingModelId ?? activeModelId);
     let badge: CoverflowCarouselItem["badge"];
     if (isFocused && live2dBusy) {
-      badge = <span className="model-load-badge is-loading" role="status"><span className="load-dot is-loading" aria-hidden="true" />กำลังโหลด…</span>;
+      badge = <span className="model-load-badge is-loading" role="status"><span className="load-dot is-loading" aria-hidden="true" />{t("กำลังโหลด…")}</span>;
     } else if (isFocused && modelStatus === "ready") {
-      badge = <span className="model-load-badge is-ready" role="status"><span className="load-dot is-ready" aria-hidden="true" />พร้อมแล้ว</span>;
+      badge = <span className="model-load-badge is-ready" role="status"><span className="load-dot is-ready" aria-hidden="true" />{t("พร้อมแล้ว")}</span>;
     } else if (isFocused && modelStatus === "error") {
-      badge = <span className="model-load-badge is-error" role="status"><span className="load-dot is-error" aria-hidden="true" />ยังโหลดไม่ติด</span>;
+      badge = <span className="model-load-badge is-error" role="status"><span className="load-dot is-error" aria-hidden="true" />{t("ยังโหลดไม่ติด")}</span>;
     }
     return {
       id: model.id,
       image: modelPreviews[model.id],
-      alt: `รูปโปรไฟล์ของ ${model.name}`,
+      alt: t("รูปโปรไฟล์ของ {v0}", { v0: model.name }),
       badge,
-      content: <span className="grid gap-1"><strong className="text-base">{model.name}</strong><small className="text-white/85">{cloudLibrary?.models.some((entry) => entry.id === pack.id) ? "อยู่บน Cloud" : "อยู่ในเครื่องนี้"}</small></span>,
+      content: <span className="grid gap-1"><strong className="text-base">{model.name}</strong><small className="text-white/85">{cloudLibrary?.models.some((entry) => entry.id === pack.id) ? t("อยู่บน Cloud") : t("อยู่ในเครื่องนี้")}</small></span>,
     };
-  }), [cloudLibrary, live2dBusy, modelCarouselEntries, modelPreviews, modelStatus, pendingModelId, activeModelId]);
+  }), [cloudLibrary, live2dBusy, modelCarouselEntries, modelPreviews, modelStatus, pendingModelId, activeModelId, t]);
   const [preferencesReady, setPreferencesReady] = useState(false);
   const avatar3d = useAvatar3D({
     enabled: avatarModeReady && avatarMode === "3d",
@@ -1351,7 +1355,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         if (resources.texturePlan.some((plan) => plan.source.width !== plan.render.width || plan.source.height !== plan.render.height)) {
           const source = Math.max(...resources.texturePlan.flatMap((plan) => [plan.source.width, plan.source.height]));
           const render = Math.max(...resources.texturePlan.flatMap((plan) => [plan.render.width, plan.render.height]));
-          setTextureSummary(`แสดงผล ${render.toLocaleString()}px (ต้นฉบับ ${source.toLocaleString()}px)`);
+          setTextureSummary({ render, source });
         }
         const bounds = model.getLocalBounds();
         resizeModel = () => {
@@ -2406,7 +2410,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         : error instanceof Error && error.message === "CHAT_NOT_CONFIGURED" ? "ห้องแชตยังไม่พร้อมคุยเลย เดี๋ยวรอก่อนนะ"
         : "เน็ตหลุดเฉย ช็อตฟีลสุด... รอแป๊บนะ เดี๋ยวกลับมา";
       setErrorNotice(message);
-      setMessages((current) => [...current, historyMessage("vivian", message)]);
+      setMessages((current) => [...current, historyMessage("vivian", t(message))]);
     } finally {
       if (streamWatchdog !== undefined) window.clearTimeout(streamWatchdog);
       if (chatStreamAbortRef.current === chatAbort) chatStreamAbortRef.current = null;
@@ -2422,18 +2426,18 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     const is3D = avatarModeRef.current === "3d";
     const expressions = is3D ? avatar3d.activeExpressionsList : (activeModel?.expressions ?? []);
     if (argument.toLowerCase() === "list") {
-      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", `นี่ มีสีหน้าให้เลือกแค่นี้แหละ: ${expressions.join(", ")} อยากได้อันไหนก็จิ้มเอาเลย`)]);
+      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", t("นี่ มีสีหน้าให้เลือกแค่นี้แหละ: {v0} อยากได้อันไหนก็จิ้มเอาเลย", { v0: expressions.join(", ") }))]);
       return true;
     }
     if (!argument || argument.toLowerCase() === "default" || argument.toLowerCase() === "reset") {
       if (is3D) avatar3d.clearSavedExpressions();
       else clearSavedExpressions();
-      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", "กลับมาหน้าปกติละนะ")]);
+      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", t("กลับมาหน้าปกติละนะ"))]);
       return true;
     }
     const expression = expressions.find((item) => item.trim().toLowerCase() === argument.toLowerCase());
     if (!expression) {
-      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", "ไม่มีสีหน้าชื่อนั้นอะ ลองพิมพ์ /expression list เช็กดูก่อนสิ")]);
+      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", t("ไม่มีสีหน้าชื่อนั้นอะ ลองพิมพ์ /expression list เช็กดูก่อนสิ"))]);
       return true;
     }
     try {
@@ -2446,11 +2450,11 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         const selected = activeExpressionModelRef.current === activeModel?.id ? activeExpressionsRef.current : [];
         if (!selected.includes(expression)) saveExpressionSelection([...selected, expression]);
       }
-      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", `โอเค จำหน้า ${expression.trim()} ไว้ให้ละนะ`)]);
+      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", t("โอเค จำหน้า {v0} ไว้ให้ละนะ", { v0: expression.trim() }))]);
     } catch (error) {
       console.warn("Manual avatar expression unavailable", error);
       resetReaction();
-      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", "ยังเปลี่ยนหน้าไม่ได้อะ โมเดลยังไม่มาเลย")]);
+      setMessages((current) => [...current, historyMessage("me", text), historyMessage("vivian", t("ยังเปลี่ยนหน้าไม่ได้อะ โมเดลยังไม่มาเลย"))]);
     }
     return true;
   }
@@ -2639,7 +2643,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       micEnabledRef.current = false;
       setLiveMode(false);
       resetReaction();
-      setMessages((current) => [...current, historyMessage("vivian", "ยังไม่ได้กดอนุญาตให้ใช้ไมค์เลย เปิดสิทธิ์ให้ก่อนนะ")]);
+      setMessages((current) => [...current, historyMessage("vivian", t("ยังไม่ได้กดอนุญาตให้ใช้ไมค์เลย เปิดสิทธิ์ให้ก่อนนะ"))]);
     }
   }
   function stopRecording() {
@@ -3075,23 +3079,24 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     if (previewConversationId === id) setPreviewConversationId(null);
   }
   const navigation: Array<{ key: Panel; label: string; icon: IconName }> = [
-    { key: "conversations", label: "ประวัติแชต", icon: "message" },
-    { key: "memories", label: "ความจำ", icon: "memory" },
-    { key: "character", label: "ตัวละคร", icon: "wardrobe" },
-    { key: "scenes", label: "ฉากหลัง", icon: "scene" },
-    { key: "voice", label: "เสียงพูด", icon: "sound" },
-    { key: "status", label: "สิทธิ์ & พื้นที่", icon: "status" },
-    { key: "settings", label: "ตั้งค่า", icon: "config" },
+    { key: "conversations", label: t("ประวัติแชต"), icon: "message" },
+    { key: "memories", label: t("ความจำ"), icon: "memory" },
+    { key: "character", label: t("ตัวละคร"), icon: "wardrobe" },
+    { key: "scenes", label: t("ฉากหลัง"), icon: "scene" },
+    { key: "voice", label: t("เสียงพูด"), icon: "sound" },
+    { key: "status", label: t("สิทธิ์ & พื้นที่"), icon: "status" },
+    { key: "settings", label: t("ตั้งค่า"), icon: "config" },
   ];
-  const currentLanguageLabel = speechLanguage === "global" ? "ทุกภาษา" : LANGUAGE_OPTIONS.find((option) => option.code === speechLanguage)?.label ?? speechLanguage.toUpperCase();
+  const accountLabel = accountEmail === "dev preview (ไม่ต้องล็อกอิน)" ? t("dev preview (ไม่ต้องล็อกอิน)") : accountEmail;
+  const currentLanguageLabel = speechLanguage === "global" ? t("ทุกภาษา") : t(LANGUAGE_OPTIONS.find((option) => option.code === speechLanguage)?.label ?? speechLanguage.toUpperCase());
   const panelDescriptions: Record<Panel, string> = {
-    conversations: "ดูประวัติการคุย ค้นหาแชตเก่า หรือเปิดแชตขึ้นมาคุยต่อ",
-    memories: "ความสัมพันธ์ ความรู้สึก และสิ่งที่ Vivian จดจำเกี่ยวกับเธอ",
-    character: "เลือกโมเดล Live2D / 3D สีหน้า และท่าทางของ Vivian",
-    scenes: "เปลี่ยนบรรยากาศฉากหลังและจัดการฉากส่วนตัว",
-    voice: "เสียงพูดของ Vivian ภาษาที่ใช้คุย และการฟังไมโครโฟน",
-    status: "แพ็กเกจ โควตาข้อความ และพื้นที่คลาวด์ส่วนตัว",
-    settings: "โปรไฟล์คู่คุย นิสัยส่วนตัว และข้อมูลบัญชีของเธอ",
+    conversations: t("ดูประวัติการคุย ค้นหาแชตเก่า หรือเปิดแชตขึ้นมาคุยต่อ"),
+    memories: t("ความสัมพันธ์ ความรู้สึก และสิ่งที่ Vivian จดจำเกี่ยวกับเธอ"),
+    character: t("เลือกโมเดล Live2D / 3D สีหน้า และท่าทางของ Vivian"),
+    scenes: t("เปลี่ยนบรรยากาศฉากหลังและจัดการฉากส่วนตัว"),
+    voice: t("เสียงพูดของ Vivian ภาษาที่ใช้คุย และการฟังไมโครโฟน"),
+    status: t("แพ็กเกจ โควตาข้อความ และพื้นที่คลาวด์ส่วนตัว"),
+    settings: t("โปรไฟล์คู่คุย นิสัยส่วนตัว และข้อมูลบัญชีของเธอ"),
   };
   useEffect(() => {
     if (!sidebarOpen && !languageOpen && !infoOpen) return;
@@ -3170,7 +3175,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       onToggleSpeaker={() => setMuted((value) => { const next = !value; if (next) stopSpeech(); return next; })}
       onEnd={endCall} />
   ) : null;
-  if (!sessionReady) return callOnly ? null : <LoadingPage label="กำลังตรวจสอบการเข้าสู่ระบบ…" />;
+  if (!sessionReady) return callOnly ? null : <LoadingPage label={t("กำลังตรวจสอบการเข้าสู่ระบบ…")} />;
   if (callOnly) return callOverlay;
 
   const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !characterStudio;
@@ -3181,7 +3186,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   return <main className={`companion-shell${callOpen ? " is-calling" : ""}${isSettings ? " is-settings-surface" : ""}${characterStudio ? " is-character-studio" : ""}`}>
     {(!isSettings || characterStudio) && <section ref={quickStageRef} className={`companion-stage ${roomMotion.companionStage} ${MODEL_CONFIG[selectedModel].background} ${!sending && !recording ? "is-idle" : ""}`} data-character-preview={characterStudio ? "" : undefined}
       data-companion-quick-preview={quickToolsAvailable ? "" : undefined}
-      aria-label={characterStudio ? "พรีวิวตัวละคร" : undefined}
+      aria-label={characterStudio ? t("พรีวิวตัวละคร") : undefined}
       aria-labelledby={characterStudio ? undefined : "vivian-companion-heading"}
       aria-keyshortcuts={characterStudio || quickToolsAvailable ? "Shift+F10 ContextMenu" : undefined}
       tabIndex={characterStudio || quickToolsAvailable ? 0 : undefined}
@@ -3191,9 +3196,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
         ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={setAvatar3DCanvas} />
         : <canvas key="avatar-live2d" className="live2d-canvas" data-avatar-mode="live2d" ref={setLive2DCanvas} />}
       {avatarLoading && <InlineLoading className="vivian-model-loading"
-        label={speechLanguage === "th" || speechLanguage === "global"
-          ? avatarMode === "3d" ? "กำลังโหลดโมเดล 3D…" : "กำลังโหลดโมเดล Live2D…"
-          : avatarMode === "3d" ? "Loading 3D avatar…" : "Loading Live2D avatar…"}
+        label={avatarMode === "3d" ? t("กำลังโหลดโมเดล 3D…") : t("กำลังโหลดโมเดล Live2D…")}
       />}
       {characterStudio && !characterBlocked && <CharacterStudioPreview
         active
@@ -3208,26 +3211,26 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       {quickToolsAvailable && <CompanionQuickTools stageRef={quickStageRef} canTransform={canTransformPreview} loading={avatarLoading} onZoom={zoomPreviewModel} onReset={resetPreviewModel} />}
       {!characterStudio && <>
       <header className="companion-brand">
-        <h1 id="vivian-companion-heading" className="sr-only">Vivian Companion</h1>
+        <h1 id="vivian-companion-heading" className="sr-only">{t("Vivian Companion")}</h1>
         <SidebarButton className="companion-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />
       </header>
       <div className="companion-top-actions">
-        <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? "ปิดกล้อง" : "เปิดกล้องให้ Vivian มองเห็น"}><Video size={22} aria-hidden="true" /></button>
-        <button className="companion-call" type="button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={22} aria-hidden="true" /></button>
+        <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? t("ปิดกล้อง") : t("เปิดกล้องให้ Vivian มองเห็น")}><Video size={22} aria-hidden="true" /></button>
+        <button className="companion-call" type="button" onClick={() => startCall(true)} aria-label={t("โทรหา Vivian")}><Phone size={22} aria-hidden="true" /></button>
       </div>
-      <div className="camera-pip" style={{ display: cameraActive ? "flex" : "none" }} aria-label="Live Camera Vision">
+      <div className="camera-pip" style={{ display: cameraActive ? "flex" : "none" }} aria-label={t("Live Camera Vision")}>
         <div className="camera-pip-header">
           <div className="live-badge">
             <span className="live-dot" aria-hidden="true" />
-            <span>{cameraFacing === "environment" ? "กล้องหลัง" : "กล้องสด"}</span>
+            <span>{cameraFacing === "environment" ? t("กล้องหลัง") : t("กล้องสด")}</span>
           </div>
           <div style={{ display: "flex", gap: 4 }}>
-            <button type="button" onClick={switchCamera} aria-label="สลับกล้อง" title="สลับกล้องหน้า/หลัง">
+            <button type="button" onClick={switchCamera} aria-label={t("สลับกล้อง")} title={t("สลับกล้องหน้า/หลัง")}>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 7H4m0 0l4-4M4 7l4 4M4 17h16m0 0-4 4m4-4-4-4"/>
               </svg>
             </button>
-            <button type="button" onClick={stopCamera} aria-label="ปิดกล้อง">×</button>
+            <button type="button" onClick={stopCamera} aria-label={t("ปิดกล้อง")}>×</button>
           </div>
         </div>
         <video
@@ -3242,16 +3245,16 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           }}
         />
       </div>
-      {errorNotice && <button className="error-notice" type="button" onClick={() => setErrorNotice(null)}>{errorNotice} ×</button>}
+      {errorNotice && <button className="error-notice" type="button" onClick={() => setErrorNotice(null)}>{t(errorNotice)} ×</button>}
       <div className="companion-conversation">
-        <div className="speech-stack" role="region" aria-label="บทสนทนากับ Vivian" tabIndex={lastVivianMessage || sttPreview || sending ? 0 : undefined}>
-          <KineticText store={userKinetic} variant="user" label="เธอพูดว่า" />
-          {sttPreview && <div className="speech-preview"><small>เธอพูดว่า</small>{sttPreview}</div>}
+        <div className="speech-stack" role="region" aria-label={t("บทสนทนากับ Vivian")} tabIndex={lastVivianMessage || sttPreview || sending ? 0 : undefined}>
+          <KineticText store={userKinetic} variant="user" label={t("เธอพูดว่า")} />
+          {sttPreview && <div className="speech-preview"><small>{t("เธอพูดว่า")}</small>{t(sttPreview)}</div>}
           <output className={`vivian-speech ${sending && !speaking && !showKinetic ? "is-thinking" : ""}`} aria-live="polite">
             {showKinetic
               ? <><KineticText store={vivianKinetic} variant="vivian" /><span className="sr-only">{lastVivianMessage}</span></>
               : sending && !speaking
-              ? <span className="speech-transition" key="thinking"><span>Vivian กำลังนึกคำอยู่</span><span className="thinking-dots" aria-hidden="true"><i/><i/><i/></span></span>
+              ? <span className="speech-transition" key="thinking"><span>{t("Vivian กำลังนึกคำอยู่")}</span><span className="thinking-dots" aria-hidden="true"><i/><i/><i/></span></span>
               : !sending && lastVivianMessage
                 ? <span className="speech-transition" key={lastVivianMessage}>{lastVivianMessage}</span>
                 : null}
@@ -3260,23 +3263,23 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
         {(attachedImage || attachedFile) && <div className="companion-attachments">
           {attachedImage && (
-            <div className="attachment-preview" aria-label="รูปที่แนบมา">
-              <img src={attachedImage} alt="ตัวอย่างรูปที่แนบ" />
-              <span>แนบรูปเรียบร้อย</span>
-              <button type="button" onClick={() => setAttachedImage(null)} aria-label="ลบรูป">×</button>
+            <div className="attachment-preview" aria-label={t("รูปที่แนบมา")}>
+              <img src={attachedImage} alt={t("ตัวอย่างรูปที่แนบ")} />
+              <span>{t("แนบรูปเรียบร้อย")}</span>
+              <button type="button" onClick={() => setAttachedImage(null)} aria-label={t("ลบรูป")}>×</button>
             </div>
           )}
           {attachedFile && (
-            <div className="attachment-preview is-file" aria-label="ไฟล์ที่แนบมา">
-              <span className="attachment-file-badge" aria-hidden="true">ไฟล์</span>
-              <span>{attachedFile.name} · {Math.max(1, Math.round(attachedFile.size / 1024))} KB</span>
-              <button type="button" onClick={() => setAttachedFile(null)} aria-label="ลบไฟล์">×</button>
+            <div className="attachment-preview is-file" aria-label={t("ไฟล์ที่แนบมา")}>
+              <span className="attachment-file-badge" aria-hidden="true">{t("ไฟล์")}</span>
+              <span>{attachedFile.name} · {Math.max(1, Math.round(attachedFile.size / 1024))} {t("KB")}</span>
+              <button type="button" onClick={() => setAttachedFile(null)} aria-label={t("ลบไฟล์")}>×</button>
             </div>
           )}
         </div>}
         <div className="orb-dock">
           <form className="composer-pill is-open" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
-            <button className="circle-control" type="button" onClick={() => fileInputRef.current?.click()} aria-label="แนบรูปหรือไฟล์"><Plus size={22} aria-hidden="true"/></button>
+            <button className="circle-control" type="button" onClick={() => fileInputRef.current?.click()} aria-label={t("แนบรูปหรือไฟล์")}><Plus size={22} aria-hidden="true"/></button>
             <input
               value={message}
               enterKeyHint="send"
@@ -3287,12 +3290,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   void sendMessage();
                 }
               }}
-              placeholder={recording ? "กำลังฟังอยู่... พูดจบแล้วส่งเลย" : liveMode ? "Live Mode เปิดอยู่... แตะไมค์เพื่อปิด" : cameraActive ? "เปิดกล้องอยู่... พิมพ์คุยได้เลย" : "ส่งข้อความถึง Vivian"}
-              aria-label="ข้อความถึง Vivian"
-              title="Ctrl + Enter เพื่อส่ง"
+              placeholder={recording ? t("กำลังฟังอยู่... พูดจบแล้วส่งเลย") : liveMode ? t("Live Mode เปิดอยู่... แตะไมค์เพื่อปิด") : cameraActive ? t("เปิดกล้องอยู่... พิมพ์คุยได้เลย") : t("ส่งข้อความถึง Vivian")}
+              aria-label={t("ข้อความถึง Vivian")}
+              title={t("Ctrl + Enter เพื่อส่ง")}
             />
-            <button className={`circle-control${liveMode || recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-pressed={liveMode} aria-label={liveMode ? "ปิด Live Mode (หยุดฟังต่อเนื่อง)" : "เปิด Live Mode (พูดจบส่งเลย)"}><Icon name={liveMode || recording ? "micOff" : "mic"} size={20}/></button>
-            <button className="send-text" type="submit" hidden={!message.trim() && !attachedImage && !attachedFile} disabled={sending || !history.ready || (!message.trim() && !attachedImage && !attachedFile)} aria-label="ส่งข้อความ" title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
+            <button className={`circle-control${liveMode || recording ? " is-recording" : ""}`} type="button" onClick={toggleRecording} aria-pressed={liveMode} aria-label={liveMode ? t("ปิด Live Mode (หยุดฟังต่อเนื่อง)") : t("เปิด Live Mode (พูดจบส่งเลย)")}><Icon name={liveMode || recording ? "micOff" : "mic"} size={20}/></button>
+            <button className="send-text" type="submit" hidden={!message.trim() && !attachedImage && !attachedFile} disabled={sending || !history.ready || (!message.trim() && !attachedImage && !attachedFile)} aria-label={t("ส่งข้อความ")} title={t("ส่ง (Ctrl + Enter)")}><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true"/></button>
           </form>
           <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFileUpload} tabIndex={-1} />
         </div>
@@ -3312,7 +3315,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       {avatarMode === "live2d" ? <>
         {characterTab === "outfit" && <>
           {modelCarouselItems.length > 0 ? <CharacterModelChoices
-            label="โมเดล Live2D"
+            label={t("โมเดล Live2D")}
             disabled={modelImporting}
             index={modelCarouselIndex}
             items={modelCarouselItems}
@@ -3323,12 +3326,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 void chooseModel(entry.model.id);
               }
             }}
-          /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดลเลย</strong><small>อัปโหลดโมเดล Live2D มาใส่ก่อนนะ</small></div>}
-          {activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${live2dBusy ? "is-loading" : modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{live2dBusy ? "กำลังโหลด Live2D…" : modelStatus === "ready" ? `Live2D พร้อมแล้ว — ${activeModel.expressions.length} สีหน้า · ${activeModel.motions.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
-          {activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล" value={textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ไฟล์ต้นฉบับ)" }]} onChange={(next) => { setModelNotice(null); setTextureQuality(next); }} /></div>}
-          {activeModel && <button type="button" className="floating-option" disabled={modelStatus === "loading" || graphicsLost || modelImporting} onClick={() => { void (async () => { setModelNotice(null); if (modelPaused) { setTextureQuality("auto"); await chooseModel(activeModel.id); } setModelPaused(false); setModelReload((value) => value + 1); })(); }}>โหลดโมเดลอีกรอบ</button>}
-          {activeModel && <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
-          {textureSummary && <p className="floating-note">{textureSummary} (ไฟล์ต้นฉบับยังอยู่ครบนะ)</p>}
+          /> : <div className="character-preview character-preview-empty"><strong>{t("ยังไม่มีโมเดลเลย")}</strong><small>{t("อัปโหลดโมเดล Live2D มาใส่ก่อนนะ")}</small></div>}
+          {activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${live2dBusy ? "is-loading" : modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{live2dBusy ? t("กำลังโหลด Live2D…") : modelStatus === "ready" ? t("Live2D พร้อมแล้ว — {v0} สีหน้า · {v1} ท่าทาง", { v0: activeModel.expressions.length, v1: activeModel.motions.length }) : t("ยังไม่ได้โหลดโมเดล")}</p>}
+          {activeModel && <div className="model-select-label"><span>{t("ความชัดของภาพโมเดล")}</span><TahoeSelect ariaLabel={t("ความชัดของภาพโมเดล")} value={textureQuality} options={[{ value: "auto", label: t("อัตโนมัติ · พอดีกับเครื่องนี้") }, { value: "original", label: t("คมชัดสุด (ไฟล์ต้นฉบับ)") }]} onChange={(next) => { setModelNotice(null); setTextureQuality(next); }} /></div>}
+          {activeModel && <button type="button" className="floating-option" disabled={modelStatus === "loading" || graphicsLost || modelImporting} onClick={() => { void (async () => { setModelNotice(null); if (modelPaused) { setTextureQuality("auto"); await chooseModel(activeModel.id); } setModelPaused(false); setModelReload((value) => value + 1); })(); }}>{t("โหลดโมเดลอีกรอบ")}</button>}
+          {activeModel && <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={resetModelTransform}>{t("รีเซ็ตตำแหน่งกับขนาด")}</button>}
+          {textureSummary && <p className="floating-note">{t("แสดงผล {v0}px (ต้นฉบับ {v1}px)", {v0: textureSummary.render.toLocaleString(APP_LOCALE_TAGS[locale]), v1: textureSummary.source.toLocaleString(APP_LOCALE_TAGS[locale])})} {t("(ไฟล์ต้นฉบับยังอยู่ครบนะ)")}</p>}
           <AnimatedFileUpload
             key={`model-upload-${modelUploadKey}`}
             accept=".zip"
@@ -3341,10 +3344,10 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               if (!zip) return;
               void importModels([zip]).finally(() => setModelUploadKey((value) => value + 1));
             }}
-            progress={modelImporting ? modelImportProgress : null}
+            progress={modelImporting && modelImportProgress ? {...modelImportProgress, label: t(modelImportProgress.label)} : null}
           />
           <div className="model-import-actions">
-            <button className="floating-option" type="button" disabled={modelImporting || !modelsReady} onClick={() => modelFolderRef.current?.click()}>หรือเลือกเป็นโฟลเดอร์โมเดลแทนก็ได้</button>
+            <button className="floating-option" type="button" disabled={modelImporting || !modelsReady} onClick={() => modelFolderRef.current?.click()}>{t("หรือเลือกเป็นโฟลเดอร์โมเดลแทนก็ได้")}</button>
           </div>
           <input ref={modelFolderRef} hidden type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); void importModels(files).finally(() => { input.value = ""; }); }} />
           {(() => {
@@ -3362,59 +3365,59 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             return <>
               <p className="floating-note">
                 {isFreeTier
-                  ? "ลงโมเดลจาก ZIP หรือโฟลเดอร์ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขอไฟล์โมเดลครบ ๆ ขนาดไม่เกิน 512 MB)"
+                  ? t("ลงโมเดลจาก ZIP หรือโฟลเดอร์ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขอไฟล์โมเดลครบ ๆ ขนาดไม่เกิน 512 MB)")
                   : canUseCloudModels && cloudLibrary
-                    ? "โมเดลที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)"
-                    : "ตอนนี้เซฟโมเดลไว้ในเครื่องก่อนนะ เผื่อคลาวด์ยังไม่พร้อม (ขนาดไม่เกิน 512 MB)"}
+                    ? t("โมเดลที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)")
+                    : t("ตอนนี้เซฟโมเดลไว้ในเครื่องก่อนนะ เผื่อคลาวด์ยังไม่พร้อม (ขนาดไม่เกิน 512 MB)")}
               </p>
               {isFreeTier && (
                 <div className="tier-gate-notice" role="note">
-                  <p>{CLOUD_TIER_REQUIRED_MESSAGE}</p>
+                  <p>{t(CLOUD_TIER_REQUIRED_MESSAGE)}</p>
                   <button type="button" className="floating-option model-import-primary" onClick={() => setRequestModalOpen(true)}>
-                    ขออัปเป็น Selected
+                    {t("ขออัปเป็น Selected")}
                   </button>
                 </div>
               )}
               {isSelectedTier && canUseCloudModels && (
                 <p className="floating-note">
-                  Personal Cloud R2: {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} MB
+                  {t("Personal Cloud R2:")} {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} {t("MB")}
                 </p>
               )}
               {isSorachanTier && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.usage && (
                 <p className="floating-note">
-                  โมเดล + ฉากที่ใช้ไป: {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} / 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)
+                  {t("โมเดล + ฉากที่ใช้ไป:")} {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} {t("/ 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)")}
                 </p>
               )}
               {activePackage && canUseCloudModels && isCloudLibraryAllowed(cloudLibrary) && !isCloudModelPackage && (
                 <button className="floating-option" type="button" disabled={modelImporting} onClick={() => { void saveActiveModelToCloud(); }}>
-                  เซฟโมเดลนี้ขึ้นคลาวด์
+                  {t("เซฟโมเดลนี้ขึ้นคลาวด์")}
                 </button>
               )}
               {activePackage && (
                 <button className="floating-option model-remove" type="button" disabled={modelImporting} onClick={() => { void removeActiveModel(); }}>
-                  {isCloudModelPackage ? "ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้" : "ลบโมเดลนี้ออกจากเครื่อง"}
+                  {isCloudModelPackage ? t("ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้") : t("ลบโมเดลนี้ออกจากเครื่อง")}
                 </button>
               )}
             </>;
           })()}
         </>}
         {characterTab === "expression" && <>
-          <button type="button" className="floating-option" disabled={modelStatus !== "ready" || !activeExpressions.length} onClick={clearSavedExpressions}>รีเซ็ตสีหน้าที่เซฟไว้</button>
-          <p className="floating-note">จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้</p>
+          <button type="button" className="floating-option" disabled={modelStatus !== "ready" || !activeExpressions.length} onClick={clearSavedExpressions}>{t("รีเซ็ตสีหน้าที่เซฟไว้")}</button>
+          <p className="floating-note">{t("จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้")}</p>
           <div className="expression-grid">{activeModel?.expressions.map((expression, index) => <button type="button" key={`${expression}:${index}`} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(expression)} onClick={() => toggleSavedExpression(expression)}>{expression.trim()}</button>)}</div>
-          {!activeModel?.expressions.length && <p className="floating-note">{activeModel ? "โมเดลนี้ไม่มีสีหน้าให้เลือกเลยแฮะ" : "ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก"}</p>}
+          {!activeModel?.expressions.length && <p className="floating-note">{activeModel ? t("โมเดลนี้ไม่มีสีหน้าให้เลือกเลยแฮะ") : t("ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก")}</p>}
         </>}
         {characterTab === "pose" && <>
-          <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={() => { resetReaction(); void selectMotion(null); }}>กลับมาท่ายืนปกติ</button>
-          {!!activeModel?.poses?.length && <><p className="floating-note">ท่าโพส</p><div className="expression-grid">{activeModel.poses.map((pose) => <button type="button" key={pose} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(pose)} onClick={() => toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
-          {[...new Set(activeModel?.motions.map((motion) => motion.group) ?? [])].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || "ท่าทั่วไป"}</p><div className="expression-grid">{activeModel?.motions.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={modelStatus !== "ready"} aria-pressed={activeMotion === `${group}:${motion.index}`} onClick={() => { if (activeMotion === `${group}:${motion.index}`) { resetReaction(); void selectMotion(null); } else void selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
-          {!activeModel?.motions.length && !activeModel?.poses?.length && <p className="floating-note">{activeModel ? "โมเดลนี้ไม่มีท่าขยับให้กดเล่นเลยอะ" : "ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก"}</p>}
+          <button type="button" className="floating-option" disabled={modelStatus !== "ready"} onClick={() => { resetReaction(); void selectMotion(null); }}>{t("กลับมาท่ายืนปกติ")}</button>
+          {!!activeModel?.poses?.length && <><p className="floating-note">{t("ท่าโพส")}</p><div className="expression-grid">{activeModel.poses.map((pose) => <button type="button" key={pose} disabled={modelStatus !== "ready"} aria-pressed={activeExpressionsModelId === activeModel.id && activeExpressions.includes(pose)} onClick={() => toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
+          {[...new Set(activeModel?.motions.map((motion) => motion.group) ?? [])].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || t("ท่าทั่วไป")}</p><div className="expression-grid">{activeModel?.motions.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={modelStatus !== "ready"} aria-pressed={activeMotion === `${group}:${motion.index}`} onClick={() => { if (activeMotion === `${group}:${motion.index}`) { resetReaction(); void selectMotion(null); } else void selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
+          {!activeModel?.motions.length && !activeModel?.poses?.length && <p className="floating-note">{activeModel ? t("โมเดลนี้ไม่มีท่าขยับให้กดเล่นเลยอะ") : t("ลองลงโมเดลในแท็บ โมเดล ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก")}</p>}
         </>}
-        {modelNotice && <p className="model-notice" role="alert">{modelNotice}</p>}
+        {modelNotice && <p className="model-notice" role="alert">{t(modelNotice)}</p>}
       </> : <>
         {characterTab === "outfit" && <>
           {avatar3d.carouselItems.length > 0 ? <CharacterModelChoices
-            label="โมเดล 3D VRM และ FBX"
+            label={t("โมเดล 3D VRM และ FBX")}
             disabled={avatar3d.modelImporting}
             index={avatar3d.carouselIndex}
             items={avatar3d.carouselItems}
@@ -3425,12 +3428,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 void avatar3d.chooseModel(entry.model.id);
               }
             }}
-          /> : <div className="character-preview character-preview-empty"><strong>ยังไม่มีโมเดล 3D เลย</strong><small>อัปโหลดไฟล์ .vrm, .fbx หรือ .zip มาใส่ก่อนนะ</small></div>}
-          {avatar3d.activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${avatar3d.isBusy ? "is-loading" : avatar3d.modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{avatar3d.isBusy ? "กำลังโหลดโมเดล 3D…" : avatar3d.modelStatus === "ready" ? `3D ${(avatar3d.activeModel.format ?? "vrm").toUpperCase()} พร้อมแล้ว — ${avatar3d.activeExpressionsList.length} สีหน้า · ${avatar3d.activeMotionsList.length} ท่าทาง` : "ยังไม่ได้โหลดโมเดล"}</p>}
-          <div className="model-select-label"><span>โหมดแสง 3D</span><TahoeSelect ariaLabel="โหมดแสง 3D" value={avatar3d.lightingMode} options={[{ value: "anime", label: "สไตล์อนิเมะ · แสงนุ่มสีสด (VRM / MToon)" }, { value: "realistic", label: "สมจริง (PBR) · แสงเงา + สะท้อน" }]} onChange={(next) => { avatar3d.setLightingMode(next as LightingMode); }} /></div>
-          {avatar3d.activeModel && <div className="model-select-label"><span>ความชัดของภาพโมเดล</span><TahoeSelect ariaLabel="ความชัดของภาพโมเดล 3D" value={avatar3d.textureQuality} options={[{ value: "auto", label: "อัตโนมัติ · พอดีกับเครื่องนี้" }, { value: "original", label: "คมชัดสุด (ความละเอียดเต็ม)" }]} onChange={(next) => { avatar3d.setModelNotice(null); avatar3d.setTextureQuality(next); }} /></div>}
-          {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus === "loading" || avatar3d.graphicsLost || avatar3d.modelImporting} onClick={() => { void avatar3d.reloadActiveModel(); }}>โหลดโมเดลอีกรอบ</button>}
-          {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={avatar3d.resetModelTransform}>รีเซ็ตตำแหน่งกับขนาด</button>}
+          /> : <div className="character-preview character-preview-empty"><strong>{t("ยังไม่มีโมเดล 3D เลย")}</strong><small>{t("อัปโหลดไฟล์ .vrm, .fbx หรือ .zip มาใส่ก่อนนะ")}</small></div>}
+          {avatar3d.activeModel && <p className="floating-note model-carousel-status" role="status"><span className={`load-dot ${avatar3d.isBusy ? "is-loading" : avatar3d.modelStatus === "ready" ? "is-ready" : "is-error"}`} aria-hidden="true" />{avatar3d.isBusy ? t("กำลังโหลดโมเดล 3D…") : avatar3d.modelStatus === "ready" ? t("3D {v0} พร้อมแล้ว — {v1} สีหน้า · {v2} ท่าทาง", { v0: (avatar3d.activeModel.format ?? "vrm").toUpperCase(), v1: avatar3d.activeExpressionsList.length, v2: avatar3d.activeMotionsList.length }) : t("ยังไม่ได้โหลดโมเดล")}</p>}
+          <div className="model-select-label"><span>{t("โหมดแสง 3D")}</span><TahoeSelect ariaLabel={t("โหมดแสง 3D")} value={avatar3d.lightingMode} options={[{ value: "anime", label: t("สไตล์อนิเมะ · แสงนุ่มสีสด (VRM / MToon)") }, { value: "realistic", label: t("สมจริง (PBR) · แสงเงา + สะท้อน") }]} onChange={(next) => { avatar3d.setLightingMode(next as LightingMode); }} /></div>
+          {avatar3d.activeModel && <div className="model-select-label"><span>{t("ความชัดของภาพโมเดล")}</span><TahoeSelect ariaLabel={t("ความชัดของภาพโมเดล 3D")} value={avatar3d.textureQuality} options={[{ value: "auto", label: t("อัตโนมัติ · พอดีกับเครื่องนี้") }, { value: "original", label: t("คมชัดสุด (ความละเอียดเต็ม)") }]} onChange={(next) => { avatar3d.setModelNotice(null); avatar3d.setTextureQuality(next); }} /></div>}
+          {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus === "loading" || avatar3d.graphicsLost || avatar3d.modelImporting} onClick={() => { void avatar3d.reloadActiveModel(); }}>{t("โหลดโมเดลอีกรอบ")}</button>}
+          {avatar3d.activeModel && <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={avatar3d.resetModelTransform}>{t("รีเซ็ตตำแหน่งกับขนาด")}</button>}
           <AnimatedFileUpload
             key={`model-3d-upload-${avatar3d.modelUploadKey}`}
             accept=".vrm,.vrma,.fbx,.zip"
@@ -3446,7 +3449,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             progress={avatar3d.modelImporting ? avatar3d.modelImportProgress : null}
           />
           <div className="model-import-actions">
-            <button className="floating-option" type="button" disabled={avatar3d.modelImporting || !avatar3d.modelsReady} onClick={() => modelFolder3dRef.current?.click()}>หรือเลือกเป็นโฟลเดอร์โมเดล 3D แทนก็ได้</button>
+            <button className="floating-option" type="button" disabled={avatar3d.modelImporting || !avatar3d.modelsReady} onClick={() => modelFolder3dRef.current?.click()}>{t("หรือเลือกเป็นโฟลเดอร์โมเดล 3D แทนก็ได้")}</button>
           </div>
           <input ref={modelFolder3dRef} hidden type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); void avatar3d.importModels(files).finally(() => { input.value = ""; }); }} />
           {(() => {
@@ -3464,53 +3467,53 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             return <>
               <p className="floating-note">
                 {isFreeTier
-                  ? "ลงโมเดล 3D (.vrm / .fbx / .zip หรือโฟลเดอร์) ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขนาดไม่เกิน 512 MB)"
+                  ? t("ลงโมเดล 3D (.vrm / .fbx / .zip หรือโฟลเดอร์) ไว้เล่นบนเครื่องนี้ได้ปกติเลยนะ (ขนาดไม่เกิน 512 MB)")
                   : canUseCloudModels && cloudLibrary
-                    ? "โมเดล 3D ที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)"
-                    : "ตอนนี้เซฟโมเดล 3D ไว้ในเครื่องก่อนนะ รองรับ .vrm, .fbx, .zip หรือโฟลเดอร์ (ไม่เกิน 512 MB)"}
+                    ? t("โมเดล 3D ที่ลงใหม่จะเซฟขึ้นคลาวด์ส่วนตัวให้เลย แล้วเก็บสำเนาไว้ในเครื่องด้วย (ขนาดไม่เกิน 512 MB)")
+                    : t("ตอนนี้เซฟโมเดล 3D ไว้ในเครื่องก่อนนะ รองรับ .vrm, .fbx, .zip หรือโฟลเดอร์ (ไม่เกิน 512 MB)")}
               </p>
               {isFreeTier && (
                 <div className="tier-gate-notice" role="note">
-                  <p>{CLOUD_TIER_REQUIRED_MESSAGE}</p>
+                  <p>{t(CLOUD_TIER_REQUIRED_MESSAGE)}</p>
                   <button type="button" className="floating-option model-import-primary" onClick={() => setRequestModalOpen(true)}>
-                    ขออัปเป็น Selected
+                    {t("ขออัปเป็น Selected")}
                   </button>
                 </div>
               )}
               {isSelectedTier && canUseCloudModels && (
                 <p className="floating-note">
-                  Personal Cloud R2: {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} MB
+                  {t("Personal Cloud R2:")} {formatPersonalMb(personalUsedBytes)} / {Math.round(personalLimitBytes / (1024 * 1024))} {t("MB")}
                 </p>
               )}
               {isSorachanTier && isCloudLibraryAllowed(cloudLibrary) && cloudLibrary?.usage && (
                 <p className="floating-note">
-                  โมเดล + ฉากที่ใช้ไป: {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} / 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)
+                  {t("โมเดล + ฉากที่ใช้ไป:")} {((cloudLibrary.usage.live2d.used + cloudLibrary.usage.other.used) / 1e9).toFixed(2)} {t("/ 8 GB (เผื่อพื้นที่ว่างไว้ 2 GB กันเต็ม รวมไฟล์ที่กำลังอัปโหลดด้วยนะ)")}
                 </p>
               )}
               {avatar3d.activePackage && canUseCloudModels && isCloudLibraryAllowed(cloudLibrary) && !isCloudModelPackage && (
                 <button className="floating-option" type="button" disabled={avatar3d.modelImporting} onClick={() => { void avatar3d.saveActiveModelToCloud(); }}>
-                  เซฟโมเดลนี้ขึ้นคลาวด์
+                  {t("เซฟโมเดลนี้ขึ้นคลาวด์")}
                 </button>
               )}
               {avatar3d.activePackage && (
                 <button className="floating-option model-remove" type="button" disabled={avatar3d.modelImporting} onClick={() => { void avatar3d.removeActiveModel(); }}>
-                  {isCloudModelPackage ? "ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้" : "ลบโมเดลนี้ออกจากเครื่อง"}
+                  {isCloudModelPackage ? t("ลบโมเดลนี้ออกจากคลาวด์และเครื่องนี้") : t("ลบโมเดลนี้ออกจากเครื่อง")}
                 </button>
               )}
             </>;
           })()}
         </>}
         {characterTab === "expression" && <>
-          <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready" || !avatar3d.activeExpressions.length} onClick={avatar3d.clearSavedExpressions}>รีเซ็ตสีหน้าที่เซฟไว้</button>
-          <p className="floating-note">จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้</p>
+          <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready" || !avatar3d.activeExpressions.length} onClick={avatar3d.clearSavedExpressions}>{t("รีเซ็ตสีหน้าที่เซฟไว้")}</button>
+          <p className="floating-note">{t("จิ้มเลือกสีหน้าไว้ได้หลายอันเลยนะ รอบหน้าพอเปิดโมเดลนี้ Vivian จะจำหน้านี้ไว้ให้")}</p>
           <div className="expression-grid">{avatar3d.activeExpressionsList.map((expression, index) => <button type="button" key={`${expression}:${index}`} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(expression)} onClick={() => avatar3d.toggleSavedExpression(expression)}>{expression.trim()}</button>)}</div>
-          {!avatar3d.activeExpressionsList.length && <p className="floating-note">{avatar3d.activeModel ? "โมเดลนี้ไม่มีสีหน้า/Blendshape ให้เลือกเลยแฮะ" : "ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก"}</p>}
+          {!avatar3d.activeExpressionsList.length && <p className="floating-note">{avatar3d.activeModel ? t("โมเดลนี้ไม่มีสีหน้า/Blendshape ให้เลือกเลยแฮะ") : t("ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวสีหน้าจะขึ้นมาให้เลือก")}</p>}
         </>}
         {characterTab === "pose" && <>
-          <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={() => { resetReaction(); void avatar3d.selectMotion(null); }}>กลับมาท่ายืนปกติ</button>
-          {!!avatar3d.activeModel?.poses?.length && <><p className="floating-note">ท่าโพส</p><div className="expression-grid">{avatar3d.activeModel.poses.map((pose) => <button type="button" key={pose} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(pose)} onClick={() => avatar3d.toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
-          {[...new Set(avatar3d.activeMotionsList.map((motion) => motion.group))].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || "ท่าทั่วไป"}</p><div className="expression-grid">{avatar3d.activeMotionsList.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeMotion === `${group}:${motion.index}`} onClick={() => { if (avatar3d.activeMotion === `${group}:${motion.index}`) { resetReaction(); void avatar3d.selectMotion(null); } else void avatar3d.selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
-          {!avatar3d.activeMotionsList.length && !avatar3d.activeModel?.poses?.length && <p className="floating-note">{avatar3d.activeModel ? "โมเดลนี้ใช้ท่าขยับอัตโนมัติของระบบ (ถ้าอยากเพิ่มคลิป Mocap ใส่ไฟล์ .vrma หรือ .fbx คู่ใน ZIP/โฟลเดอร์ได้เลย)" : "ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก"}</p>}
+          <button type="button" className="floating-option" disabled={avatar3d.modelStatus !== "ready"} onClick={() => { resetReaction(); void avatar3d.selectMotion(null); }}>{t("กลับมาท่ายืนปกติ")}</button>
+          {!!avatar3d.activeModel?.poses?.length && <><p className="floating-note">{t("ท่าโพส")}</p><div className="expression-grid">{avatar3d.activeModel.poses.map((pose) => <button type="button" key={pose} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeExpressionsModelId === avatar3d.activeModel?.id && avatar3d.activeExpressions.includes(pose)} onClick={() => avatar3d.toggleSavedExpression(pose)}>{pose}</button>)}</div></>}
+          {[...new Set(avatar3d.activeMotionsList.map((motion) => motion.group))].map((group) => <div className="model-motion-group" key={group}><p className="floating-note">{group || t("ท่าทั่วไป")}</p><div className="expression-grid">{avatar3d.activeMotionsList.filter((motion) => motion.group === group).map((motion) => <button type="button" key={motion.index} disabled={avatar3d.modelStatus !== "ready"} aria-pressed={avatar3d.activeMotion === `${group}:${motion.index}`} onClick={() => { if (avatar3d.activeMotion === `${group}:${motion.index}`) { resetReaction(); void avatar3d.selectMotion(null); } else void avatar3d.selectMotion(motion); }}>{motion.name}</button>)}</div></div>)}
+          {!avatar3d.activeMotionsList.length && !avatar3d.activeModel?.poses?.length && <p className="floating-note">{avatar3d.activeModel ? t("โมเดลนี้ใช้ท่าขยับอัตโนมัติของระบบ (ถ้าอยากเพิ่มคลิป Mocap ใส่ไฟล์ .vrma หรือ .fbx คู่ใน ZIP/โฟลเดอร์ได้เลย)") : t("ลองลงโมเดล 3D ในแท็บ โมเดล 3D ก่อนนะ เดี๋ยวท่าทางจะขึ้นมาให้เลือก")}</p>}
         </>}
         {avatar3d.modelNotice && <p className="model-notice" role="alert">{avatar3d.modelNotice}</p>}
       </>}
@@ -3519,24 +3522,24 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} history={history} historyBusy={sending || resetting || callOpen} onNewChat={newDrawerChat} onOpenChat={openDrawerChat} />
     {callOverlay}
     {!characterStudio && <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
-      <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={routePanelOpen ? dismissRoutePanel : closeMenu} aria-label="ปิดเมนู" />
+      <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={routePanelOpen ? dismissRoutePanel : closeMenu} aria-label={t("ปิดเมนู")} />
       <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""} is-rounded-settings`}>
-        <section className="floating-panel" role={isSettings ? undefined : routePanelOpen ? "region" : "dialog"} aria-modal={isSettings || routePanelOpen ? undefined : true} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}>
-          <aside className="tahoe-sidebar" aria-label="Vivian Preferences Navigation">
+        <section className="floating-panel" role={isSettings ? undefined : routePanelOpen ? "region" : "dialog"} aria-modal={isSettings || routePanelOpen ? undefined : true} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : t("การตั้งค่า Vivian")}>
+          <aside className="tahoe-sidebar" aria-label={t("Vivian Preferences Navigation")}>
             <div className="tahoe-sidebar-top">
               <div className="tahoe-brand">
                 <span className="tahoe-brand-mark" aria-hidden="true" />
                 <div className="tahoe-brand-text">
                   <strong>Vivian</strong>
-                  <small>Preferences</small>
+                  <small>{t("Preferences")}</small>
                 </div>
               </div>
               <button
                 type="button"
                 className="tahoe-sidebar-collapse"
                 onClick={() => setSidebarCollapsed(true)}
-                aria-label="ย่อแถบเมนูด้านข้าง"
-                title="ย่อแถบเมนู"
+                aria-label={t("ย่อแถบเมนูด้านข้าง")}
+                title={t("ย่อแถบเมนู")}
               >
                 <PanelLeftClose size={16} strokeWidth={1.85} aria-hidden="true" />
               </button>
@@ -3544,12 +3547,12 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             <div className="tahoe-sidebar-action">
               <button type="button" className="tahoe-new-chat-btn" onClick={newConversation}>
                 <Plus size={16} strokeWidth={2} aria-hidden="true" />
-                <span>เริ่มแชตใหม่</span>
+                <span>{t("เริ่มแชตใหม่")}</span>
               </button>
             </div>
-            <nav className="tahoe-sidebar-nav" aria-label="หมวดหมู่การตั้งค่า">
+            <nav className="tahoe-sidebar-nav" aria-label={t("หมวดหมู่การตั้งค่า")}>
               <div className="tahoe-nav-group">
-                <span className="tahoe-nav-group-label">Companion</span>
+                <span className="tahoe-nav-group-label">{t("Companion")}</span>
                 {navigation
                   .filter((item) => item.key !== "status" && item.key !== "settings")
                   .map((item) => (
@@ -3566,7 +3569,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   ))}
               </div>
               <div className="tahoe-nav-group">
-                <span className="tahoe-nav-group-label">System</span>
+                <span className="tahoe-nav-group-label">{t("System")}</span>
                 {navigation
                   .filter((item) => item.key === "status" || item.key === "settings")
                   .map((item) => (
@@ -3588,14 +3591,14 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 type="button"
                 className="tahoe-account-chip"
                 onClick={() => openPanel("settings")}
-                aria-label="เปิดการตั้งค่าบัญชี"
+                aria-label={t("เปิดการตั้งค่าบัญชี")}
               >
                 <span className="tahoe-account-avatar" aria-hidden="true">
                   {(userProfile.displayName?.trim() || accountEmail || "V").charAt(0).toUpperCase()}
                 </span>
                 <span className="tahoe-account-meta">
-                  <strong>{userProfile.displayName?.trim() || "บัญชีของเธอ"}</strong>
-                  <small>{accountEmail || "กำลังตรวจสอบบัญชี…"}</small>
+                  <strong>{userProfile.displayName?.trim() || t("บัญชีของเธอ")}</strong>
+                  <small>{accountLabel || t("กำลังตรวจสอบบัญชี…")}</small>
                 </span>
                 <ChevronRight size={14} aria-hidden="true" />
               </button>
@@ -3604,29 +3607,29 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
           <div className="tahoe-main">
           <div className="floating-panel-head">
             {isSettings && panel !== "character" && (
-              <Link href="/more" className="settings-route-back" aria-label="กลับไปหน้า More"><ArrowLeft size={22} aria-hidden="true" /></Link>
+              <Link href="/more" className="settings-route-back" aria-label={t("กลับไปหน้า More")}><ArrowLeft size={22} aria-hidden="true" /></Link>
             )}
             {isSettings && <SidebarButton className="settings-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />}
-            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label="กลับไปหน้าเมนู"><ArrowLeft size={22} aria-hidden="true" /></button>}
+            {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label={t("กลับไปหน้าเมนู")}><ArrowLeft size={22} aria-hidden="true" /></button>}
             <button
               type="button"
               className="tahoe-sidebar-expand"
               onClick={() => setSidebarCollapsed(false)}
-              aria-label="แสดงแถบเมนูด้านข้าง"
-              title="แสดงแถบเมนู"
+              aria-label={t("แสดงแถบเมนูด้านข้าง")}
+              title={t("แสดงแถบเมนู")}
             >
               <PanelLeftOpen size={16} strokeWidth={1.85} aria-hidden="true" />
             </button>
             <div className="tahoe-head-title">
-              <small>{panel ? `VIVIAN / ${panel.toUpperCase()}` : "VIVIAN / PREFERENCES"}</small>
-              <h2>{panel ? navigation.find((item) => item.key === panel)?.label : "Vivian Preferences"}</h2>
+              <small>{panel ? `VIVIAN / ${navigation.find(item => item.key === panel)?.label}` : t("การตั้งค่า Vivian")}</small>
+              <h2>{panel ? navigation.find((item) => item.key === panel)?.label : t("การตั้งค่า Vivian")}</h2>
               <p className="tahoe-head-subtitle">
-                {panel ? panelDescriptions[panel] : "จัดการประสบการณ์ ความทรงจำ เสียง และตัวตนของ Vivian"}
+                {panel ? panelDescriptions[panel] : t("จัดการประสบการณ์ ความทรงจำ เสียง และตัวตนของ Vivian")}
               </p>
             </div>
             {isSettings
-              ? <button type="button" className="vs-round settings-call-button" onClick={() => startCall(true)} aria-label="โทรหา Vivian"><Phone size={20} aria-hidden="true" /></button>
-              : <button type="button" onClick={closeNavigation} aria-label="ปิดเมนู"><Icon name="close" size={18}/></button>}
+              ? <button type="button" className="vs-round settings-call-button" onClick={() => startCall(true)} aria-label={t("โทรหา Vivian")}><Phone size={20} aria-hidden="true" /></button>
+              : <button type="button" onClick={closeNavigation} aria-label={t("ปิดเมนู")}><Icon name="close" size={18}/></button>}
           </div>
           <div className="floating-panel-body">
             <div className="tahoe-content-inner">
@@ -3668,7 +3671,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   onOpenRequest={() => setRequestModalOpen(true)}
                   onOpenProfile={() => { closeMenu(); setOnboardingOpen(true); }}
                 />
-                <button type="button" className="floating-new-chat" onClick={newConversation}><Plus size={17} strokeWidth={2} aria-hidden="true" /> เริ่มแชตใหม่</button>
+                <button type="button" className="floating-new-chat" onClick={newConversation}><Plus size={17} strokeWidth={2} aria-hidden="true" /> {t("เริ่มแชตใหม่")}</button>
                 <div className="floating-menu-list">{navigation.map((item) => <button key={item.key} type="button" className="floating-nav-item" onClick={() => openPanel(item.key)}><TahoeNavIcon panel={item.key} size={18} /><span>{item.label}</span><span className="nav-chevron" aria-hidden="true"><ChevronRight size={16} /></span></button>)}</div>
               </div>
             </>}
@@ -3679,58 +3682,58 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 : (modelPreviews[activeModelId ?? ""] ?? Object.values(modelPreviews)[0]);
               const timeLabel = (updatedAt: number) => {
                 const days = Math.floor((Date.now() - updatedAt) / 86_400_000);
-                return days <= 0 ? "วันนี้" : days === 1 ? "เมื่อวาน" : new Intl.DateTimeFormat("th-TH", { month: "short", day: "numeric" }).format(updatedAt);
+                return days <= 0 ? t("วันนี้") : days === 1 ? t("เมื่อวาน") : new Intl.DateTimeFormat(APP_LOCALE_TAGS[locale], { month: "short", day: "numeric" }).format(updatedAt);
               };
               const filtered = conversations.filter((item) => item.title.toLowerCase().includes(conversationSearch.toLowerCase()) || item.messages.some((entry) => entry.text.toLowerCase().includes(conversationSearch.toLowerCase()))).sort((a, b) => b.updatedAt - a.updatedAt);
               if (preview) {
                 return <>
-                  <button type="button" className="preview-back" onClick={() => setPreviewConversationId(null)} aria-label="กลับไปดูแชตทั้งหมด"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg> แชตทั้งหมด</button>
+                  <button type="button" className="preview-back" onClick={() => setPreviewConversationId(null)} aria-label={t("กลับไปดูแชตทั้งหมด")}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg> {t("แชตทั้งหมด")}</button>
                   <div className="conversation-preview">
                     <div className="preview-head">
                       {avatar ? <img src={avatar} alt="" className="preview-avatar" /> : <span className="conversation-avatar">V</span>}
-                      <div className="preview-title"><strong>{preview.title}</strong><small>Vivian · ออนไลน์ตลอด</small></div>
+                      <div className="preview-title"><strong>{preview.title}</strong><small>{t("Vivian · ออนไลน์ตลอด")}</small></div>
                     </div>
                     <div className="preview-messages chat-history">
                       {preview.messages.slice(-30).map((message, index) => {
                         const isUser = message.from === "me";
                         const text = isUser ? message.text : displayAssistantText(message.text);
                         if (!isUser && !text.trim()) return null;
-                        return <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{isUser ? "เธอ" : "Vivian"}</small><p>{text}</p></div>;
+                        return <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{isUser ? t("เธอ") : "Vivian"}</small><p>{text}</p></div>;
                       })}
                     </div>
                     <div className="preview-actions">
-                      <button type="button" className="ghost-btn primary" onClick={() => selectConversation(preview)}>เปิดแชตนี้</button>
-                      <button type="button" className="ghost-btn danger" onClick={() => void deleteConversation(preview.id)}>ลบแชต</button>
+                      <button type="button" className="ghost-btn primary" onClick={() => selectConversation(preview)}>{t("เปิดแชตนี้")}</button>
+                      <button type="button" className="ghost-btn danger" onClick={() => void deleteConversation(preview.id)}>{t("ลบแชต")}</button>
                     </div>
                   </div>
                 </>;
               }
               return <>
-                <label className="floating-search"><Icon name="search" size={17}/><input value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="ค้นหาแชตเก่า..." /></label>
+                <label className="floating-search"><Icon name="search" size={17}/><input value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder={t("ค้นหาแชตเก่า...")} /></label>
                 {filtered.length ? <div className="conversation-list">{filtered.map((conversation) => {
                   const last = conversation.messages.at(-1);
-                  const snippet = (last && (last.from === "vivian" ? displayAssistantText(last.text) : last.text)) || "ทักมาเม้าท์กับ Vivian ได้นะ";
+                  const snippet = (last && (last.from === "vivian" ? displayAssistantText(last.text) : last.text)) || t("ทักมาเม้าท์กับ Vivian ได้นะ");
                   const isActive = conversation.id === activeConversationId;
                   return <div key={conversation.id} className={`conversation-row${isActive ? " is-selected" : ""}`} role="group" aria-label={conversation.title}>
-                    <button type="button" className="conversation-open" aria-label={`ดูแชต ${conversation.title}`} onClick={() => setPreviewConversationId(conversation.id)}>
+                    <button type="button" className="conversation-open" aria-label={t("ดูแชต {v0}", { v0: conversation.title })} onClick={() => setPreviewConversationId(conversation.id)}>
                       {avatar ? <img src={avatar} alt="" className="conversation-avatar" /> : <span className="conversation-avatar">V</span>}
                       <span className="conversation-meta"><strong>{conversation.title}</strong><small>{snippet}</small></span>
                       <time>{timeLabel(conversation.updatedAt)}</time>
                     </button>
-                    {isActive && <span className="conversation-live" aria-label="Currently open">LIVE</span>}
-                    <button type="button" className="conversation-delete" aria-label={`Delete ${conversation.title}`} onClick={() => void deleteConversation(conversation.id)}>
+                    {isActive && <span className="conversation-live" aria-label={t("Currently open")}>{t("LIVE")}</span>}
+                    <button type="button" className="conversation-delete" aria-label={t("ลบแชต {name}", {name: conversation.title})} onClick={() => void deleteConversation(conversation.id)}>
                       <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
                     </button>
                   </div>;
-                })}</div> : <p className="floating-empty">{conversations.length ? "หาแชตที่ตรงกับคำนี้ไม่เจอแฮะ" : "ยังไม่มีแชตเก่าเลย — มาเริ่มคุยกับ Vivian กัน"}</p>}
-                <p role="status" className="history-status">{!history.ready ? "กำลังโหลดแชตเก่า…" : history.notice ?? "ซิงก์แชตไว้บนคลาวด์แล้ว"}</p>
+                })}</div> : <p className="floating-empty">{conversations.length ? t("หาแชตที่ตรงกับคำนี้ไม่เจอแฮะ") : t("ยังไม่มีแชตเก่าเลย — มาเริ่มคุยกับ Vivian กัน")}</p>}
+                <p role="status" className="history-status">{!history.ready ? t("กำลังโหลดแชตเก่า…") : (history.notice && t(history.notice)) || t("ซิงก์แชตไว้บนคลาวด์แล้ว")}</p>
               </>;
             })()}
             {panel === "memories" && <>
-              <div className="bond-panel"><p><strong>มาหาทุกวัน</strong> {streak} วันติดละนะ</p><p><strong>ฟีลตอนนี้</strong>{moodLabel(companion.mood)}</p>{[["ความเอ็นดู", companion.affinity], ["ความไว้ใจ", companion.trust], ["ความสนิท", companion.familiarity]].map(([label, value]) => <div key={String(label)}><span>{label}</span><i><b style={{ width: `${value}%` }}/></i><em>{value}</em></div>)}</div>
-              <section className="memory-summary-card" aria-label="สรุปความจำ">
+              <div className="bond-panel"><p><strong>{t("มาหาทุกวัน")}</strong> {streak} {t("วันติดละนะ")}</p><p><strong>{t("ฟีลตอนนี้")}</strong>{t(moodLabel(companion.mood))}</p>{[[t("ความเอ็นดู"), companion.affinity], [t("ความไว้ใจ"), companion.trust], [t("ความสนิท"), companion.familiarity]].map(([label, value]) => <div key={String(label)}><span>{label}</span><i><b style={{ width: `${value}%` }}/></i><em>{value}</em></div>)}</div>
+              <section className="memory-summary-card" aria-label={t("สรุปความจำ")}>
                 <div className="memory-summary-head">
-                  <strong>สรุปความจำ</strong>
+                  <strong>{t("สรุปความจำ")}</strong>
                   <div className="memory-summary-actions">
                     <button
                       type="button"
@@ -3738,7 +3741,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                       disabled={memorySummaryBusy !== "idle"}
                       onClick={() => void generateMemorySummary()}
                     >
-                      {memorySummaryBusy === "generating" ? "กำลังสรุป…" : memorySummary ? "สรุปใหม่" : "สรุปความจำ"}
+                      {memorySummaryBusy === "generating" ? t("กำลังสรุป…") : memorySummary ? t("สรุปใหม่") : t("สรุปความจำ")}
                     </button>
                     {!editingMemorySummary && (
                       <button
@@ -3751,7 +3754,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                           setMemorySummaryNotice(null);
                         }}
                       >
-                        แก้
+                        {t("แก้")}
                       </button>
                     )}
                   </div>
@@ -3762,72 +3765,72 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                       value={memorySummaryDraft}
                       maxLength={2000}
                       rows={4}
-                      placeholder="เขียนสรุปความจำเกี่ยวกับตัวเธอให้ Vivian จำไว้ได้เลย"
+                      placeholder={t("เขียนสรุปความจำเกี่ยวกับตัวเธอให้ Vivian จำไว้ได้เลย")}
                       onChange={(event) => setMemorySummaryDraft(event.target.value)}
                     />
                     <div>
                       <button type="button" disabled={memorySummaryBusy !== "idle"} onClick={() => void saveMemorySummaryEdit()}>
-                        {memorySummaryBusy === "saving" ? "กำลังเซฟ…" : "เซฟ"}
+                        {memorySummaryBusy === "saving" ? t("กำลังเซฟ…") : t("เซฟ")}
                       </button>
                       <button type="button" disabled={memorySummaryBusy !== "idle"} onClick={() => setEditingMemorySummary(false)}>
-                        ยกเลิก
+                        {t("ยกเลิก")}
                       </button>
                     </div>
                   </div>
                 ) : (
                   <p className={memorySummary ? "memory-summary-text" : "memory-summary-empty"}>
-                    {memorySummary || "ยังไม่มีสรุปความจำ กดปุ่ม \"สรุปความจำ\" ให้ Vivian รวบรวมเรื่องที่จำไว้ได้เลย"}
+                    {memorySummary || t("ยังไม่มีสรุปความจำ กดปุ่ม \"สรุปความจำ\" ให้ Vivian รวบรวมเรื่องที่จำไว้ได้เลย")}
                   </p>
                 )}
-                {memorySummaryNotice && <p className="memory-summary-notice" role="status">{memorySummaryNotice}</p>}
+                {memorySummaryNotice && <p className="memory-summary-notice" role="status">{t(memorySummaryNotice)}</p>}
               </section>
-              <div className="memory-list">{memories.length ? memories.map((memory) => <article key={memory.id}><Icon name="memory" size={18}/>{editingMemoryId === memory.id ? <div className="memory-edit"><textarea value={memoryDraft} maxLength={500} onChange={(event) => setMemoryDraft(event.target.value)}/><div><button type="button" onClick={() => void saveMemory(memory)}>เซฟ</button><button type="button" onClick={() => setEditingMemoryId(null)}>ยกเลิก</button></div></div> : <><p><strong>{memory.category}</strong>{memory.memory}</p><button type="button" className="memory-edit-button" onClick={() => { setEditingMemoryId(memory.id); setMemoryDraft(memory.memory); }}>แก้</button></>}</article>) : <p className="floating-empty">ตอนนี้ยังไม่มีเรื่องที่ Vivian จดไว้เลย คุยกันไปเรื่อย ๆ เดี๋ยวก็จำได้เอง</p>}</div>
+              <div className="memory-list">{memories.length ? memories.map((memory) => <article key={memory.id}><Icon name="memory" size={18}/>{editingMemoryId === memory.id ? <div className="memory-edit"><textarea value={memoryDraft} maxLength={500} onChange={(event) => setMemoryDraft(event.target.value)}/><div><button type="button" onClick={() => void saveMemory(memory)}>{t("เซฟ")}</button><button type="button" onClick={() => setEditingMemoryId(null)}>{t("ยกเลิก")}</button></div></div> : <><p><strong>{memory.category}</strong>{memory.memory}</p><button type="button" className="memory-edit-button" onClick={() => { setEditingMemoryId(memory.id); setMemoryDraft(memory.memory); }}>{t("แก้")}</button></>}</article>) : <p className="floating-empty">{t("ตอนนี้ยังไม่มีเรื่องที่ Vivian จดไว้เลย คุยกันไปเรื่อย ๆ เดี๋ยวก็จำได้เอง")}</p>}</div>
             </>}
-            {panel === "scenes" && <><SceneManager library={sceneLibrary} cloudAllowed={account ? account.capabilities.canUseCloudScenes : true} onRequestSelected={() => setRequestModalOpen(true)}/><p className="floating-note">ฉากเริ่มต้น</p><div className="scene-grid">{(Object.keys(BACKGROUNDS) as Array<keyof typeof BACKGROUNDS>).map((scene) => <button key={scene} type="button"  className={!activeCustomSceneId && selectedPreset === scene ? "is-selected" : ""} onClick={() => selectPresetScene(scene)}><span style={{ backgroundImage: `url(${BACKGROUNDS[scene]})` }}/><strong>Christmas {scene}</strong></button>)}</div></>}
+            {panel === "scenes" && <><SceneManager library={sceneLibrary} cloudAllowed={account ? account.capabilities.canUseCloudScenes : true} onRequestSelected={() => setRequestModalOpen(true)}/><p className="floating-note">{t("ฉากเริ่มต้น")}</p><div className="scene-grid">{(Object.keys(BACKGROUNDS) as Array<keyof typeof BACKGROUNDS>).map((scene) => <button key={scene} type="button"  className={!activeCustomSceneId && selectedPreset === scene ? "is-selected" : ""} onClick={() => selectPresetScene(scene)}><span style={{ backgroundImage: `url(${BACKGROUNDS[scene]})` }}/><strong>{t("Christmas")} {scene === "day" ? t("กลางวัน") : t("กลางคืน")}</strong></button>)}</div></>}
             {panel === "voice" && (() => {
               const isSorachanVoice = account ? account.tier === "sorachan" : cloudLibrary?.tier === "sorachan";
               return <>
-                <TahoeSection title="เสียงและการสนทนา" description="ควบคุมการออกเสียงของ Vivian และไมโครโฟน">
+                <TahoeSection title={t("เสียงและการสนทนา")} description={t("ควบคุมการออกเสียงของ Vivian และไมโครโฟน")}>
                   <TahoeSettingRow
                     icon={muted ? <VolumeX size={17} strokeWidth={1.85} /> : <Volume2 size={17} strokeWidth={1.85} />}
-                    title="เสียง Vivian"
-                    description={muted ? "ปิดเสียงพูดชั่วคราว (ยังอ่านข้อความได้ปกติ)" : "เปิดเสียงพูดของ Vivian ตามปกติ"}
+                    title={t("เสียง Vivian")}
+                    description={muted ? t("ปิดเสียงพูดชั่วคราว (ยังอ่านข้อความได้ปกติ)") : t("เปิดเสียงพูดของ Vivian ตามปกติ")}
                     descriptionBelow
                     control={
                       <TahoeToggle
                         checked={!muted}
-                        label="เปิด/ปิดเสียง Vivian"
+                        label={t("เปิด/ปิดเสียง Vivian")}
                         onChange={() => { setMuted((value) => { const next = !value; if (next) stopSpeech(); return next; }); }}
                       />
                     }
                   />
                   <TahoeSettingRow
                     icon={<Globe size={17} strokeWidth={1.85} />}
-                    title="ภาษาที่พูด"
-                    description="ใช้ภาษาเดียวกันทั้งตอนฟังเสียงและตอนตอบกลับ"
+                    title={t("ภาษาที่พูด")}
+                    description={t("ใช้ภาษาเดียวกันทั้งตอนฟังเสียงและตอนตอบกลับ")}
                     descriptionBelow
                     onClick={() => setLanguageOpen(true)}
                     control={<><span className="tahoe-value-pill">{currentLanguageLabel}</span><ChevronRight size={16} /></>}
                   />
                   <TahoeSettingRow
                     icon={<Mic size={17} strokeWidth={1.85} />}
-                    title="ไมโครโฟน"
-                    description={liveMode || recording ? "กำลังเปิด Live Mode ฟังเสียงต่อเนื่อง…" : "กดเพื่อเปิด Live Mode พูดคุยด้วยเสียง"}
+                    title={t("ไมโครโฟน")}
+                    description={liveMode || recording ? t("กำลังเปิด Live Mode ฟังเสียงต่อเนื่อง…") : t("กดเพื่อเปิด Live Mode พูดคุยด้วยเสียง")}
                     descriptionBelow
                     onClick={toggleRecording}
-                    control={<span className="tahoe-value-pill">{liveMode || recording ? "Live อยู่" : "กดเพื่อพูด"}</span>}
+                    control={<span className="tahoe-value-pill">{liveMode || recording ? t("Live อยู่") : t("กดเพื่อพูด")}</span>}
                   />
                 </TahoeSection>
                 {isSorachanVoice && <>
                   <div className="custom-instructions voice-id-preferences">
-                    <strong>11Labs Voice ID</strong>
-                    <p>Voice ID ที่ใช้อยู่ตอนนี้ (ใช้ร่วมกันทุกเครื่อง): <code className="voice-id-code">{voiceId || "ค่าเริ่มต้น"}</code></p>
+                    <strong>{t("11Labs Voice ID")}</strong>
+                    <p>{t("Voice ID ที่ใช้อยู่ตอนนี้ (ใช้ร่วมกันทุกเครื่อง):")} <code className="voice-id-code">{voiceId || t("ค่าเริ่มต้น")}</code></p>
                     <div className="voice-id-row">
                       <input
                         type="text"
                         className="voice-id-input"
                         value={voiceIdInput}
-                        placeholder="วาง 11Labs Voice ID ตรงนี้..."
+                        placeholder={t("วาง 11Labs Voice ID ตรงนี้...")}
                         onChange={(e) => setVoiceIdInput(e.target.value)}
                       />
                       <button
@@ -3835,13 +3838,13 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                         className="floating-option model-import-primary voice-id-save"
                         onClick={() => saveVoiceId(voiceIdInput)}
                       >
-                        เซฟ
+                        {t("เซฟ")}
                       </button>
                     </div>
                   </div>
-                  <p className="floating-note" role="status">{voiceNotice || "เซฟแล้ว (ใช้ร่วมกันทุกเครื่อง)"}</p>
+                  <p className="floating-note" role="status">{(voiceNotice && t(voiceNotice)) || t("เซฟแล้ว (ใช้ร่วมกันทุกเครื่อง)")}</p>
                   {voiceNotice.includes("ไม่ขึ้น") || voiceNotice.includes("ไม่ติด") ? (
-                    <button type="button" className="floating-option" onClick={() => { if (voiceNotice.includes("โหลด")) void refreshVoicePreferences(); else saveVoiceId(voiceIdInput); }}>ลองใหม่อีกที</button>
+                    <button type="button" className="floating-option" onClick={() => { if (voiceNotice.includes("โหลด")) void refreshVoicePreferences(); else saveVoiceId(voiceIdInput); }}>{t("ลองใหม่อีกที")}</button>
                   ) : null}
                 </>}
               </>;
@@ -3849,11 +3852,18 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             {panel === "status" && <StorageSettings openOnMount account={account} onRequestSelected={() => setRequestModalOpen(true)} />}
               {panel === "settings" && <>
                 <VivianThemeSetting />
-                <TahoeSection title="ทั่วไป">
+                <TahoeSection title={t("ทั่วไป")}>
                   <TahoeSettingRow
                     icon={<Globe size={17} strokeWidth={1.85} />}
-                    title="ภาษาที่คุยกัน"
-                    description="ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบ"
+                    title={t("ภาษาแอป")}
+                    description={t("เปลี่ยนภาษาเมนู ไม่กระทบภาษาที่ Vivian ใช้ตอบ")}
+                    descriptionBelow
+                    control={<div data-app-language=""><TahoeSelect ariaLabel={t("ภาษาแอป")} value={locale} options={APP_LOCALES.map((value) => ({ value, label: APP_LOCALE_NAMES[value] }))} onChange={setLocale} /></div>}
+                  />
+                  <TahoeSettingRow
+                    icon={<Globe size={17} strokeWidth={1.85} />}
+                    title={t("ภาษาที่คุยกัน")}
+                    description={t("ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบ")}
                     descriptionBelow
                     onClick={() => setLanguageOpen(true)}
                     control={<><span className="tahoe-value-pill">{currentLanguageLabel}</span><ChevronRight size={16} /></>}
@@ -3861,7 +3871,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   <StorageSettings account={account} onRequestSelected={() => setRequestModalOpen(true)} />
                   <TahoeSettingRow
                     icon={<Info size={17} strokeWidth={1.85} />}
-                    title="เกี่ยวกับ Vivian"
+                    title={t("เกี่ยวกับ Vivian")}
                     onClick={() => setInfoOpen(true)}
                     control={<ChevronRight size={16} />}
                   />
@@ -3876,17 +3886,17 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 {account?.tier === "sorachan" && account?.capabilities?.isAdmin && (
                   <SorachanAdminPanel onAccountChanged={() => { void refreshAccount(); }} />
                 )}
-                <div className="custom-instructions"><strong>เริ่มใหม่กับ Vivian (รีเซ็ต)</strong><p>ลบความจำ ฟีล ความสนิท และประวัติแชตทั้งหมดออกให้โล่งเลย — แต่สไตล์คุยส่วนตัวที่เธอเซ็ตไว้ยังอยู่ครบนะ</p>{resetConfirming ? <div role="alertdialog" aria-label="ยืนยันรีเซ็ต Vivian"><p>ถ้ากดยืนยัน ความจำกับแชตทั้งหมดจะหายถาวรเลยนะ แต่น้องโมเดล การตั้งค่าเสียง แล้วก็บัญชียังอยู่ครบ</p><button type="button" className="floating-option" disabled={sending || resetting} onClick={() => { void resetVivian(); }}>จัดเลย ล้างใหม่</button><button type="button" className="floating-option" onClick={() => setResetConfirming(false)}>ยกเลิก</button></div> : <button type="button" className="floating-option" disabled={sending || resetting} onClick={() => setResetConfirming(true)}>{resetting ? "กำลังล้างให้อยู่…" : "รีเซ็ตความจำและเริ่มคุยใหม่"}</button>}{resetNotice && <p role="status">{resetNotice}</p>}</div><div ref={personalityRef} id="vivian-personality" className="custom-instructions"><strong>ปรับนิสัย &amp; สไตล์การคุยของ Vivian</strong><p>อยากให้ Vivian พูดจาแนวไหน ขี้อ้อนขึ้น ขี้แซวขึ้น หรือเม้าท์แบบไหน พิมพ์บอกตรงนี้ได้เลย น้องจะปรับตามใจเธอเป็นหลักเลยนะ (ส่วนกติกาพื้นฐานของระบบยังเหมือนเดิม)</p><textarea aria-label="ปรับนิสัยและสไตล์การคุยของ Vivian" value={customInstructions} maxLength={2000} onChange={(event) => updateCustomInstructions(event.target.value)} placeholder="เช่น: อยากให้ Vivian คุยเป็นกันเอง ชอบแซวแบบน่ารัก เล่นมุกเก่ง ๆ ไม่ต้องคอยถามปิดท้ายทุกประโยค..."/><div className="custom-instructions-actions"><button type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => { void saveCustomInstructions(); }}>{savingCustomInstructions ? "กำลังเซฟ…" : "เซฟเลย"}</button><button type="button" className="floating-option" disabled={savingCustomInstructions || !savedCustomInstructions} onClick={() => { void clearCustomInstructions(); }}>ล้างที่ตั้งไว้</button><span role="status">{customInstructionsNotice || (!customInstructionsSynced ? "กำลังซิงก์…" : customInstructionsDirty ? "ยังไม่ได้เซฟนะ" : "ซิงก์ครบทุกเครื่องแล้ว")}</span><span role="status">{customInstructions.length} / 2000</span></div>{customInstructionVersions.length > 1 && <div className="custom-instruction-versions"><span>ที่เคยเซฟไว้ก่อนหน้า</span>{customInstructionVersions.slice(1, 4).map((v) => <button key={v.id} type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => restoreCustomInstructions(v.instructions)}>ย้อนกลับไปใช้อันเมื่อ {new Date(v.created_at).toLocaleString("th-TH")}</button>)}</div>}</div>
+                <div className="custom-instructions"><strong>{t("เริ่มใหม่กับ Vivian (รีเซ็ต)")}</strong><p>{t("ลบความจำ ฟีล ความสนิท และประวัติแชตทั้งหมดออกให้โล่งเลย — แต่สไตล์คุยส่วนตัวที่เธอเซ็ตไว้ยังอยู่ครบนะ")}</p>{resetConfirming ? <div role="alertdialog" aria-label={t("ยืนยันรีเซ็ต Vivian")}><p>{t("ถ้ากดยืนยัน ความจำกับแชตทั้งหมดจะหายถาวรเลยนะ แต่น้องโมเดล การตั้งค่าเสียง แล้วก็บัญชียังอยู่ครบ")}</p><button type="button" className="floating-option" disabled={sending || resetting} onClick={() => { void resetVivian(); }}>{t("จัดเลย ล้างใหม่")}</button><button type="button" className="floating-option" onClick={() => setResetConfirming(false)}>{t("ยกเลิก")}</button></div> : <button type="button" className="floating-option" disabled={sending || resetting} onClick={() => setResetConfirming(true)}>{resetting ? t("กำลังล้างให้อยู่…") : t("รีเซ็ตความจำและเริ่มคุยใหม่")}</button>}{resetNotice && <p role="status">{t(resetNotice)}</p>}</div><div ref={personalityRef} id="vivian-personality" className="custom-instructions"><strong>{t("ปรับนิสัย & สไตล์การคุยของ Vivian")}</strong><p>{t("อยากให้ Vivian พูดจาแนวไหน ขี้อ้อนขึ้น ขี้แซวขึ้น หรือเม้าท์แบบไหน พิมพ์บอกตรงนี้ได้เลย น้องจะปรับตามใจเธอเป็นหลักเลยนะ (ส่วนกติกาพื้นฐานของระบบยังเหมือนเดิม)")}</p><textarea aria-label={t("ปรับนิสัยและสไตล์การคุยของ Vivian")} value={customInstructions} maxLength={2000} onChange={(event) => updateCustomInstructions(event.target.value)} placeholder={t("เช่น: อยากให้ Vivian คุยเป็นกันเอง ชอบแซวแบบน่ารัก เล่นมุกเก่ง ๆ ไม่ต้องคอยถามปิดท้ายทุกประโยค...")}/><div className="custom-instructions-actions"><button type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => { void saveCustomInstructions(); }}>{savingCustomInstructions ? t("กำลังเซฟ…") : t("เซฟเลย")}</button><button type="button" className="floating-option" disabled={savingCustomInstructions || !savedCustomInstructions} onClick={() => { void clearCustomInstructions(); }}>{t("ล้างที่ตั้งไว้")}</button><span role="status">{(customInstructionsNotice && t(customInstructionsNotice)) || (!customInstructionsSynced ? t("กำลังซิงก์…") : customInstructionsDirty ? t("ยังไม่ได้เซฟนะ") : t("ซิงก์ครบทุกเครื่องแล้ว"))}</span><span role="status">{customInstructions.length} / 2000</span></div>{customInstructionVersions.length > 1 && <div className="custom-instruction-versions"><span>{t("ที่เคยเซฟไว้ก่อนหน้า")}</span>{customInstructionVersions.slice(1, 4).map((v) => <button key={v.id} type="button" className="floating-option" disabled={savingCustomInstructions} onClick={() => restoreCustomInstructions(v.instructions)}>{t("ย้อนกลับไปใช้อันเมื่อ")} {new Date(v.created_at).toLocaleString(APP_LOCALE_TAGS[locale])}</button>)}</div>}</div>
               </>}
-            {panel === "settings" && <div className="account-settings"><div><small>ล็อกอินด้วยบัญชี</small><p>{accountEmail || "กำลังเช็กบัญชีให้อยู่…"}</p></div><button type="button" onClick={async () => { const token = getAuthToken(); try { window.localStorage.removeItem("vivian_auth_token"); for (const key of [CONVERSATIONS_KEY, "vivian-active-conversation", "vivian-checkin-date", "vivian-streak", "vivian-user-profile-user", "vivian-custom-instructions-user"]) window.localStorage.removeItem(key); } catch { /* storage unavailable */ } if (token) { try { await fetch("https://vivianauth.celestiasora.workers.dev/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }); } catch { /* best effort */ } } window.location.assign("/login?logged_out=1"); }}>ออกจากระบบ <span aria-hidden="true">↗</span></button></div>}
+            {panel === "settings" && <div className="account-settings"><div><small>{t("ล็อกอินด้วยบัญชี")}</small><p>{accountLabel || t("กำลังเช็กบัญชีให้อยู่…")}</p></div><button type="button" onClick={async () => { const token = getAuthToken(); try { window.localStorage.removeItem("vivian_auth_token"); for (const key of [CONVERSATIONS_KEY, "vivian-active-conversation", "vivian-checkin-date", "vivian-streak", "vivian-user-profile-user", "vivian-custom-instructions-user"]) window.localStorage.removeItem(key); } catch { /* storage unavailable */ } if (token) { try { await fetch("https://vivianauth.celestiasora.workers.dev/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }); } catch { /* best effort */ } } window.location.assign("/login?logged_out=1"); }}>{t("ออกจากระบบ")} <span aria-hidden="true">↗</span></button></div>}
             </div>
           </div>
           </div>
         </section>
       </div>
     </div>}
-    {languageOpen && <div className="chat-backdrop" role="presentation" onClick={() => setLanguageOpen(false)}><section className="info-sheet language-sheet" role="dialog" aria-modal="true" aria-label="ตั้งค่าภาษาที่คุยกัน" onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>LANGUAGE LOCK</small><h1>ภาษาที่คุยกัน</h1><p>ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบเลย</p></div><button type="button" onClick={() => setLanguageOpen(false)} aria-label="ปิด"><Icon name="close"/></button></div><div className="language-options">{LANGUAGE_OPTIONS.map((option) => <button key={option.code} type="button" className={speechLanguage === option.code ? "is-selected" : ""} onClick={() => { saveLanguage(option.code); setLanguageOpen(false); }}><strong>{option.nativeName}</strong><span>{option.label} · {option.code.toUpperCase()}</span></button>)}</div></section></div>}
-    {infoOpen && <div className="chat-backdrop" role="presentation" onClick={() => setInfoOpen(false)}><section className="info-sheet" role="dialog" aria-modal="true" aria-label="ข้อมูลแอป Vivian" onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>VIVIAN INFO</small><h1>ข้อมูลแอป</h1><p>สเปกกับเวอร์ชันของ Vivian ที่กำลังใช้อยู่ตอนนี้</p></div><button type="button" onClick={() => setInfoOpen(false)} aria-label="ปิด"><Icon name="close"/></button></div><div className="info-list"><p><strong>ชื่อแอป</strong>Vivian AI Companion</p><p><strong>โค้ดเนม</strong>{APP_CODENAME}</p><p><strong>เวอร์ชัน</strong>vivian 3.0.0</p><p><strong>ตัวละคร</strong>Nothing</p></div></section></div>}
+    {languageOpen && <div className="chat-backdrop" role="presentation" onClick={() => setLanguageOpen(false)}><section className="info-sheet language-sheet" role="dialog" aria-modal="true" aria-label={t("ตั้งค่าภาษาที่คุยกัน")} onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>{t("LANGUAGE LOCK")}</small><h1>{t("ภาษาที่คุยกัน")}</h1><p>{t("ใช้ภาษาเดียวกันทั้งตอนฟังเสียงกับตอนตอบเลย")}</p></div><button type="button" onClick={() => setLanguageOpen(false)} aria-label={t("ปิด")}><Icon name="close"/></button></div><div className="language-options">{LANGUAGE_OPTIONS.map((option) => <button key={option.code} type="button" data-reply-language-option={option.code} aria-pressed={speechLanguage === option.code} className={speechLanguage === option.code ? "is-selected" : ""} onClick={() => { saveLanguage(option.code); setLanguageOpen(false); }}><strong>{option.nativeName}</strong><span>{t(option.label)}</span></button>)}</div></section></div>}
+    {infoOpen && <div className="chat-backdrop" role="presentation" onClick={() => setInfoOpen(false)}><section className="info-sheet" role="dialog" aria-modal="true" aria-label={t("ข้อมูลแอป Vivian")} onClick={(event) => event.stopPropagation()}><div className="memory-sheet-head"><div><small>{t("VIVIAN INFO")}</small><h1>{t("ข้อมูลแอป")}</h1><p>{t("สเปกกับเวอร์ชันของ Vivian ที่กำลังใช้อยู่ตอนนี้")}</p></div><button type="button" onClick={() => setInfoOpen(false)} aria-label={t("ปิด")}><Icon name="close"/></button></div><div className="info-list"><p><strong>{t("ชื่อแอป")}</strong>Vivian AI Companion</p><p><strong>{t("โค้ดเนม")}</strong>{APP_CODENAME}</p><p><strong>{t("เวอร์ชัน")}</strong>vivian 3.0.0</p><p><strong>{t("ตัวละคร")}</strong>{t("Nothing")}</p></div></section></div>}
     <UserOnboardingModal
       open={onboardingOpen}
       profile={userProfile}
