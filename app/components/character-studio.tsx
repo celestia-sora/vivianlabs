@@ -1,5 +1,8 @@
 "use client";
 
+import { useVivianLocale } from "@/lib/i18n/client";
+import { CHARACTER_MESSAGES } from "./character-studio.messages";
+
 import { ArrowLeft, Box, Check, Ellipsis, Focus, Hand, Minus, Phone, Plus, RotateCcw, Smile, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -27,6 +30,7 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
   progress: number | null;
   children: ReactNode;
 }) {
+  const { t } = useVivianLocale(CHARACTER_MESSAGES);
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const inspector = useRef<HTMLElement>(null);
@@ -63,23 +67,23 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
   return (
     <section ref={inspector} className="character-studio-inspector" aria-labelledby={id + "-heading"} inert={blocked}>
       <header className="character-studio-head">
-        <Link className="character-studio-icon-button" href="/setting" aria-label="กลับไปหน้าตั้งค่า">
+        <Link className="character-studio-icon-button" href="/setting" aria-label={t("กลับไปหน้าตั้งค่า")}>
           <ArrowLeft size={21} aria-hidden="true" />
         </Link>
         <div className="character-studio-title">
-          <span aria-hidden="true">VIVIAN STUDIO</span>
-          <h1 ref={heading} id={id + "-heading"} tabIndex={-1}>ตัวละคร</h1>
+          <span aria-hidden="true">{t("VIVIAN STUDIO")}</span>
+          <h1 ref={heading} id={id + "-heading"} tabIndex={-1}>{t("ตัวละคร")}</h1>
         </div>
-        <button className="character-studio-icon-button" type="button" onClick={onCall} aria-label="โทรหา Vivian">
+        <button className="character-studio-icon-button" type="button" onClick={onCall} aria-label={t("โทรหา Vivian")}>
           <Phone size={20} aria-hidden="true" />
         </button>
       </header>
       <div className="character-studio-controls">
-        <div className="character-studio-modes" role="group" aria-label="โหมดตัวละคร">
+        <div className="character-studio-modes" role="group" aria-label={t("โหมดตัวละคร")}>
           <button type="button" aria-pressed={avatarMode === "live2d"} onClick={() => onModeChange("live2d")}>Live2D</button>
           <button type="button" aria-pressed={avatarMode === "3d"} onClick={() => onModeChange("3d")}>3D (VRM / FBX)</button>
         </div>
-        <div className="character-studio-tabs" role="tablist" aria-label="ปรับตัวละคร"
+        <div className="character-studio-tabs" role="tablist" aria-label={t("ปรับตัวละคร")}
           style={{ "--studio-tab-index": TOOLS.findIndex((tool) => tool.id === tab) } as CSSProperties}
           onKeyDown={moveTab}>
           {TOOLS.map(({ id: toolId, label, Icon }) => (
@@ -94,13 +98,13 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
               onClick={() => onTabChange(toolId)}
             >
               <Icon size={16} aria-hidden="true" />
-              {toolId === "outfit" && avatarMode === "3d" ? "โมเดล 3D" : label}
+              {toolId === "outfit" && avatarMode === "3d" ? t("โมเดล 3D") : t(label)}
             </button>
           ))}
         </div>
-        <p className="character-studio-inspector-hint">ลากเพื่อย้าย · ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู</p>
+        <p className="character-studio-inspector-hint">{t("ลากเพื่อย้าย · ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู")}</p>
         {importing && (
-          <div className="character-studio-progress" role="progressbar" aria-label="กำลังนำเข้าโมเดล" aria-valuenow={progress ?? undefined}>
+          <div className="character-studio-progress" role="progressbar" aria-label={t("กำลังนำเข้าโมเดล")} aria-valuenow={progress ?? undefined}>
             <span style={{ inlineSize: progress !== null ? progress + "%" : undefined }} />
           </div>
         )}
@@ -142,6 +146,7 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
   onZoom: (direction: -1 | 1) => void;
   onReset: () => void;
 }) {
+  const { t } = useVivianLocale(CHARACTER_MESSAGES);
   const id = useId();
   const actions = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -221,42 +226,42 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
 
   return (
     <div ref={actions} className="character-studio-preview-actions">
-      <div className="character-studio-preview-tag"><span aria-hidden="true" />{canTransform ? "พรีวิวสด" : "พรีวิวตัวละคร"}</div>
+      <div className="character-studio-preview-tag"><span aria-hidden="true" />{canTransform ? t("พรีวิวสด") : t("พรีวิวตัวละคร")}</div>
       {!hasModel && !loading && (
         <div className="character-studio-preview-empty">
           <UserRound size={24} aria-hidden="true" />
-          <strong>ยังไม่ได้เลือกโมเดล</strong>
-          <span>เลือกโมเดลในแถบปรับแต่งเพื่อดูที่นี่</span>
+          <strong>{t("ยังไม่ได้เลือกโมเดล")}</strong>
+          <span>{t("เลือกโมเดลในแถบปรับแต่งเพื่อดูที่นี่")}</span>
         </div>
       )}
-      <button ref={trigger} type="button" className="character-studio-icon-button character-studio-options" aria-label="ตัวเลือกพรีวิว" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggleMenu}>
+      <button ref={trigger} type="button" className="character-studio-icon-button character-studio-options" aria-label={t("ตัวเลือกพรีวิว")} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggleMenu}>
         <Ellipsis size={22} aria-hidden="true" />
       </button>
-      <div className="character-studio-view-tools" role="group" aria-label="ปรับมุมพรีวิว">
-        <button type="button" aria-label="ซูมออก" onClick={() => onZoom(-1)} disabled={!canTransform}><Minus size={18} aria-hidden="true" /></button>
-        <button type="button" aria-label="รีเซ็ตมุมพรีวิว" onClick={onReset} disabled={!canTransform}><Focus size={18} aria-hidden="true" /></button>
-        <button type="button" aria-label="ซูมเข้า" onClick={() => onZoom(1)} disabled={!canTransform}><Plus size={18} aria-hidden="true" /></button>
+      <div className="character-studio-view-tools" role="group" aria-label={t("ปรับมุมพรีวิว")}>
+        <button type="button" aria-label={t("ซูมออก")} onClick={() => onZoom(-1)} disabled={!canTransform}><Minus size={18} aria-hidden="true" /></button>
+        <button type="button" aria-label={t("รีเซ็ตมุมพรีวิว")} onClick={onReset} disabled={!canTransform}><Focus size={18} aria-hidden="true" /></button>
+        <button type="button" aria-label={t("ซูมเข้า")} onClick={() => onZoom(1)} disabled={!canTransform}><Plus size={18} aria-hidden="true" /></button>
       </div>
-      <p className="character-studio-preview-hint">ลากเพื่อย้าย · <span className="character-studio-wheel-hint">เลื่อนล้อเพื่อซูม · คลิกขวาเพื่อเปิดเมนู</span><span className="character-studio-touch-hint">ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู</span></p>
+      <p className="character-studio-preview-hint">{t("ลากเพื่อย้าย ·")}{" "}<span className="character-studio-wheel-hint">{t("เลื่อนล้อเพื่อซูม · คลิกขวาเพื่อเปิดเมนู")}</span><span className="character-studio-touch-hint">{t("ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู")}</span></p>
       {open && point && (
         <div
           ref={menu}
           id={id}
           className="character-studio-menu"
           role="menu"
-          aria-label="ตัวเลือกพรีวิว"
+          aria-label={t("ตัวเลือกพรีวิว")}
           style={{ "--studio-menu-x": point.x + "px", "--studio-menu-y": point.y + "px" } as CSSProperties}
           onKeyDown={menuKey}
         >
           {TOOLS.map(({ id: toolId, label, Icon }) => (
             <button key={toolId} type="button" role="menuitem" aria-current={toolId === tab || undefined} tabIndex={-1} onClick={() => { onTabChange(toolId); closeMenu(); }}>
-              <Icon size={17} aria-hidden="true" /><span>{label}</span>
+              <Icon size={17} aria-hidden="true" /><span>{t(label)}</span>
               {toolId === tab && <Check size={15} aria-hidden="true" />}
             </button>
           ))}
           <hr role="separator" />
           <button type="button" role="menuitem" tabIndex={-1} disabled={!canTransform} onClick={() => { onReset(); closeMenu(); }}>
-            <RotateCcw size={17} aria-hidden="true" /><span>รีเซ็ตมุมพรีวิว</span>
+            <RotateCcw size={17} aria-hidden="true" /><span>{t("รีเซ็ตมุมพรีวิว")}</span>
           </button>
         </div>
       )}

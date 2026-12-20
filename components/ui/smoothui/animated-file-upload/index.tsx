@@ -1,5 +1,8 @@
 "use client";
 
+import { useVivianLocale } from "@/lib/i18n/client";
+import { UPLOAD_MESSAGES } from "./messages";
+
 import SmoothButton from "@/components/ui/smoothui/smooth-button";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -115,6 +118,7 @@ export default function AnimatedFileUpload({
   disabled = false,
   progress = null,
 }: AnimatedFileUploadProps) {
+  const { t } = useVivianLocale(UPLOAD_MESSAGES);
   const shouldReduceMotion = useReducedMotion();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -129,14 +133,14 @@ export default function AnimatedFileUpload({
         const oversized = newFiles.filter((f) => f.size > maxSize);
         if (oversized.length > 0) {
           setError(
-            `มี ${oversized.length} ไฟล์ใหญ่เกิน ${formatFileSize(maxSize)} น้า`
+            t("มี {count} ไฟล์ใหญ่เกิน {limit} น้า", { count: oversized.length, limit: formatFileSize(maxSize) })
           );
           return newFiles.filter((f) => f.size <= maxSize);
         }
       }
       return newFiles;
     },
-    [maxSize]
+    [maxSize, t]
   );
 
   const handleFiles = useCallback(
@@ -251,7 +255,7 @@ export default function AnimatedFileUpload({
               ? { scale: 1.02 }
               : { scale: 1 }
         }
-        aria-label="พื้นที่อัปโหลดไฟล์ ลากไฟล์มาวางหรือกดเลือกได้เลย"
+        aria-label={t("พื้นที่อัปโหลดไฟล์ ลากไฟล์มาวางหรือกดเลือกได้เลย")}
         className={cn(
           "relative flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-10",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
@@ -284,12 +288,12 @@ export default function AnimatedFileUpload({
               shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }
             }
           >
-            {isDragOver ? "ปล่อยไฟล์ตรงนี้ได้เลย!" : "ลากไฟล์มาวาง หรือจิ้มเลือกไฟล์"}
+            {isDragOver ? t("ปล่อยไฟล์ตรงนี้ได้เลย!") : t("ลากไฟล์มาวาง หรือจิ้มเลือกไฟล์")}
           </motion.p>
         </AnimatePresence>
         <p className="mt-1 text-muted-foreground text-xs">
-          {accept ? accept.replace(/,/g, ", ") : "ไฟล์แบบไหนก็ได้"}
-          {maxSize ? ` \u2022 ไม่เกิน ${formatFileSize(maxSize)}` : null}
+          {accept ? accept.replace(/,/g, ", ") : t("ไฟล์แบบไหนก็ได้")}
+          {maxSize ? t(" • ไม่เกิน {limit}", { limit: formatFileSize(maxSize) }) : null}
         </p>
       </motion.div>
 
@@ -313,7 +317,7 @@ export default function AnimatedFileUpload({
       </AnimatePresence>
 
       {files.length > 0 && (
-        <ul aria-label="Selected files" className="space-y-2">
+        <ul aria-label={t("Selected files")} className="space-y-2">
           <AnimatePresence initial={false}>
             {files.map((file, index) => (
               <motion.li
@@ -353,7 +357,7 @@ export default function AnimatedFileUpload({
                     </p>
                   </div>
                   <SmoothButton
-                    aria-label={`Remove ${file.name}`}
+                    aria-label={t("Remove {name}", { name: file.name })}
                     className="shrink-0 text-muted-foreground"
                     onClick={(e) => {
                       e.stopPropagation();

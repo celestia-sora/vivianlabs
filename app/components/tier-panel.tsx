@@ -1,5 +1,9 @@
 "use client";
 
+import { useVivianLocale } from "@/lib/i18n/client";
+import { APP_LOCALE_TAGS, translateMessage, type AppLocale } from "@/lib/i18n/locale";
+import { TIER_MESSAGES } from "./tier-panel.messages";
+
 import { useCallback, useEffect, useState } from "react";
 import { TahoeSelect } from "@/app/components/settings-ui";
 import { authFetch } from "@/lib/auth/fetch";
@@ -111,14 +115,15 @@ export function isQuotaDepleted(
 export function formatTierChatBadge(
   tier: TierKey,
   chatQuota?: AccountChatQuota | null,
+  locale: AppLocale = "th",
 ): string {
-  if (tier === "sorachan") return "Sorachan · คุยได้ไม่อั้น";
+  if (tier === "sorachan") return translateMessage(locale, TIER_MESSAGES, "Sorachan · คุยได้ไม่อั้น");
   const fallbackLimit = tier === "selected" ? 20 : 5;
   const limit = chatQuota?.limit ?? fallbackLimit;
   const remaining = chatQuota
     ? Math.max(0, chatQuota.remaining ?? Math.max(0, limit - chatQuota.used))
     : limit;
-  return `${tierDisplayName(tier)} · เหลือ ${remaining}/${limit} ข้อความวันนี้`;
+  return translateMessage(locale, TIER_MESSAGES, "{tier} · เหลือ {remaining}/{limit} ข้อความวันนี้", { tier: tierDisplayName(tier), remaining, limit });
 }
 
 export function formatPersonalMb(bytes: number): string {
@@ -192,17 +197,18 @@ export function TierMenuSummary({
   onOpenRequest: () => void;
   onOpenProfile?: () => void;
 }) {
+  const { t, locale } = useVivianLocale(TIER_MESSAGES);
   const tier = account?.tier ?? "free";
   const badgeLine = account
-    ? formatTierChatBadge(tier, account.chatQuota)
+    ? formatTierChatBadge(tier, account.chatQuota, locale)
     : loading
-      ? "กำลังเช็กแพ็กเกจแป๊บ…"
-      : "Free · เหลือ 5/5 ข้อความวันนี้";
+      ? t("กำลังเช็กแพ็กเกจแป๊บ…")
+      : t("Free · เหลือ 5/5 ข้อความวันนี้");
   const email = account?.user.email || accountEmail;
   const resolvedName = profileDisplayName?.trim() || account?.userProfile?.displayName?.trim() || "";
 
   return (
-    <div className="tier-menu-card" aria-label="สรุปแพ็กเกจบัญชี">
+    <div className="tier-menu-card" aria-label={t("สรุปแพ็กเกจบัญชี")}>
       <div className="tier-menu-top">
         <TierBadge tier={tier} />
         <strong className="tier-menu-quota">{badgeLine}</strong>
@@ -210,8 +216,8 @@ export function TierMenuSummary({
       <div className="tier-menu-meta">
         <span>
           {tier === "sorachan"
-            ? "คุยไม่อั้น · ใช้ Cloud R2 + แอดมินได้ครบ"
-            : formatBangkokResetLabel()}
+            ? t("คุยไม่อั้น · ใช้ Cloud R2 + แอดมินได้ครบ")
+            : t(formatBangkokResetLabel())}
         </span>
         {email && <small className="tier-menu-email">{email}</small>}
       </div>
@@ -223,8 +229,8 @@ export function TierMenuSummary({
             onClick={onOpenRequest}
           >
             {account.selectedRequest?.status === "pending"
-              ? "รอเช็กคำขอ Selected อยู่"
-              : "ขออัปเป็น Selected"}
+              ? t("รอเช็กคำขอ Selected อยู่")
+              : t("ขออัปเป็น Selected")}
           </button>
         )}
         {onOpenProfile && (
@@ -233,7 +239,7 @@ export function TierMenuSummary({
             className="tier-menu-upgrade"
             onClick={onOpenProfile}
           >
-            {resolvedName ? `เรียกเธอว่า: ${resolvedName}` : "ตั้งค่าชื่อ & สไตล์คุย"}
+            {resolvedName ? t("เรียกเธอว่า: {name}", { name: resolvedName }) : t("ตั้งค่าชื่อ & สไตล์คุย")}
           </button>
         )}
       </div>
@@ -254,10 +260,11 @@ export function TierSettingsCard({
   loading?: boolean;
   onOpenRequest: () => void;
 }) {
+  const { t, locale } = useVivianLocale(TIER_MESSAGES);
   const tier = account?.tier;
   const quotaText = account && tier
-    ? formatTierChatBadge(tier, account.chatQuota)
-    : loading ? "กำลังตรวจสอบแพ็กเกจ…" : "ยังไม่ทราบแพ็กเกจ";
+    ? formatTierChatBadge(tier, account.chatQuota, locale)
+    : loading ? t("กำลังตรวจสอบแพ็กเกจ…") : t("ยังไม่ทราบแพ็กเกจ");
   const mailtoHref =
     account?.mailtoUrl ||
     buildClientMailtoUrl({ userEmail: accountEmail, userId: accountId });
@@ -267,27 +274,27 @@ export function TierSettingsCard({
     <div className="custom-instructions tier-settings-card">
       <div className="tier-settings-head">
         <div>
-          <strong>แพ็กเกจกับโควตาคุยวันนี้</strong>
+          <strong>{t("แพ็กเกจกับโควตาคุยวันนี้")}</strong>
           <p role="status">{quotaText}</p>
         </div>
         <div className="vivian-tier-badge-slot">
-          {tier ? <TierBadge tier={tier} /> : <span className="tier-badge vivian-tier-pending" aria-hidden="true">รอข้อมูล</span>}
+          {tier ? <TierBadge tier={tier} /> : <span className="tier-badge vivian-tier-pending" aria-hidden="true">{t("รอข้อมูล")}</span>}
         </div>
       </div>
       <p className="vivian-tier-description">
-        {!tier ? "จะแสดงโควตาแชตและพื้นที่จัดเก็บเมื่อทราบแพ็กเกจ" : tier === "sorachan"
-          ? "Sorachan · คุยไม่อั้น แถม Cloud R2 เต็มระบบ + สิทธิ์แอดมินฉ่ำ ๆ"
+        {!tier ? t("จะแสดงโควตาแชตและพื้นที่จัดเก็บเมื่อทราบแพ็กเกจ") : tier === "sorachan"
+          ? t("Sorachan · คุยไม่อั้น แถม Cloud R2 เต็มระบบ + สิทธิ์แอดมินฉ่ำ ๆ")
           : tier === "selected"
-            ? `Selected · คุยได้ 20 ข้อความ/วัน (${formatBangkokResetLabel()}) · พื้นที่ Cloud R2 ส่วนตัว ${formatPersonalMb(account?.storage?.usedBytes ?? 0)} / 512 MB`
-            : `Free · คุยได้ 5 ข้อความ/วัน (${formatBangkokResetLabel()}) · เอาโมเดลเข้าเครื่องเล่นได้ปกติเลย`}
+            ? t("Selected · คุยได้ 20 ข้อความ/วัน ({reset}) · พื้นที่ Cloud R2 ส่วนตัว {used} / 512 MB", { reset: t(formatBangkokResetLabel()), used: formatPersonalMb(account?.storage?.usedBytes ?? 0) })
+            : t("Free · คุยได้ 5 ข้อความ/วัน ({reset}) · เอาโมเดลเข้าเครื่องเล่นได้ปกติเลย", { reset: t(formatBangkokResetLabel()) })}
       </p>
       {tier === "free" && request && (
         <div className={`tier-request-status is-${request.status}`} role="status">
-          <strong>สถานะขอ Selected: {requestStatusLabel(request.status)}</strong>
+          <strong>{t("สถานะขอ Selected: {status}", { status: t(requestStatusLabel(request.status)) })}</strong>
           <span>
-            กดส่งเมื่อ {new Date(request.createdAt).toLocaleString()}
+            {t("กดส่งเมื่อ {time}", { time: new Date(request.createdAt).toLocaleString(APP_LOCALE_TAGS[locale]) })}
           </span>
-          {request.reviewNote && <small>โน้ตจากแอดมิน: {request.reviewNote}</small>}
+          {request.reviewNote && <small>{t("โน้ตจากแอดมิน: {note}", { note: request.reviewNote })}</small>}
         </div>
       )}
       {tier === "free" && (
@@ -297,13 +304,13 @@ export function TierSettingsCard({
             className="floating-option model-import-primary"
             onClick={onOpenRequest}
           >
-            {request?.status === "pending" ? "เช็กสถานะคำขอ / ทักเมล" : "ขออัปเป็น Selected"}
+            {request?.status === "pending" ? t("เช็กสถานะคำขอ / ทักเมล") : t("ขออัปเป็น Selected")}
           </button>
           <a
             href={mailtoHref}
             className="floating-option tier-mailto-link"
           >
-            ทักเมลหา {SELECTED_REQUEST_EMAIL}
+            {t("ทักเมลหา {email}", { email: SELECTED_REQUEST_EMAIL })}
           </a>
         </div>
       )}
@@ -348,6 +355,7 @@ function RequestSelectedModalBody({
   onSubmitted: (result: TierRequestSubmitResult) => void;
   onAccountRefresh: () => Promise<void>;
 }) {
+  const { t, locale } = useVivianLocale(TIER_MESSAGES);
   const pendingReq = account?.selectedRequest?.status === "pending" ? account.selectedRequest : null;
   const [displayName, setDisplayName] = useState(pendingReq?.displayName || "");
   const [reason, setReason] = useState(pendingReq?.reason || "");
@@ -392,10 +400,10 @@ function RequestSelectedModalBody({
           onClose();
           return;
         }
-        throw new Error(body.error || "ส่งคำขอไม่ติดแฮะ ลองใหม่อีกที หรือกดส่งเมลข้างล่างแทนก็ได้นะ");
+        throw new Error(body.error || t("ส่งคำขอไม่ติดแฮะ ลองใหม่อีกที หรือกดส่งเมลข้างล่างแทนก็ได้นะ"));
       }
       if (!body.request) {
-        throw new Error("ไม่ได้รับข้อมูลคำขอตอบกลับ ลองใหม่อีกรอบน้า");
+        throw new Error(t("ไม่ได้รับข้อมูลคำขอตอบกลับ ลองใหม่อีกรอบน้า"));
       }
       const result: TierRequestSubmitResult = {
         request: body.request,
@@ -407,7 +415,7 @@ function RequestSelectedModalBody({
       setSubmitResult(result);
       onSubmitted(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "ส่งคำขอไม่สำเร็จแฮะ");
+      setError(err instanceof Error ? err.message : t("ส่งคำขอไม่สำเร็จแฮะ"));
     } finally {
       setSubmitting(false);
     }
@@ -419,25 +427,25 @@ function RequestSelectedModalBody({
         className="info-sheet tier-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="ขออัปเป็น Selected"
+        aria-label={t("ขออัปเป็น Selected")}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="memory-sheet-head">
           <div>
-            <small>SELECTED TIER</small>
-            <h1>ขออัปเป็น Selected กันเถอะ</h1>
-            <p>คุยฉ่ำขึ้นเป็น 20 ข้อความ/วัน (รีเซ็ตเที่ยงคืนเวลาไทย) + พื้นที่ Cloud R2 ส่วนตัว 512 MB เก็บโมเดลกับฉากไว้ได้ทุกเครื่อง</p>
+            <small>{t("SELECTED TIER")}</small>
+            <h1>{t("ขออัปเป็น Selected กันเถอะ")}</h1>
+            <p>{t("คุยฉ่ำขึ้นเป็น 20 ข้อความ/วัน (รีเซ็ตเที่ยงคืนเวลาไทย) + พื้นที่ Cloud R2 ส่วนตัว 512 MB เก็บโมเดลกับฉากไว้ได้ทุกเครื่อง")}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="ปิด">
+          <button type="button" onClick={onClose} aria-label={t("ปิด")}>
             ×
           </button>
         </div>
 
         {existing && (
           <div className={`tier-request-status is-${existing.status}`} role="status">
-            <strong>สถานะล่าสุด: {requestStatusLabel(existing.status)}</strong>
-            <span>กดส่งเมื่อ {new Date(existing.createdAt).toLocaleString()}</span>
-            {existing.reviewNote && <small>โน้ตจากแอดมิน: {existing.reviewNote}</small>}
+            <strong>{t("สถานะล่าสุด: {status}", { status: t(requestStatusLabel(existing.status)) })}</strong>
+            <span>{t("กดส่งเมื่อ {time}", { time: new Date(existing.createdAt).toLocaleString(APP_LOCALE_TAGS[locale]) })}</span>
+            {existing.reviewNote && <small>{t("โน้ตจากแอดมิน: {note}", { note: existing.reviewNote })}</small>}
           </div>
         )}
 
@@ -445,17 +453,15 @@ function RequestSelectedModalBody({
           <div className="tier-submit-feedback" role="status">
             {submitResult.emailSent ? (
               <p>
-                ส่งคำขอให้เรียบร้อยแล้วนะ! มีเมลเด้งไปหา <strong>{targetEmail}</strong> อัตโนมัติแล้ว รอเลย
+                {t("ส่งคำขอให้เรียบร้อยแล้วนะ! มีเมลเด้งไปหา {email} อัตโนมัติแล้ว รอเลย", { email: targetEmail })}
               </p>
             ) : submitResult.alreadyPending ? (
               <p>
-                มีคำขอที่รอตรวจอยู่แล้วน้า ถ้าอยากทักย้ำให้ไวขึ้น กดส่งเมลไปที่{" "}
-                <strong>{targetEmail}</strong> ข้างล่างได้เลย
+                {t("มีคำขอที่รอตรวจอยู่แล้วน้า ถ้าอยากทักย้ำให้ไวขึ้น กดส่งเมลไปที่ {email} ข้างล่างได้เลย", { email: targetEmail })}
               </p>
             ) : (
               <p>
-                จดคำขอลงระบบไว้ให้แล้ว! แต่ระบบส่งเมลออโต้ยังไม่พร้อม — กดส่งเมลไปที่{" "}
-                <strong>{targetEmail}</strong> ข้างล่างบอกทีมงานหน่อยน้า
+                {t("จดคำขอลงระบบไว้ให้แล้ว! แต่ระบบส่งเมลออโต้ยังไม่พร้อม — กดส่งเมลไปที่ {email} ข้างล่างบอกทีมงานหน่อยน้า", { email: targetEmail })}
               </p>
             )}
           </div>
@@ -464,33 +470,33 @@ function RequestSelectedModalBody({
         {!isPending && (
           <form className="tier-request-form" onSubmit={(event) => void handleSubmit(event)}>
             <label>
-              <span>ชื่อที่อยากให้เรียก (ข้ามได้น้า)</span>
+              <span>{t("ชื่อที่อยากให้เรียก (ข้ามได้น้า)")}</span>
               <input
                 type="text"
                 maxLength={120}
                 value={displayName}
-                placeholder="เช่น ต้าวส้ม หรือชื่อเล่นที่อยากให้เรียก"
+                placeholder={t("เช่น ต้าวส้ม หรือชื่อเล่นที่อยากให้เรียก")}
                 disabled={submitting}
                 onChange={(event) => setDisplayName(event.target.value)}
               />
             </label>
             <label>
-              <span>อยากอัปเกรดไปใช้ทำอะไรบ้าง (ข้ามได้น้า)</span>
+              <span>{t("อยากอัปเกรดไปใช้ทำอะไรบ้าง (ข้ามได้น้า)")}</span>
               <textarea
                 maxLength={1000}
                 value={reason}
-                placeholder="เล่าสั้น ๆ เช่น อยากเม้าท์กับวิเวียนนานขึ้น หรืออยากเซฟโมเดลไว้บน Cloud R2"
+                placeholder={t("เล่าสั้น ๆ เช่น อยากเม้าท์กับวิเวียนนานขึ้น หรืออยากเซฟโมเดลไว้บน Cloud R2")}
                 disabled={submitting}
                 onChange={(event) => setReason(event.target.value)}
               />
             </label>
-            {error && <p className="model-notice" role="alert">{error}</p>}
+            {error && <p className="model-notice" role="alert">{t(error)}</p>}
             <div className="tier-modal-actions">
               <button type="button" className="floating-option" disabled={submitting} onClick={onClose}>
-                ปิดเลย
+                {t("ปิดเลย")}
               </button>
               <button type="submit" className="floating-option model-import-primary" disabled={submitting}>
-                {submitting ? "แป๊บนึง กำลังส่ง…" : "ส่งคำขอ Selected"}
+                {submitting ? t("แป๊บนึง กำลังส่ง…") : t("ส่งคำขอ Selected")}
               </button>
             </div>
           </form>
@@ -498,14 +504,14 @@ function RequestSelectedModalBody({
 
         <div className="tier-mailto-box">
           <p className="floating-note">
-            หรือทักเมลสำรองไปที่ <strong>{targetEmail}</strong> (กดแล้วเปิดแอปเมลพร้อมข้อความให้เลย):
+            {t("หรือทักเมลสำรองไปที่ {email} (กดแล้วเปิดแอปเมลพร้อมข้อความให้เลย):", { email: targetEmail })}
           </p>
           <a href={mailtoUrl} className="floating-option tier-mailto-link">
-            ส่งเมลไปที่ {targetEmail} ↗
+            {t("ส่งเมลไปที่ {email} ↗", { email: targetEmail })}
           </a>
           {isPending && (
             <button type="button" className="floating-option" onClick={onClose}>
-              ปิดหน้าต่าง
+              {t("ปิดหน้าต่าง")}
             </button>
           )}
         </div>
@@ -525,6 +531,7 @@ export function LimitReachedModal({
   onClose: () => void;
   onOpenRequest: () => void;
 }) {
+  const { t } = useVivianLocale(TIER_MESSAGES);
   if (!open) return null;
   const tier = account?.tier ?? "free";
   const limit = account?.chatQuota.limit ?? (tier === "selected" ? 20 : 5);
@@ -543,40 +550,40 @@ export function LimitReachedModal({
         className="info-sheet tier-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="วันนี้เม้าท์ครบโควตาแล้วน้า"
+        aria-label={t("วันนี้เม้าท์ครบโควตาแล้วน้า")}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="memory-sheet-head">
           <div>
-            <small>DAILY CHAT LIMIT</small>
-            <h1>วันนี้เม้าท์ครบโควตาแล้วน้า</h1>
-            <p>{vivianQuotaExceededReply(tier)}</p>
+            <small>{t("DAILY CHAT LIMIT")}</small>
+            <h1>{t("วันนี้เม้าท์ครบโควตาแล้วน้า")}</h1>
+            <p>{t(vivianQuotaExceededReply(tier))}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="ปิด">
+          <button type="button" onClick={onClose} aria-label={t("ปิด")}>
             ×
           </button>
         </div>
 
         <div className="info-list">
           <p>
-            <strong>แพ็กเกจ</strong>
-            {tierDisplayName(tier)} (ใช้ไปแล้ว {used}/{limit} ข้อความวันนี้)
+            <strong>{t("แพ็กเกจ")}</strong>
+            {t("{tier} (ใช้ไปแล้ว {used}/{limit} ข้อความวันนี้)", { tier: tierDisplayName(tier), used, limit })}
           </p>
           <p>
-            <strong>รีเซ็ต</strong>
-            {formatBangkokResetLabel()}
+            <strong>{t("รีเซ็ต")}</strong>
+            {t(formatBangkokResetLabel())}
           </p>
           {tier === "free" && account?.selectedRequest && (
             <p>
-              <strong>คำขอ</strong>
-              {requestStatusLabel(account.selectedRequest.status)}
+              <strong>{t("คำขอ")}</strong>
+              {t(requestStatusLabel(account.selectedRequest.status))}
             </p>
           )}
         </div>
 
         <div className="tier-modal-actions">
           <button type="button" className="floating-option" onClick={onClose}>
-            โอเค เข้าใจแล้ว
+            {t("โอเค เข้าใจแล้ว")}
           </button>
           {tier === "free" && (
             <button
@@ -587,13 +594,13 @@ export function LimitReachedModal({
                 onOpenRequest();
               }}
             >
-              ขออัปเป็น Selected
+              {t("ขออัปเป็น Selected")}
             </button>
           )}
         </div>
         {tier === "free" && (
           <a href={mailtoUrl} className="floating-option tier-mailto-link">
-            หรือส่งเมลไปที่ {SELECTED_REQUEST_EMAIL} ↗
+            {t("หรือส่งเมลไปที่ {email} ↗", { email: SELECTED_REQUEST_EMAIL })}
           </a>
         )}
       </section>
@@ -606,6 +613,7 @@ export function SorachanAdminPanel({
 }: {
   onAccountChanged?: () => void;
 }) {
+  const { t } = useVivianLocale(TIER_MESSAGES);
   const [data, setData] = useState<AdminTierDataResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -660,12 +668,12 @@ export function SorachanAdminPanel({
         }),
       });
       const body = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) throw new Error(body.error || "อัปเดตคำขอไม่ติดแฮะ");
-      setNotice(action === "approve" ? "อนุมัติ Selected ให้เรียบร้อย!" : "ปฏิเสธคำขอไปแล้วน้า");
+      if (!response.ok) throw new Error(body.error || t("อัปเดตคำขอไม่ติดแฮะ"));
+      setNotice(action === "approve" ? t("อนุมัติ Selected ให้เรียบร้อย!") : t("ปฏิเสธคำขอไปแล้วน้า"));
       await loadAdminData();
       onAccountChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "อัปเดตคำขอไม่ติดแฮะ");
+      setError(err instanceof Error ? err.message : t("อัปเดตคำขอไม่ติดแฮะ"));
     } finally {
       setBusyId(null);
     }
@@ -688,13 +696,13 @@ export function SorachanAdminPanel({
         }),
       });
       const body = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) throw new Error(body.error || "เปลี่ยนแพ็กเกจไม่ติดแฮะ");
-      setNotice(`ปรับให้ ${trimmed} เป็น ${tierDisplayName(tier)} เรียบร้อย!`);
+      if (!response.ok) throw new Error(body.error || t("เปลี่ยนแพ็กเกจไม่ติดแฮะ"));
+      setNotice(t("ปรับให้ {account} เป็น {tier} เรียบร้อย!", { account: trimmed, tier: tierDisplayName(tier) }));
       setEmailInput("");
       await loadAdminData();
       onAccountChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "เปลี่ยนแพ็กเกจไม่ติดแฮะ");
+      setError(err instanceof Error ? err.message : t("เปลี่ยนแพ็กเกจไม่ติดแฮะ"));
     } finally {
       setBusyId(null);
     }
@@ -707,8 +715,8 @@ export function SorachanAdminPanel({
     <div className="custom-instructions sorachan-admin-panel">
       <div className="tier-settings-head">
         <div>
-          <strong>Sorachan Admin · จัดการแพ็กเกจ</strong>
-          <p>กดอนุมัติคำขอ Selected แล้วก็สลับแพ็กเกจรายเมลตรงนี้ได้เลย</p>
+          <strong>{t("Sorachan Admin · จัดการแพ็กเกจ")}</strong>
+          <p>{t("กดอนุมัติคำขอ Selected แล้วก็สลับแพ็กเกจรายเมลตรงนี้ได้เลย")}</p>
         </div>
         <button
           type="button"
@@ -716,32 +724,32 @@ export function SorachanAdminPanel({
           disabled={loading}
           onClick={() => void loadAdminData()}
         >
-          {loading ? "กำลังโหลด…" : "รีเฟรช"}
+          {loading ? t("กำลังโหลด…") : t("รีเฟรช")}
         </button>
       </div>
 
       {notice && <p className="floating-note" role="status">{notice}</p>}
-      {error && <p className="model-notice" role="alert">{error}</p>}
+      {error && <p className="model-notice" role="alert">{t(error)}</p>}
 
       <div className="admin-section">
-        <small className="admin-section-label">คำขอที่รออนุมัติ ({pendingRequests.length})</small>
+        <small className="admin-section-label">{t("คำขอที่รออนุมัติ ({count})", { count: pendingRequests.length })}</small>
         {pendingRequests.length === 0 ? (
-          <p className="floating-note">ยังไม่มีคิวรออนุมัติเลย ชิลล์ ๆ</p>
+          <p className="floating-note">{t("ยังไม่มีคิวรออนุมัติเลย ชิลล์ ๆ")}</p>
         ) : (
           <div className="admin-request-list">
             {pendingRequests.map((req) => (
               <article key={req.id} className="admin-request-card">
                 <div className="admin-request-head">
                   <strong>{req.email}</strong>
-                  <span className="tier-badge is-free">รอตรวจ</span>
+                  <span className="tier-badge is-free">{t("รอตรวจ")}</span>
                 </div>
-                {req.displayName && <small>ชื่อที่ให้เรียก: {req.displayName}</small>}
+                {req.displayName && <small>{t("ชื่อที่ให้เรียก: {name}", { name: req.displayName })}</small>}
                 {req.reason && <p>{req.reason}</p>}
                 <input
                   type="text"
                   maxLength={500}
                   value={reviewNotes[req.id] ?? ""}
-                  placeholder="โน้ตเพิ่มเติม (ไม่ใส่ก็ได้)"
+                  placeholder={t("โน้ตเพิ่มเติม (ไม่ใส่ก็ได้)")}
                   disabled={busyId === req.id}
                   onChange={(event) =>
                     setReviewNotes((prev) => ({ ...prev, [req.id]: event.target.value }))
@@ -754,7 +762,7 @@ export function SorachanAdminPanel({
                     disabled={busyId === req.id}
                     onClick={() => void reviewRequest(req.id, "approve")}
                   >
-                    อนุมัติเลย
+                    {t("อนุมัติเลย")}
                   </button>
                   <button
                     type="button"
@@ -762,7 +770,7 @@ export function SorachanAdminPanel({
                     disabled={busyId === req.id}
                     onClick={() => void reviewRequest(req.id, "reject")}
                   >
-                    ปฏิเสธ
+                    {t("ปฏิเสธ")}
                   </button>
                 </div>
               </article>
@@ -773,18 +781,18 @@ export function SorachanAdminPanel({
 
       {recentRequests.length > 0 && (
         <details className="admin-recent-details">
-          <summary>ประวัติคำขอที่ตรวจไปแล้ว ({recentRequests.length})</summary>
+          <summary>{t("ประวัติคำขอที่ตรวจไปแล้ว ({count})", { count: recentRequests.length })}</summary>
           <div className="admin-request-list">
             {recentRequests.map((req) => (
               <article key={req.id} className="admin-request-card is-reviewed">
                 <div className="admin-request-head">
                   <strong>{req.email}</strong>
                   <span className={`tier-badge is-${req.status === "approved" ? "selected" : "free"}`}>
-                    {requestStatusLabel(req.status)}
+                    {t(requestStatusLabel(req.status))}
                   </span>
                 </div>
                 {req.reason && <p>{req.reason}</p>}
-                {req.reviewNote && <small>โน้ต: {req.reviewNote}</small>}
+                {req.reviewNote && <small>{t("โน้ต: {note}", { note: req.reviewNote })}</small>}
               </article>
             ))}
           </div>
@@ -792,7 +800,7 @@ export function SorachanAdminPanel({
       )}
 
       <div className="admin-section">
-        <small className="admin-section-label">ตั้งแพ็กเกจให้ผู้ใช้ (ใส่อีเมลหรือไอดี)</small>
+        <small className="admin-section-label">{t("ตั้งแพ็กเกจให้ผู้ใช้ (ใส่อีเมลหรือไอดี)")}</small>
         <form
           className="admin-set-tier-form"
           onSubmit={(event) => {
@@ -803,12 +811,12 @@ export function SorachanAdminPanel({
           <input
             type="text"
             value={emailInput}
-            placeholder="user@example.com หรือไอดีผู้ใช้"
+            placeholder={t("user@example.com หรือไอดีผู้ใช้")}
             disabled={busyId !== null}
             onChange={(event) => setEmailInput(event.target.value)}
           />
           <TahoeSelect
-            ariaLabel="แพ็กเกจที่ต้องการตั้ง"
+            ariaLabel={t("แพ็กเกจที่ต้องการตั้ง")}
             value={targetTier}
             disabled={busyId !== null}
             options={[
@@ -823,14 +831,14 @@ export function SorachanAdminPanel({
             className="floating-option model-import-primary"
             disabled={busyId !== null || !emailInput.trim()}
           >
-            อัปเดตเลย
+            {t("อัปเดตเลย")}
           </button>
         </form>
       </div>
 
       {data && data.accounts.length > 0 && (
         <details className="admin-recent-details">
-          <summary>บัญชีทั้งหมด ({data.accounts.length})</summary>
+          <summary>{t("บัญชีทั้งหมด ({count})", { count: data.accounts.length })}</summary>
           <div className="admin-account-list">
             {data.accounts.map((acc) => {
               const nextTier = acc.tier === "selected" ? "free" : "selected";
@@ -847,7 +855,7 @@ export function SorachanAdminPanel({
                     disabled={busyId !== null}
                     onClick={() => void setAccountTier(acc.email || acc.userId, nextTier)}
                   >
-                    เปลี่ยนเป็น {tierDisplayName(nextTier)}
+                    {t("เปลี่ยนเป็น {tier}", { tier: tierDisplayName(nextTier) })}
                   </button>
                 </div>
               );

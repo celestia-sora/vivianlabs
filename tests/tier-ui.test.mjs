@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import { loadSceneModule as load } from "./scene-module-loader.mjs";
 import { readChatResponse } from "../lib/chat-stream.ts";
+import { getLabel, translateMessage } from "../lib/i18n/locale.ts";
 
 function loadTsxWithMocks(relPath, imports = {}, globals = {}) {
   const raw = readFileSync(new URL(relPath, import.meta.url), "utf8");
@@ -29,6 +30,18 @@ function loadTsxWithMocks(relPath, imports = {}, globals = {}) {
     cjsModule,
     (name) => {
       if (name in imports) return imports[name];
+      if (name === "@/lib/i18n/client") return {
+        useVivianLocale: (messages) => ({
+          locale: "th",
+          t: (source, variables) => translateMessage("th", messages, source, variables),
+          label: (labels, variables) => getLabel("th", labels, variables),
+        }),
+      };
+      if (name === "@/lib/i18n/locale") return load("../lib/i18n/locale.ts");
+      if (name.startsWith("./") && name.endsWith(".messages")) return load("../app/components/" + name.slice(2) + ".ts");
+      if (name === "@/app/components/settings-ui" || name === "./settings-ui") return { TahoeSelect: () => null, TahoeSettingRow: () => null };
+      if (name === "lucide-react" || name === "./loading-indicators") return new Proxy({}, { get: () => () => null });
+      if (name === "./tier-panel") return imports["@/app/components/tier-panel"];
       if (name === "react/jsx-runtime") {
         return {
           jsx: (type, props, key) => ({ type, props, key: key ?? null }),
@@ -92,6 +105,7 @@ test("tier badge & chat quota formatters match Free, Selected, Sorachan specs", 
   assert.equal(tierPanel.formatTierChatBadge("sorachan", null), "Sorachan · คุยได้ไม่อั้น");
   assert.equal(tierPanel.formatPersonalMb(512 * 1024 * 1024), "512.0 MB");
   assert.equal(tierPanel.formatPersonalMb(0), "0.0 MB");
+  assert.equal(tierPanel.formatTierChatBadge("selected", null, "en"), "Selected · 20/20 messages left today");
 });
 
 test("isQuotaDepleted respects remaining count, Sorachan unlimited, and Bangkok reset time", () => {
@@ -437,13 +451,15 @@ function collectText(node) {
   return "";
 }
 
-test("StorageStatusPanel renders Free gate, Selected 512 MB personal meter, and Sorachan full view cleanly", () => {
+test("Storage settings renders Free gate and the Selected 512 MiB personal meter", () => {
   const storageMod = loadTsxWithMocks("../app/components/storage-status.tsx", {
     react: {
       useCallback: (fn) => fn,
       useEffect: () => {},
       useRef: (v) => ({ current: v }),
-      useState: (init) => [init, () => {}],
+      useId: () => "storage-test-title",
+      // Render the dialog body in its open state without DOM side effects.
+      useState: (init) => [init === false ? true : init, () => {}],
     },
     "@/lib/auth/fetch": { authFetch: async () => Response.json({}) },
     "@/lib/storage-status": load("../lib/storage-status.ts"),
@@ -451,7 +467,7 @@ test("StorageStatusPanel renders Free gate, Selected 512 MB personal meter, and 
     "@/app/components/tier-panel": tierPanel,
   });
 
-  const freeTree = storageMod.StorageStatusPanel({
+  const freeTree = storageMod.StorageSettings({
     account: {
       user: { id: "u1", email: "free@example.com" },
       tier: "free",
@@ -468,7 +484,7 @@ test("StorageStatusPanel renders Free gate, Selected 512 MB personal meter, and 
   assert.match(freeText, /ฟีเจอร์ Cloud R2 ต้องอัปเป็น Selected ขึ้นไปก่อนน้า \(แต่เอาโมเดลลงเครื่องเล่นได้ปกติเลย\)/);
   assert.match(freeText, /ขออัปเป็น Selected/);
 
-  const selectedTree = storageMod.StorageStatusPanel({
+  const selectedTree = storageMod.StorageSettings({
     account: {
       user: { id: "u2", email: "sel@example.com" },
       tier: "selected",
@@ -482,7 +498,7 @@ test("StorageStatusPanel renders Free gate, Selected 512 MB personal meter, and 
   });
   const selectedText = collectText(selectedTree);
   assert.match(selectedText, /Cloud R2 ส่วนตัว/);
-  assert.match(selectedText, /128\.0 MB \/ 512 MB/);
+  assert.match(selectedText, /128 MiB จาก 512 MiB/);
   assert.doesNotMatch(selectedText, /8 GB|Sorachan|shared/i);
 });
 

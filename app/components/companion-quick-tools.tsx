@@ -1,5 +1,8 @@
 "use client";
 
+import { useVivianLocale } from "@/lib/i18n/client";
+import { QUICK_TOOL_MESSAGES } from "./companion-quick-tools.messages";
+
 import Link from "next/link";
 import { ChevronRight, Focus, Minus, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -18,6 +21,7 @@ export function CompanionQuickTools({ stageRef, canTransform, loading, onZoom, o
   onZoom: (direction: -1 | 1) => void;
   onReset: () => void;
 }) {
+  const { t } = useVivianLocale(QUICK_TOOL_MESSAGES);
   const id = useId();
   const card = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -80,28 +84,28 @@ export function CompanionQuickTools({ stageRef, canTransform, loading, onZoom, o
       data-companion-quick-tools=""
       className="companion-quick-tools"
       role="dialog"
-      aria-label={LABEL}
+      aria-label={t(LABEL)}
       aria-describedby={id + "-help"}
       tabIndex={-1}
       onKeyDown={onDialogKey}
       style={{ "--quick-x": anchor.x + "px", "--quick-y": anchor.y + "px" } as CSSProperties}
     >
       <header className="companion-quick-head">
-        <h2>เครื่องมือด่วน</h2>
-        <button ref={closeButton} type="button" onClick={close} aria-label="ปิดเครื่องมือด่วน"><X size={17} aria-hidden="true" /></button>
+        <h2>{t("เครื่องมือด่วน")}</h2>
+        <button ref={closeButton} type="button" onClick={close} aria-label={t("ปิดเครื่องมือด่วน")}><X size={17} aria-hidden="true" /></button>
       </header>
-      <div className="companion-quick-actions" role="group" aria-label="ปรับมุมมอง Vivian">
-        <button type="button" aria-label="ซูมออก" onClick={() => onZoom(-1)} disabled={!canTransform}><Minus size={18} aria-hidden="true" /><span>ซูมออก</span></button>
-        <button type="button" aria-label="รีเซ็ตมุมมอง" onClick={onReset} disabled={!canTransform}><Focus size={18} aria-hidden="true" /><span>รีเซ็ต</span></button>
-        <button type="button" aria-label="ซูมเข้า" onClick={() => onZoom(1)} disabled={!canTransform}><Plus size={18} aria-hidden="true" /><span>ซูมเข้า</span></button>
+      <div className="companion-quick-actions" role="group" aria-label={t("ปรับมุมมอง Vivian")}>
+        <button type="button" aria-label={t("ซูมออก")} onClick={() => onZoom(-1)} disabled={!canTransform}><Minus size={18} aria-hidden="true" /><span>{t("ซูมออก")}</span></button>
+        <button type="button" aria-label={t("รีเซ็ตมุมมอง")} onClick={onReset} disabled={!canTransform}><Focus size={18} aria-hidden="true" /><span>{t("รีเซ็ต")}</span></button>
+        <button type="button" aria-label={t("ซูมเข้า")} onClick={() => onZoom(1)} disabled={!canTransform}><Plus size={18} aria-hidden="true" /><span>{t("ซูมเข้า")}</span></button>
       </div>
       <p id={id + "-help"} className="companion-quick-hint">
         {canTransform
-          ? <>ลากเพื่อย้าย · <span className="companion-quick-touch-hint">ถ่างนิ้วเพื่อซูม</span><span className="companion-quick-wheel-hint">เลื่อนล้อเพื่อซูม</span></>
-          : loading ? "กำลังโหลดตัวละคร…" : "เลือกโมเดลเพื่อปรับมุมมอง"}
+          ? <>{t("ลากเพื่อย้าย ·")}{" "}<span className="companion-quick-touch-hint">{t("ถ่างนิ้วเพื่อซูม")}</span><span className="companion-quick-wheel-hint">{t("เลื่อนล้อเพื่อซูม")}</span></>
+          : loading ? t("กำลังโหลดตัวละคร…") : t("เลือกโมเดลเพื่อปรับมุมมอง")}
       </p>
       <Link className="companion-quick-character" href="/setting?panel=character" onClick={() => setAnchor(null)}>
-        ปรับแต่งตัวละคร <ChevronRight size={16} aria-hidden="true" />
+        {t("ปรับแต่งตัวละคร")}{" "}<ChevronRight size={16} aria-hidden="true" />
       </Link>
     </section>, anchor.stage,
   );
