@@ -99,7 +99,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         await cards.locator(".vs-card").first().waitFor();
         const columns = await cards.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
         assert.equal(columns, desktop ? 4 : name === "phone" ? 2 : 3, name);
-        if (desktop) assert.equal(await page.locator(".vs-drawer-tools button").filter({ has: page.locator("svg.lucide-settings") }).count(), 1);
+        if (desktop) assert.equal(await page.getByRole("button").filter({ has: page.locator("svg.lucide-settings") }).count(), 1);
         if (name === "tablet") {
           const frames = await page.evaluate(() => window.vivianPuckFrames);
           assert.ok(frames.some(({ frames: travel, vertical }) => vertical && travel[0].transform !== travel.at(-1).transform),
@@ -136,15 +136,16 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
           const isSceneSettings = (url) => url.pathname === "/setting" && url.searchParams.get("panel") === "scenes";
           const settings = page.locator(".is-settings-surface");
           const presets = settings.locator(".scene-grid");
+          const preset = (name) => presets.getByRole("button").filter({ has: page.locator(`span[style*="christmas-${name}-4x3.jpg"]`) });
 
           await link("More").tap({ timeout: 6_000 });
           await page.waitForURL("**/more");
           await page.locator(".vs-cards").getByRole("button", { name: "ฉากหลัง", exact: true }).tap({ timeout: 6_000 });
           await page.waitForURL(isSceneSettings);
-          await presets.getByRole("button", { name: "Christmas day", exact: true }).waitFor();
+          await preset("day").waitFor();
           assert.equal(await stage.count(), 0);
           const saved = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/scenes/preferences" && res.request().method() === "PATCH");
-          await presets.getByRole("button", { name: "Christmas night", exact: true }).tap({ timeout: 6_000 });
+          await preset("night").tap({ timeout: 6_000 });
           assert.equal((await saved).status(), 200);
           assert.equal(scenePrefs.preset, "night");
           await link("Companion").tap({ timeout: 6_000 });
@@ -153,7 +154,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
 
           await page.goto(new URL("/companion?panel=scenes", base).toString());
           await page.waitForURL(isSceneSettings);
-          await presets.locator("button.is-selected", { hasText: "Christmas night" }).waitFor();
+          await preset("night").and(presets.locator("button.is-selected")).waitFor();
           await link("More").tap({ timeout: 6_000 });
           await page.waitForURL("**/more");
           await link("Chat").tap({ timeout: 6_000 });
