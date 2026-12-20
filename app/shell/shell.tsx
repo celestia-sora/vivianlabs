@@ -1,16 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
-import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Pin, Search, Settings, SquarePen, X } from "lucide-react";
+import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Search, Settings, SquarePen, X } from "lucide-react";
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { HISTORY_ACTIVE_KEY } from "@/lib/chat-history";
 import { InlineLoading, LoadingPage } from "../components/loading-indicators";
+import { ThreadRow } from "./thread-row";
 import "./adaptive-layout.css";
+import "./thread-row.css";
 
 const wideWorkspaceQuery = "(min-width: 1120px) and (pointer: fine)";
 const getWideWorkspace = () => window.matchMedia(wideWorkspaceQuery).matches;
@@ -251,7 +253,7 @@ interface SidebarProps {
   open: boolean;
   persistent?: boolean;
   onClose: () => void;
-  history: Pick<History, "conversations" | "activeConversationId" | "ready">;
+  history: Pick<History, "conversations" | "activeConversationId" | "ready" | "deleteConversation" | "deleteNotice">;
   historyBusy: boolean;
   onNewChat: () => void;
   onOpenChat: (id: string) => void;
@@ -263,7 +265,16 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [exit, setExit] = useState<{ id: string; index: number } | null>(null);
+  const [recentDeletes, setRecentDeletes] = useState<string[]>([]);
+  const hintId = useId();
   const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!exit) return;
+    const timer = window.setTimeout(() => setExit(null), 175);
+    return () => window.clearTimeout(timer);
+  }, [exit]);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     try {
@@ -292,6 +303,7 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
   }, [history.conversations, pinnedIds, query]);
 
   function dismiss() {
+    setRevealed(null);
     setQuery("");
     setSearching(false);
     onClose();
@@ -339,6 +351,38 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
   }
 
   const canChangeChat = history.ready && !historyBusy;
+  function deleteThread(id: string) {
+    if (!canChangeChat) return;
+    const index = items.findIndex(item => item.id === id);
+    if (index < 0) return;
+    const list = panelRef.current;
+    const rows = list?.querySelectorAll<HTMLButtonElement>(".vs-thread-row .vs-chat-item");
+    if (rows?.[index]?.parentElement?.contains(document.activeElement)) {
+      (rows[index+1] ?? rows[index-1] ?? list?.querySelector<HTMLButtonElement>(".vs-new"))?.focus({ preventScroll: true });
+    }
+    setRevealed(null); setExit({ id, index });
+    setRecentDeletes(prev => [...prev.filter(item => item !== id).slice(-15), id]);
+    void history.deleteConversation(id).then(deleted => {
+      if (!deleted) return; // Retain its pin and position if the backed-up thread returns.
+      // Read fresh pins: a different tab or a later tap may have changed them while the server worked.
+      try {
+        const raw: unknown = JSON.parse(window.localStorage.getItem(PINNED_KEY) ?? "[]");
+        if (!Array.isArray(raw) || !raw.includes(id)) return;
+        const pins = raw.filter((entry): entry is string => typeof entry === "string" && entry !== id);
+        window.localStorage.setItem(PINNED_KEY, JSON.stringify(pins));
+        setPinnedIds(pins);
+      } catch { setPinnedIds(prev => prev.filter(pin => pin !== id)); }
+    });
+  }
+  const rows = items.map(item => <ThreadRow key={item.id} {...item} active={history.activeConversationId === item.id}
+    pinned={pinnedIds.includes(item.id)} atLimit={pinnedIds.length >= 5} disabled={!canChangeChat || (!open && !persistent)}
+    open={revealed === item.id} restore={recentDeletes.includes(item.id)} hintId={hintId}
+    onReveal={show => setRevealed(prev => show ? item.id : prev === item.id ? null : prev)}
+    onPin={() => togglePin(item.id)} onDelete={() => deleteThread(item.id)} onVisit={() => { dismiss(); onOpenChat(item.id); }} />);
+  if (exit && !items.some(item => item.id === exit.id)) {
+    // The deleted row and all of its actions are immediately gone; only its empty gap animates.
+    rows.splice(Math.min(exit.index, rows.length), 0, <li className="vs-thread-exit" aria-hidden="true" key={"exit:" + exit.id} />);
+  }
 
   return (
     <div className={`vs-drawer ${persistent ? "is-persistent" : open ? "is-open" : ""}`} aria-hidden={(!open && !persistent) || undefined} inert={!open && !persistent}>
@@ -364,23 +408,11 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
           </div>
         )}
         <div className="vs-drawer-list">
-          {items.length === 0
+          <span id={hintId} className="vs-thread-hint">Swipe left, press Left Arrow or right-click for actions. Hold Delete to remove a chat.</span>
+          {rows.length === 0
             ? !history.ready ? <InlineLoading label="กำลังเปิดประวัติแชต…" className="vs-drawer-empty" /> : <p className="vs-drawer-empty">{query.trim() ? "No chats found" : "No chats yet"}</p>
-            : <ul className="vs-thread-list" aria-label="Chat history">
-                {items.map((item) => {
-                  const pinned = pinnedIds.includes(item.id);
-                  return (
-                    <li key={item.id} className="vs-thread-row">
-                      <button type="button" className="vs-chat-item" disabled={!canChangeChat} aria-current={history.activeConversationId === item.id ? "true" : undefined} onClick={() => { dismiss(); onOpenChat(item.id); }}>
-                        <span>{item.title}</span><small>{item.meta}</small>
-                      </button>
-                      <button type="button" className="vs-thread-pin" aria-pressed={pinned} aria-label={`Pin ${item.title}`} title={pinned ? "Unpin chat" : "Pin chat"} disabled={!pinned && pinnedIds.length >= 5} onClick={() => togglePin(item.id)}>
-                        <Pin size={15} fill={pinned ? "currentColor" : "none"} aria-hidden="true" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>}
+            : <ul className="vs-thread-list" aria-label="Chat history">{rows}</ul>}
+          <div role="status" aria-live="polite">{history.deleteNotice && <p className="vs-thread-notice">{history.deleteNotice}</p>}</div>
         </div>
         <div className="vs-drawer-footer">
           <button type="button" className="vs-new" disabled={!canChangeChat} onClick={() => { dismiss(); onNewChat(); }}><SquarePen size={21} aria-hidden="true" /><span>New</span></button>

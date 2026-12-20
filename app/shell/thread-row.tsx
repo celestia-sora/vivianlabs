@@ -1,0 +1,164 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { Pin, PinOff, Trash2 } from "lucide-react";
+import { hapticFeedback, hapticPatterns } from "@/lib/haptics";
+
+const HOLD = 750;
+const TRAY = 128;
+
+type Hold = { pointer: number; x: number; y: number } | { key: string };
+function HoldDelete({ title, disabled, commit }: { title: string; disabled: boolean; commit: () => void }) {
+  const active = useRef<Hold | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const button = useRef<HTMLButtonElement>(null);
+  const stop = useCallback(() => {
+    clearTimeout(timer.current);
+    active.current = null;
+    button.current?.removeAttribute("data-holding");
+  }, []);
+  useLayoutEffect(() => { if (disabled) stop(); return stop; }, [disabled, stop]);
+  useEffect(() => {
+    const hide = () => { if (document.hidden) stop(); };
+    const extraPointer = (event: globalThis.PointerEvent) => {
+      if (active.current && (!("pointer" in active.current) || active.current.pointer !== event.pointerId)) stop();
+    };
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", hide);
+    document.addEventListener("pointerdown", extraPointer, true);
+    return () => {
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", hide);
+      document.removeEventListener("pointerdown", extraPointer, true);
+    };
+  }, [stop]);
+  function start(hold: Hold) {
+    if (disabled || active.current) return;
+    active.current = hold;
+    button.current?.setAttribute("data-holding", "true");
+    timer.current = setTimeout(() => {
+      const el = button.current;
+      if (active.current !== hold || !el?.isConnected || el.disabled || el.closest("[inert]") || document.hidden) { stop(); return; }
+      stop();
+      hapticFeedback(hapticPatterns.confirm);
+      commit();
+    }, HOLD);
+  }
+  return <button ref={button} type="button" className="vs-thread-action vs-thread-delete" disabled={disabled}
+    data-haptic-off="" aria-label={`Hold to delete ${title}`} title="Hold to delete"
+    style={{ "--thread-hold": HOLD + "ms" } as CSSProperties}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      event.currentTarget.focus({ preventScroll: true });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      start({ pointer: event.pointerId, x: event.clientX, y: event.clientY });
+    }}
+    onPointerMove={event => {
+      const h = active.current;
+      if (!h || !("pointer" in h) || h.pointer !== event.pointerId) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (Math.hypot(event.clientX - h.x, event.clientY - h.y) > 14 || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) stop();
+    }}
+    onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop} onPointerLeave={stop} onBlur={stop}
+    onContextMenu={event => event.preventDefault()}
+    onKeyDown={event => {
+      if (event.key !== " " && event.key !== "Enter") return;
+      event.preventDefault();
+      if (!event.repeat) start({ key: event.key });
+    }}
+    onKeyUp={event => { if (active.current && "key" in active.current && active.current.key === event.key) { event.preventDefault(); stop(); } }}
+    onClick={event => { event.preventDefault(); event.stopPropagation(); }}>
+    <span className="vs-delete-water" aria-hidden="true"><svg viewBox="0 0 96 8" preserveAspectRatio="none"><path d="M0 4 Q8 -2 16 4 T32 4 T48 4 T64 4 T80 4 T96 4 V8 H0Z" /></svg></span>
+    <Trash2 size={16} aria-hidden="true" /><span className="vs-thread-action-label">Delete</span>
+  </button>;
+}
+
+interface ThreadRowProps {
+  id: string; title: string; meta: string; active: boolean; pinned: boolean; atLimit: boolean; disabled: boolean;
+  open: boolean; onReveal: (open: boolean) => void; onVisit: () => void; onPin: () => void; onDelete: () => void;
+  restore?: boolean; hintId: string;
+}
+type Drag = { id: number; x: number; y: number; origin: number; moving: boolean; moved: number };
+export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, open, onReveal, onVisit, onPin, onDelete, restore, hintId }: ThreadRowProps) {
+  const row = useRef<HTMLLIElement>(null);
+  const face = useRef<HTMLButtonElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const skipClick = useRef(false);
+  const [offset, setOffset] = useState<number | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !row.current?.contains(event.target)) onReveal(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [open, onReveal]);
+  function revealWithFocus() {
+    if (disabled) return;
+    onReveal(true);
+    requestAnimationFrame(() => actions.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true }));
+  }
+  function finish(event: PointerEvent<HTMLButtonElement>, canceled = false) {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    drag.current = null;
+    setOffset(null);
+    if (!d.moving) return;
+    skipClick.current = true;
+    if (canceled || disabled) return;
+    const next = d.moved < -28 ? true : d.moved > 28 ? false : open;
+    if (next && !open) hapticFeedback(hapticPatterns.pick);
+    onReveal(next);
+  }
+  const trayExposed = open && !disabled;
+  const Icon = pinned ? PinOff : Pin;
+  return <li ref={row} className="vs-thread-row" data-chat-id={id} data-open={trayExposed} data-dragging={offset !== null || undefined} data-restored={restore || undefined}
+    style={{ "--thread-tray": TRAY + "px", "--thread-offset": (disabled ? 0 : offset ?? (open ? -TRAY : 0)) + "px" } as CSSProperties}
+    onBlur={event => { if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) onReveal(false); }}
+    onKeyDown={event => {
+      if (event.key === "ArrowLeft" || event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); revealWithFocus(); }
+      if (open && (event.key === "ArrowRight" || event.key === "Escape")) {
+        event.preventDefault(); event.stopPropagation(); onReveal(false); face.current?.focus({ preventScroll: true });
+      }
+    }}>
+    <button ref={face} type="button" className="vs-chat-item" disabled={disabled} aria-current={active ? "true" : undefined} aria-describedby={hintId}
+      aria-keyshortcuts="ArrowLeft Shift+F10" title="Swipe left or right-click for chat actions"
+      onContextMenu={event => { if (disabled) return; event.preventDefault(); revealWithFocus(); }}
+      onPointerDown={event => {
+        if (disabled || !event.isPrimary || event.button !== 0) return;
+        skipClick.current = false;
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: open ? -TRAY : 0, moving: false, moved: 0 };
+      }}
+      onPointerMove={event => {
+        const d = drag.current;
+        if (!d || d.id !== event.pointerId || disabled) return;
+        const x = event.clientX - d.x, y = event.clientY - d.y;
+        if (!d.moving) {
+          if (Math.max(Math.abs(x), Math.abs(y)) < 7) return;
+          if (Math.abs(y) >= Math.abs(x) * .85) { drag.current = null; skipClick.current = true; return; }
+          d.moving = true; skipClick.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        d.moved = x;
+        setOffset(Math.max(-TRAY, Math.min(0, d.origin + x)));
+      }}
+      onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)} onLostPointerCapture={event => finish(event, true)}
+      onPointerLeave={event => { if (event.pointerType === "mouse" && !drag.current?.moving) drag.current = null; }}
+      onClick={event => {
+        if (event.detail && skipClick.current) { skipClick.current = false; return; }
+        if (trayExposed) onReveal(false); else onVisit();
+      }}>
+      <span className="vs-thread-title">{pinned && <Pin size={12} aria-label="Pinned" />}<span>{title}</span></span><small>{meta}</small>
+    </button>
+    <button type="button" className="vs-thread-reveal" aria-label={`Actions for ${title}`} disabled={disabled} tabIndex={trayExposed ? -1 : 0} onClick={revealWithFocus}>Actions</button>
+    <div ref={actions} className="vs-thread-actions" inert={!trayExposed} aria-hidden={!trayExposed || undefined}>
+      <button type="button" className="vs-thread-action vs-thread-pin" disabled={!trayExposed || (!pinned && atLimit)}
+        aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`} title={!pinned && atLimit ? "Up to five pinned chats" : undefined}
+        onClick={() => { onPin(); onReveal(false); face.current?.focus({ preventScroll: true }); }}>
+        <Icon size={16} aria-hidden="true" /><span className="vs-thread-action-label">{pinned ? "Unpin" : "Pin"}</span>
+      </button>
+      {trayExposed ? <HoldDelete title={title} disabled={disabled} commit={onDelete} /> : <span aria-hidden="true" className="vs-thread-action vs-thread-delete"><Trash2 size={16} /><span>Delete</span></span>}
+    </div>
+  </li>;
+}

@@ -1,0 +1,61 @@
+/* A real 44px touch target on either side of a horizontal, scroll-safe drawer row. */
+.vs-thread-list .vs-thread-row {
+  position: relative; display: block; overflow: hidden; isolation: isolate; min-height: 44px;
+  border-radius: 12px; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.vs-thread-list .vs-thread-row:focus-within, .vs-thread-list .vs-thread-row:hover { background: transparent; }
+.vs-thread-row .vs-chat-item {
+  position: relative; z-index: 1; width: 100%; padding-inline: 8px;
+  transform: translate3d(var(--thread-offset),0,0); touch-action: pan-y;
+  transition: transform 195ms cubic-bezier(.2,.78,.24,1); border-radius: inherit;
+}
+.vs-thread-row .vs-chat-item:focus-visible { outline-offset: -3px; }
+.vs-thread-row .vs-chat-item:hover, .vs-thread-row .vs-chat-item:focus-visible { background: var(--vs-surface-2); }
+.vs-thread-row .vs-thread-title { display: flex; align-items: center; gap: 5px; }
+.vs-thread-title svg { flex: none; color: var(--vs-accent); }
+.vs-thread-actions {
+  position: absolute; inset: 0 0 0 auto; width: var(--thread-tray); display: flex; align-items: stretch;
+  clip-path: inset(0 0 0 calc(var(--thread-tray) + var(--thread-offset)));
+  transition: clip-path 195ms cubic-bezier(.2,.78,.24,1);
+}
+.vs-thread-row[data-dragging] .vs-chat-item, .vs-thread-row[data-dragging] .vs-thread-actions { transition: none; }
+.vs-thread-row .vs-thread-action {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  flex: 1; width: auto; min-height: 44px; height: auto; overflow: hidden; padding: 0; margin: 0; border: 0; border-radius: 0;
+  font: 600 11px/1.1 var(--vs-font); cursor: pointer; touch-action: manipulation;
+}
+.vs-thread-actions .vs-thread-pin { border-radius: 9px 0 0 9px; color: var(--vs-fg); background: var(--vs-surface-2); }
+.vs-thread-actions .vs-thread-pin[aria-pressed="true"] { color: var(--vs-accent); }
+.vs-thread-actions .vs-thread-pin:disabled { opacity: .6; }
+.vs-thread-row .vs-thread-delete { background: #783a49; color: #fff; touch-action: none; -webkit-touch-callout: none; }
+.vs-thread-actions button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.vs-thread-action svg:not(.vs-delete-water svg), .vs-thread-action-label { position: relative; pointer-events: none; }
+.vs-delete-water {
+  position: absolute; pointer-events: none; inset: 0; z-index: -1;
+  background: #b32246; transform: translateY(110%); transition: transform 100ms ease-out;
+}
+.vs-delete-water svg { position: absolute; bottom: calc(100% - 1px); left: 0; width: 150%; height: 7px; fill: #b32246; }
+.vs-thread-delete[data-holding] .vs-delete-water { transform: translateY(0); transition: transform var(--thread-hold) linear; }
+.vs-thread-delete[data-holding] .vs-delete-water svg { animation: vs-tide var(--thread-hold) ease-in-out both; }
+@keyframes vs-tide { from { transform: translateX(0); } to { transform: translateX(-30%); } }
+.vs-thread-reveal, .vs-thread-hint {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: none;
+}
+.vs-thread-reveal:not(:focus-visible) { pointer-events: none; }
+.vs-thread-reveal:focus-visible {
+  clip-path: none; inset: 3px 4px 3px auto; width: auto; height: auto; z-index: 2; padding: 0 12px;
+  background: var(--vs-surface); color: var(--vs-fg); border-radius: 12px;
+}
+.vs-thread-exit { height: 44px; pointer-events: none; border-radius: 12px; background: var(--vs-surface-2); animation: vs-thread-leave 170ms ease-out both; }
+@keyframes vs-thread-leave { to { height: 0; opacity: 0; } }
+.vs-thread-row[data-restored] { animation: vs-thread-return 185ms ease-out both; }
+@keyframes vs-thread-return { from { opacity: .3; transform: translateX(-7px); } }
+.vs-thread-notice { margin: 4px 8px; color: var(--vs-fg); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) {
+  .vs-thread-row .vs-chat-item, .vs-thread-row .vs-thread-actions { transition: none; }
+  .vs-thread-delete .vs-delete-water { transition: none; }
+  .vs-thread-delete[data-holding] .vs-delete-water { transition: transform var(--thread-hold) linear; }
+  .vs-thread-delete .vs-delete-water svg { display: none; animation: none; }
+  .vs-thread-exit { height: 0; opacity: 0; animation: none; }
+  .vs-thread-row[data-restored] { animation: none; }
+}
