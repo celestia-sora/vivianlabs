@@ -281,7 +281,7 @@ test("desktop keyboard: actions start hidden; releasing Space cancels; reduced m
 });
 
 async function sampleDeleteRail(f, row) {
-  const faceRight = await row.evaluate(el => el.querySelector(".vs-chat-item").getBoundingClientRect().right - el.getBoundingClientRect().left);
+  const deleteEdge = await row.evaluate(el => el.querySelector(".vs-thread-delete").getBoundingClientRect().left - el.getBoundingClientRect().left);
   const capture = await row.screenshot({ scale: "css" });
   return await await f.page.evaluate(async ({ png, seam }) => {
     const image = new Image();
@@ -300,7 +300,7 @@ async function sampleDeleteRail(f, row) {
       if (x < seam - 2) redUnderFace++;
     }
     return { redPastSeam, redUnderFace };
-  }, { png: capture.toString("base64"), seam: faceRight });
+  }, { png: capture.toString("base64"), seam: deleteEdge });
 }
 
 test("iPad-size WebKit dark: the pressed/swiped face does not shrink or expose red behind it", { timeout: 30_000, skip: !iPadWebKit }, async t => {
@@ -317,14 +317,15 @@ test("iPad-size WebKit dark: the pressed/swiped face does not shrink or expose r
   await f.page.mouse.move(p.x, p.y);
   await f.page.mouse.down();
   try {
-    await f.page.mouse.move(p.x - 30, p.y, { steps: 5 });
+    // Move far enough to expose both Pin and part of Delete on the same lane.
+    await f.page.mouse.move(p.x - 94, p.y, { steps: 5 });
     await f.page.waitForFunction(key => document.querySelector('[data-chat-id="' + key + '"]')?.hasAttribute("data-dragging"), thread.id);
     const { offset, width } = await dimensions();
     assert.ok(Math.abs(width - original.width) < 1, "pressed style must not scale the draggable face: " + JSON.stringify({ original, offset, width }));
-    assert.ok(Math.abs(offset - original.offset + 30) < 2, "held row face follows the drag instead of jumping");
+    assert.ok(Math.abs(offset - original.offset + 94) < 2, "held row face follows the drag instead of jumping");
     const colors = await sampleDeleteRail(f, row);
     assert.ok(colors.redPastSeam > 100, "actual WebKit pixels include the partially exposed Delete rail");
-    assert.equal(colors.redUnderFace, 0, "Delete red stays entirely past the moving seam");
+    assert.equal(colors.redUnderFace, 0, "Delete red stays inside its own section, never behind Pin or the chat face");
   } finally { await f.page.mouse.up(); }
   assert.equal(await f.active(), handles[0].id);
   assert.deepEqual(f.deleted, []);
