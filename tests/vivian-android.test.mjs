@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { notifyVivianAndroid } from "../lib/vivian-android.ts";
+import { hasVivianAndroid, notifyVivianAndroid } from "../lib/vivian-android.ts";
 
 test("browser remains on its original camera and consent flows when the Android bridge is absent", () => {
   assert.equal(notifyVivianAndroid("camera"), false);
+  assert.equal(hasVivianAndroid(),false);
   globalThis.window = {};
   try { assert.equal(notifyVivianAndroid("browser-connect"), false); }
   finally { delete globalThis.window; }
@@ -17,7 +18,9 @@ test("embedded Android receives only narrow, payload-free camera and browser-con
   try {
     assert.equal(notifyVivianAndroid("camera"),true);
     assert.equal(notifyVivianAndroid("browser-connect"),true);
-    assert.deepEqual(messages,[["camera"],["browser-connect"]]);
+    assert.equal(hasVivianAndroid(),true);
+    assert.equal(notifyVivianAndroid("app-update"),true);
+    assert.deepEqual(messages,[["camera"],["browser-connect"],["app-update"]]);
     bridge.postMessage=()=>{throw Error("unavailable bridge")};
     assert.throws(()=>notifyVivianAndroid("browser-connect"),/unavailable bridge/);
   } finally {delete globalThis.window;}
