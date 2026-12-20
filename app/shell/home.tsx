@@ -295,8 +295,8 @@ function HomeComposer({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const photoButtonRef = useRef<HTMLButtonElement>(null);
-  const photoPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
-  const photoClickGuard = useRef(0);
+  const touchPressRef = useRef<{ action: "photo" | "send"; pointerId: number; x: number; y: number } | null>(null);
+  const touchClickGuard = useRef<{ action: "photo" | "send"; until: number } | null>(null);
   const photoGeneration = useRef(0);
   const photoPendingRef = useRef(false);
   const photoRef = useRef(photo);
@@ -626,14 +626,17 @@ function HomeComposer({
     setPhotoError(null);
   };
 
-  function keepKeyboardUntilClick(event: PointerEvent<HTMLButtonElement>) {
+  function startComposerPress(event: PointerEvent<HTMLButtonElement>, action: "photo" | "send") {
     if (!event.isPrimary || event.button !== 0) return;
     imeEnterRef.current = null;
+    touchClickGuard.current = null;
     const input = event.currentTarget.ownerDocument.activeElement;
     if (!(input instanceof HTMLInputElement) || !input.form || input.form !== event.currentTarget.form) return;
     draftRef.current = input.value;
-    // Both touch controls need their native click before IME blur moves the rail.
-    if (event.pointerType === "touch" || event.pointerType === "pen") event.preventDefault();
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    // Keep the IME from shifting the rail before a touch is released.
+    event.preventDefault();
+    touchPressRef.current = { action, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   }
 
   function openPhotoPicker(event: MouseEvent<HTMLButtonElement> | PointerEvent<HTMLButtonElement>) {
@@ -642,28 +645,31 @@ function HomeComposer({
     photoInputRef.current.click();
   }
 
-  function startPhotoPress(event: PointerEvent<HTMLButtonElement>) {
-    keepKeyboardUntilClick(event);
-    if (event.defaultPrevented) {
-      photoPressRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  function endComposerPress(event: PointerEvent<HTMLButtonElement>, action: "photo" | "send") {
+    const press = touchPressRef.current;
+    if (!press || press.action !== action || press.pointerId !== event.pointerId) return;
+    touchPressRef.current = null;
+    // Safari can suppress the compatibility click after cancelled pointerdown.
+    // A trusted release can activate once without relying on that click.
+    touchClickGuard.current = { action, until: performance.now() + 600 };
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) return;
+    if (action === "photo") {
+      openPhotoPicker(event);
+    } else {
+      if (event.nativeEvent.isTrusted) hapticFeedback();
+      submit();
     }
   }
 
-  function endPhotoPress(event: PointerEvent<HTMLButtonElement>) {
-    const press = photoPressRef.current;
-    if (!press || press.pointerId !== event.pointerId) return;
-    photoPressRef.current = null;
-    // Safari may suppress the subsequent compatibility click when pointerdown
-    // was cancelled to preserve the keyboard. A trusted release can open it.
-    photoClickGuard.current = performance.now() + 600;
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 10) openPhotoPicker(event);
+  function cancelComposerPress(event: PointerEvent<HTMLButtonElement>) {
+    if (touchPressRef.current?.pointerId === event.pointerId) touchPressRef.current = null;
   }
 
-  function clickPhotoPicker(event: MouseEvent<HTMLButtonElement>) {
+  function handledTouchClick(event: MouseEvent<HTMLButtonElement>, action: "photo" | "send") {
     const native = event.nativeEvent;
     const physicalClick = event.detail > 0 || ("pointerType" in native && Boolean(native.pointerType));
-    if (physicalClick && performance.now() < photoClickGuard.current) return;
-    openPhotoPicker(event);
+    const guard = touchClickGuard.current;
+    return physicalClick && guard?.action === action && performance.now() < guard.until;
   }
 
   const readyToSend = Boolean(draft.trim() || photo);
@@ -689,8 +695,8 @@ function HomeComposer({
         }}
       >
         <button ref={photoButtonRef} type="button" className="circle-control" disabled={disabled || sending || photoPending}
-          data-haptic-off onPointerDown={startPhotoPress} onPointerUp={endPhotoPress} onPointerCancel={() => { photoPressRef.current = null; }}
-          onClick={clickPhotoPicker}
+          data-haptic-off onPointerDown={(event) => startComposerPress(event, "photo")} onPointerUp={(event) => endComposerPress(event, "photo")}
+          onPointerCancel={cancelComposerPress} onClick={(event) => { if (!handledTouchClick(event, "photo")) openPhotoPicker(event); }}
           aria-label={thai ? "แนบรูป" : "Attach photo"} title={thai ? "แนบรูป" : "Attach photo"}><Plus size={22} aria-hidden="true" /></button>
         <input
           value={draft}
@@ -744,7 +750,11 @@ function HomeComposer({
           type="submit"
           hidden={!readyToSend}
           disabled={disabled || sending || photoPending || !readyToSend}
-          onPointerDown={keepKeyboardUntilClick} aria-label={photo && !draft.trim() ? (thai ? "ส่งรูป" : "Send photo") : "ส่งข้อความ"} title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
+          data-haptic-off onPointerDown={(event) => startComposerPress(event, "send")} onPointerUp={(event) => endComposerPress(event, "send")}
+          onPointerCancel={cancelComposerPress} onClick={(event) => {
+            if (handledTouchClick(event, "send")) { event.preventDefault(); return; }
+            if (event.nativeEvent.isTrusted) hapticFeedback();
+          }} aria-label={photo && !draft.trim() ? (thai ? "ส่งรูป" : "Send photo") : "ส่งข้อความ"} title="ส่ง (Ctrl + Enter)"><ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" /></button>
       </form>
     </>
   );
