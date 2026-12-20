@@ -6,6 +6,7 @@ import "./shell/shell.css";
 import "./shell/loading-indicators.css";
 import "./shell/expressive-motion.css";
 import { VivianThemeSync } from "./shell/theme";
+import { VivianLocaleSync } from "@/lib/i18n/client";
 import { VivianInteractionHaptics } from "./components/interaction-haptics";
 
 export const metadata: Metadata = {
@@ -31,7 +32,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="th" className="h-full antialiased">
       <head>
         {/* cubism 4 core must load before pixi-live2d-display */}
         <Script
@@ -40,6 +41,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col">
+        <VivianLocaleSync />
         <VivianThemeSync />
         <VivianInteractionHaptics />
         {children}
