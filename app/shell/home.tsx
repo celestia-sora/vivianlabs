@@ -656,7 +656,14 @@ function HomeComposer({
     if (action === "photo") {
       openPhotoPicker(event);
     } else {
-      if (event.nativeEvent.isTrusted) hapticFeedback();
+      if (event.nativeEvent.isTrusted) {
+        // Chromium may post touch activation just after dispatching pointerup.
+        if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+          window.requestAnimationFrame(() => hapticFeedback());
+        } else {
+          hapticFeedback();
+        }
+      }
       submit();
     }
   }
