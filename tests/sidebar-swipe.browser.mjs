@@ -93,6 +93,9 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false } = {
     type, touchPoints: x == null ? [] : [{ id: 1, x: Math.round(x), y: Math.round(y) }],
   });
   const point = async (locator, fx = 0.5) => {
+    // The drawer's opening spring can leave a laid-out row off-screen. Wait
+    // for a real hit target just as Playwright.tap() does before raw CDP input.
+    await locator.tap({ trial: true });
     const box = await locator.boundingBox();
     assert.ok(box);
     return { x: box.x + box.width * fx, y: box.y + box.height / 2 };
@@ -129,6 +132,7 @@ test("A55: scrolling and swiping never open a chat; revealed pin and unpin affec
   assert.equal(await f.drawer.locator('[data-open="true"]').count(), 1);
   await f.action(other, "Pin").tap();
   const pinned = () => f.page.evaluate(() => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]"));
+  await f.page.waitForFunction(key => JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]").includes(key), other.id);
   assert.deepEqual(await pinned(), [other.id]);
   assert.equal(await f.active(), active.id);
   assert.equal(await f.drawer.locator("[data-chat-id]").first().getAttribute("data-chat-id"), other.id);
@@ -136,6 +140,7 @@ test("A55: scrolling and swiping never open a chat; revealed pin and unpin affec
   await f.menu.tap();
   await f.reveal(other);
   await f.action(other, "Unpin").tap();
+  await f.page.waitForFunction(key => !JSON.parse(localStorage.getItem("vivian-pinned-chats") || "[]").includes(key), other.id);
   assert.deepEqual(await pinned(), []);
   await f.main(item).tap();
   await f.waitActive(item);
