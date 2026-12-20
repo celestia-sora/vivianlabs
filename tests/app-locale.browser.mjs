@@ -66,7 +66,9 @@ async function checkTabs(page, language, active) {
   for (const [idx, name] of language.tabs.entries()) {
     const tab = nav.getByRole("link", { name, exact: true });
     await tab.waitFor();
-    assert.equal((await tab.innerText()).trim(), name, "visible tab text also changes");
+    const label = tab.locator(".vs-tab-label");
+    assert.equal((await label.textContent()).trim(), name, "tab text also changes");
+    assert.equal(await label.isVisible(), useWebKit, "tablet shows labels; the phone rail remains icon-only");
     assert.equal(await tab.getAttribute("aria-current"), idx === active ? "page" : null);
   }
   return nav;
