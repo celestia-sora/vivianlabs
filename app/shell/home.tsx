@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Loader2, Mic, Square } from "lucide-react";
 import Shell, { useShell } from "./shell";
 import roomMotion from "./conversation-motion.module.css";
+import { useChatReadingPosition } from "./use-chat-reading-position";
 import AIMessage from "@/components/ui/smoothui/ai-message";
 import { InlineLoading } from "@/app/components/loading-indicators";
 import AIArtifact from "@/components/ui/smoothui/ai-artifact";
@@ -42,7 +43,6 @@ function HomeChat() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recentMessages, setRecentMessages] = useState<{ conversationId: string; sentId?: string; replyId?: string } | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const thai = language === "th" || language === "global";
   const day = new Date().getDay();
@@ -50,11 +50,7 @@ function HomeChat() {
   const prompt = thai ? "วันนี้มีอะไรอยู่ในใจ?" : "What's on your mind today?";
   const placeholder = thai ? "คุยกับ Vivian" : "Ask Vivian";
   const messages = history.messages;
-  const lastId = messages.length ? messages[messages.length - 1].id : "";
-  useEffect(() => {
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    endRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "end" });
-  }, [lastId, sending]);
+  const { viewportRef, listRef } = useChatReadingPosition(history.activeConversationId, history.ready, messages.length > 0);
   useEffect(() => {
     if (!recentMessages) return;
     const delay = recentMessages.conversationId === history.activeConversationId ? 460 : 0;
@@ -126,13 +122,13 @@ function HomeChat() {
   const typing = thai ? "Vivian กำลังพิมพ์…" : "Vivian is typing…";
   return (
     <>
-      <div className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">
+      <div ref={viewportRef} className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">
         {empty && !history.ready ? <InlineLoading label={thai ? "กำลังเปิดประวัติแชต…" : "Opening chat history…"} /> : empty ? (
           <div className="vs-greeting"><h1>{greeting}</h1><p>{prompt}</p></div>
         ) : (
-          <ul className="vs-messages">
+          <ul ref={listRef} className="vs-messages">
             {messages.map((item) => (
-              <li key={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
+              <li key={item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
                 <AIMessage from={item.from === "me" ? "user" : "assistant"} className={item.from === "me" ? "vs-message-user" : "vs-message-vivian"} copyText={item.text}>{renderText(item.text)}</AIMessage>
               </li>
             ))}
@@ -140,7 +136,6 @@ function HomeChat() {
             {error && <li className="vs-error" role="alert">{error}</li>}
           </ul>
         )}
-        <div ref={endRef} />
       </div>
       <p className="sr-only" role="status">{sending ? typing : ""}</p>
       <div className={`vs-composer ${roomMotion.chatComposer}`}>
