@@ -3108,7 +3108,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (infoOpen) { setInfoOpen(false); return; }
       if (onboardingOpen || requestModalOpen || limitModalOpen) return;
       if (characterStudio) {
-        if (!drawerOpen && !callOpen) router.push("/setting");
+        if (!event.defaultPrevented && !drawerOpen && !callOpen) router.replace("/companion");
         return;
       }
       if (sidebarOpen) closeMenu();

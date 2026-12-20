@@ -4,7 +4,7 @@ export const CHARACTER_MESSAGES = {
   "โมเดล": ["โมเดล", "Model", "モデル", "모델", "模型"],
   "สีหน้า": ["สีหน้า", "Expressions", "表情", "표정", "表情"],
   "ท่าทาง": ["ท่าทาง", "Poses", "ポーズ", "포즈", "姿势"],
-  "กลับไปหน้าตั้งค่า": ["กลับไปหน้าตั้งค่า", "Back to settings", "設定に戻る", "설정으로 돌아가기", "返回设置"],
+  "กลับไปหน้า Companion": ["กลับไปหน้า Companion", "Back to Companion", "Companion に戻る", "컴패니언으로 돌아가기", "返回陪伴页面"],
   "ตัวละคร": ["ตัวละคร", "Character", "キャラクター", "캐릭터", "角色"],
   "โทรหา Vivian": ["โทรหา Vivian", "Call Vivian", "Vivian に通話", "Vivian에게 전화", "呼叫 Vivian"],
   "VIVIAN STUDIO": ["VIVIAN STUDIO", "VIVIAN STUDIO", "Vivian スタジオ", "Vivian 스튜디오", "Vivian 工作室"],

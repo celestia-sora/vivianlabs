@@ -18,7 +18,7 @@ test("a direct Character hold survives iOS-style pointer cancellation", async ()
   });
   try {
     const context = await browser.newContext({
-      viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
+      viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, locale: "th-TH", deviceScaleFactor: 1,
       reducedMotion: "no-preference", serviceWorkers: "block",
     });
     try {
@@ -110,9 +110,11 @@ test("a direct Character hold survives iOS-style pointer cancellation", async ()
       assert.deepEqual(await canvasLayout(), layoutBefore, "the new control springs leave canvas layout untouched");
       assert.deepEqual(requests, []);
       assert.deepEqual(errors, []);
-      await page.getByRole("link", { name: "กลับไปหน้าตั้งค่า" }).tap();
-      await page.waitForURL((url) => url.pathname === "/setting" && !url.searchParams.has("panel"));
+      await page.getByRole("link", { name: "กลับไปหน้า Companion" }).tap();
+      await page.waitForURL((url) => url.pathname === "/companion" && !url.searchParams.has("panel"));
       await canvas.waitFor({ state: "detached" });
+      await page.locator("#vivian-companion-heading").waitFor({ state: "attached" });
+      assert.equal(await page.locator(".is-settings-surface").count(), 0);
     } finally {
       await context.close();
     }

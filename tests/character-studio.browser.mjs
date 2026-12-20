@@ -22,7 +22,7 @@ test("Character Studio keeps the preview visible and supports web context action
   });
   try {
     for (const { name, ...options } of deviceLayouts.filter(({ name }) => !process.env.VIVIAN_CHARACTER_DEVICE || name === process.env.VIVIAN_CHARACTER_DEVICE)) {
-      const ctx = await browser.newContext({ ...options, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });
+      const ctx = await browser.newContext({ ...options, locale: "th-TH", deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });
       try {
         const sent = [];
         const fixtures = {
@@ -214,10 +214,18 @@ test("Character Studio keeps the preview visible and supports web context action
           await reconnect.waitFor({ timeout: 25_000 });
           assert.ok(Number(await reconnect.getAttribute("data-avatar-vertices")) > 0);
         }
-        await page.getByRole("link", { name: "กลับไปหน้าตั้งค่า", exact: true }).click();
-        await page.waitForURL((url) => url.pathname === "/setting" && !url.searchParams.has("panel"));
+        await page.getByRole("link", { name: "กลับไปหน้า Companion", exact: true }).click();
+        await page.waitForURL((url) => url.pathname === "/companion" && !url.searchParams.has("panel"));
         await preview.waitFor({ state: "hidden" });
-        await page.locator(".is-settings-surface").waitFor();
+        await page.locator("#vivian-companion-heading").waitFor({ state: "attached" });
+        assert.equal(await page.locator(".is-settings-surface").count(), 0);
+        if (name === "desktop") {
+          await page.goto(new URL("/setting?panel=character", base).href);
+          await inspector.waitFor();
+          await page.keyboard.press("Escape");
+          await page.waitForURL(url => url.pathname === "/companion" && !url.searchParams.has("panel"));
+          await page.locator("#vivian-companion-heading").waitFor({ state: "attached" });
+        }
         assert.deepEqual(sent, [], "preview and context interactions must not write account data");
         assert.deepEqual(errors, [], name);
       } finally {

@@ -67,7 +67,7 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
   return (
     <section ref={inspector} className="character-studio-inspector" aria-labelledby={id + "-heading"} inert={blocked}>
       <header className="character-studio-head">
-        <Link className="character-studio-icon-button" href="/setting" aria-label={t("กลับไปหน้าตั้งค่า")}>
+        <Link className="character-studio-icon-button" href="/companion" replace aria-label={t("กลับไปหน้า Companion")}>
           <ArrowLeft size={21} aria-hidden="true" />
         </Link>
         <div className="character-studio-title">
