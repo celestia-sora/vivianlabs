@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from "react";
 import { ArrowUp, Loader2, Mic, Plus, Square, X } from "lucide-react";
 import Image from "next/image";
 import Shell, { useShell } from "./shell";
@@ -15,6 +15,7 @@ import { authFetch } from "@/lib/auth/fetch";
 import { readChatResponse } from "@/lib/chat-stream";
 import { CHAT_CLIENT_TIMEOUT_MS } from "@/lib/chat-deadline";
 import { historyMessage, type HistoryMessage } from "@/lib/chat-history";
+import { hapticFeedback } from "@/lib/haptics";
 import { fetchSavedChatReply } from "@/lib/chat-history-client";
 import { chatReplyFailure, chatReplyUnconfirmed, type ChatReplyNotice, type ChatReplyPayload } from "@/lib/chat-reply-notice";
 import { startPcmCapture, type PcmCapture } from "@/lib/pcm-capture";
@@ -142,7 +143,9 @@ function HomeChat() {
             turnId: replyId,
           }),
         });
-        const { data, ok } = await readChatResponse<ChatReplyPayload>(response, () => {});
+        const { data, ok } = turn.photo && response.status === 413
+          ? { data: { code: "CHAT_REQUEST_TOO_LARGE" } as ChatReplyPayload, ok: false }
+          : await readChatResponse<ChatReplyPayload>(response, () => {});
         if (abortRef.current !== abort) return;
         if (!ok || !data?.text?.trim()) {
           if (turn.photo && (data?.code === "CHAT_IMAGE_INVALID" || data?.code === "CHAT_REQUEST_TOO_LARGE" || response.status === 413)) {
@@ -292,6 +295,8 @@ function HomeComposer({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const photoButtonRef = useRef<HTMLButtonElement>(null);
+  const photoPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const photoClickGuard = useRef(0);
   const photoGeneration = useRef(0);
   const photoPendingRef = useRef(false);
   const photoRef = useRef(photo);
@@ -631,6 +636,36 @@ function HomeComposer({
     if (event.pointerType === "touch" || event.pointerType === "pen") event.preventDefault();
   }
 
+  function openPhotoPicker(event: MouseEvent<HTMLButtonElement> | PointerEvent<HTMLButtonElement>) {
+    if (!photoInputRef.current || disabled || sending || photoPendingRef.current) return;
+    if (event.nativeEvent.isTrusted) hapticFeedback();
+    photoInputRef.current.click();
+  }
+
+  function startPhotoPress(event: PointerEvent<HTMLButtonElement>) {
+    keepKeyboardUntilClick(event);
+    if (event.defaultPrevented) {
+      photoPressRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    }
+  }
+
+  function endPhotoPress(event: PointerEvent<HTMLButtonElement>) {
+    const press = photoPressRef.current;
+    if (!press || press.pointerId !== event.pointerId) return;
+    photoPressRef.current = null;
+    // Safari may suppress the subsequent compatibility click when pointerdown
+    // was cancelled to preserve the keyboard. A trusted release can open it.
+    photoClickGuard.current = performance.now() + 600;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 10) openPhotoPicker(event);
+  }
+
+  function clickPhotoPicker(event: MouseEvent<HTMLButtonElement>) {
+    const native = event.nativeEvent;
+    const physicalClick = event.detail > 0 || ("pointerType" in native && Boolean(native.pointerType));
+    if (physicalClick && performance.now() < photoClickGuard.current) return;
+    openPhotoPicker(event);
+  }
+
   const readyToSend = Boolean(draft.trim() || photo);
   return (
     <>
@@ -654,7 +689,8 @@ function HomeComposer({
         }}
       >
         <button ref={photoButtonRef} type="button" className="circle-control" disabled={disabled || sending || photoPending}
-          onPointerDown={keepKeyboardUntilClick} onClick={() => photoInputRef.current?.click()}
+          data-haptic-off onPointerDown={startPhotoPress} onPointerUp={endPhotoPress} onPointerCancel={() => { photoPressRef.current = null; }}
+          onClick={clickPhotoPicker}
           aria-label={thai ? "แนบรูป" : "Attach photo"} title={thai ? "แนบรูป" : "Attach photo"}><Plus size={22} aria-hidden="true" /></button>
         <input
           value={draft}
