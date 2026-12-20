@@ -10,12 +10,17 @@ const TRAY = 128;
 type PointerHold = { pointer: number; x: number; y: number };
 type Hold = PointerHold | { key: string };
 
-// Chromium/Samsung can hit-test a legacy click again when the held element
-// has already unmounted. Quarantine just the release of this committed hold,
-// not the next fresh tap (and never a keyboard/assistive activation).
-function suppressHoldRelease(hold: PointerHold) {
+function inside(event: PointerEvent<HTMLButtonElement>) {
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+}
+
+// Chromium/Samsung can hit-test a legacy click again after a control moves
+// or disappears on pointer activation. Quarantine just that compatibility
+// click, not the next fresh tap (and never keyboard/assistive activation).
+function suppressPressClick(hold: PointerHold, released = false) {
   let release = { x: hold.x, y: hold.y };
-  let timer = window.setTimeout(cleanup, 15_000);
+  let timer = window.setTimeout(cleanup, released ? 450 : 15_000);
   function cleanup() {
     window.clearTimeout(timer);
     window.removeEventListener("pointerdown", cleanup, true);
@@ -76,7 +81,7 @@ function HoldDelete({ title, disabled, commit }: { title: string; disabled: bool
     timer.current = setTimeout(() => {
       const el = button.current;
       if (active.current !== hold || !el?.isConnected || el.disabled || el.closest("[inert]") || document.hidden) { stop(); return; }
-      if ("pointer" in hold) suppressHoldRelease(hold);
+      if ("pointer" in hold) suppressPressClick(hold);
       stop();
       hapticFeedback(hapticPatterns.confirm);
       commit();
@@ -94,8 +99,7 @@ function HoldDelete({ title, disabled, commit }: { title: string; disabled: bool
     onPointerMove={event => {
       const h = active.current;
       if (!h || !("pointer" in h) || h.pointer !== event.pointerId) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      if (Math.hypot(event.clientX - h.x, event.clientY - h.y) > 14 || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) stop();
+      if (Math.hypot(event.clientX - h.x, event.clientY - h.y) > 14 || !inside(event)) stop();
     }}
     onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop} onPointerLeave={stop} onBlur={stop}
     onContextMenu={event => event.preventDefault()}
@@ -123,6 +127,7 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
   const actions = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const skipClick = useRef(false);
+  const pinTap = useRef<(PointerHold & { moved: boolean }) | null>(null);
   const [offset, setOffset] = useState<number | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -150,7 +155,12 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
     onReveal(next);
   }
   const trayExposed = open && !disabled;
+  const pinDisabled = !trayExposed || (!pinned && atLimit);
   const Icon = pinned ? PinOff : Pin;
+  function activatePin() {
+    if (pinDisabled) return;
+    onPin(); onReveal(false); face.current?.focus({ preventScroll: true });
+  }
   return <li ref={row} className="vs-thread-row" data-chat-id={id} data-open={trayExposed} data-dragging={offset !== null || undefined} data-restored={restore || undefined}
     style={{ "--thread-tray": TRAY + "px", "--thread-offset": (disabled ? 0 : offset ?? (open ? -TRAY : 0)) + "px" } as CSSProperties}
     onBlur={event => { if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) onReveal(false); }}
@@ -191,9 +201,34 @@ export function ThreadRow({ id, title, meta, active, pinned, atLimit, disabled, 
     </button>
     <button type="button" className="vs-thread-reveal" aria-label={`Actions for ${title}`} disabled={disabled} tabIndex={trayExposed ? -1 : 0} onClick={revealWithFocus}>Actions</button>
     <div ref={actions} className="vs-thread-actions" inert={!trayExposed} aria-hidden={!trayExposed || undefined}>
-      <button type="button" className="vs-thread-action vs-thread-pin" disabled={!trayExposed || (!pinned && atLimit)}
+      <button type="button" className="vs-thread-action vs-thread-pin" disabled={pinDisabled}
         aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`} title={!pinned && atLimit ? "Up to five pinned chats" : undefined}
-        onClick={() => { onPin(); onReveal(false); face.current?.focus({ preventScroll: true }); }}>
+        onPointerDown={event => {
+          pinTap.current = null;
+          if (pinDisabled || !event.isPrimary || event.button !== 0 || (event.pointerType !== "touch" && event.pointerType !== "pen")) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pinTap.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        }}
+        onPointerMove={event => {
+          const tap = pinTap.current;
+          if (tap?.pointer === event.pointerId && (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 12 || !inside(event))) tap.moved = true;
+        }}
+        onPointerCancel={() => { pinTap.current = null; }}
+        onLostPointerCapture={() => { pinTap.current = null; }}
+        onPointerUp={event => {
+          const tap = pinTap.current; pinTap.current = null;
+          if (!tap || tap.pointer !== event.pointerId) return;
+          suppressPressClick({ pointer: tap.pointer, x: event.clientX, y: event.clientY }, true);
+          if (pinDisabled || tap.moved || !inside(event) || Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 12) return;
+          // Chromium sometimes omits the click for an otherwise valid tap immediately after a swipe.
+          hapticFeedback(hapticPatterns.tick);
+          activatePin();
+        }}
+        onClick={event => {
+          const native = event.nativeEvent as MouseEvent & { pointerType?: string; sourceCapabilities?: { firesTouchEvents?: boolean } };
+          if (event.detail > 0 && (native.pointerType === "touch" || native.pointerType === "pen" || native.sourceCapabilities?.firesTouchEvents)) return;
+          activatePin();
+        }}>
         <Icon size={16} aria-hidden="true" /><span className="vs-thread-action-label">{pinned ? "Unpin" : "Pin"}</span>
       </button>
       {trayExposed ? <HoldDelete title={title} disabled={disabled} commit={onDelete} /> : <span aria-hidden="true" className="vs-thread-action vs-thread-delete"><Trash2 size={16} /><span>Delete</span></span>}
