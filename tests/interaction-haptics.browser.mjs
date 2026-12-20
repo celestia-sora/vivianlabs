@@ -47,7 +47,7 @@ test("Vivian haptics follow real controls, not typing, background activity, or c
       } });
     });
     const page = await context.newPage();
-    const nav = page.getByRole("navigation", { name: "Main", exact: true });
+    const nav = page.locator("nav.vs-tabs");
     const count = () => page.evaluate(() => window.hapticPulses.length);
     const pulse = async (action) => {
       // Debounce protects against duplicate compatibility events. Let a
@@ -60,12 +60,12 @@ test("Vivian haptics follow real controls, not typing, background activity, or c
     await page.goto(new URL("/chat", base).href);
     const input = page.locator(".vs-composer input:not([type=file]), .vs-composer textarea").last();
     await input.waitFor();
-    await pulse(() => nav.getByRole("link", { name: "More", exact: true }).tap());
+    await pulse(() => nav.locator('a[href="/more"]').tap());
     await page.waitForURL("**/more");
     const card = page.locator(".vs-cards button").first();
     await pulse(async () => { await card.focus(); await page.keyboard.press("p"); });
     await page.locator(".vs-cards .is-pinned").first().waitFor();
-    await pulse(() => page.getByRole("button", { name: "Settings", exact: true }).tap());
+    await pulse(() => page.locator(".vs-header button").filter({ has: page.locator("svg.lucide-settings") }).tap());
     await page.waitForURL((url) => url.pathname === "/setting");
 
     // Use Android-friendly actual touch on a control; test ignored events

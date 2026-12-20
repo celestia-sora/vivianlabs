@@ -68,8 +68,8 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         await page.goto(new URL("/chat", base).toString());
         const main = page.locator("main.vs-page");
         const desktop = name === "desktop";
-        const rail = page.getByRole("navigation", { name: "Main", exact: true });
-        const sidebar = page.getByRole("complementary", { name: "Vivian workspace" });
+        const rail = page.locator("nav.vs-tabs");
+        const sidebar = page.getByRole("complementary").and(page.locator("#vivian-navigation"));
         const nav = desktop ? sidebar : rail;
         await nav.waitFor();
         const bounds = await nav.boundingBox();
@@ -77,8 +77,8 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         if (desktop) {
           assert.ok(bounds.width >= 230 && bounds.height > 800, JSON.stringify(await nav.evaluate((node) => [node, node.parentElement, node.closest("main")].map((el) => ({ cls: el.className, rect: el.getBoundingClientRect().toJSON(), side: getComputedStyle(el).getPropertyValue("--vivian-side"), position: getComputedStyle(el).position, transform: getComputedStyle(el).transform })))));
           assert.equal(await rail.isVisible(), false);
-          assert.equal(await sidebar.getByText("Chats", { exact: true }).isVisible(), true);
-          assert.equal(await page.getByRole("dialog", { name: "Menu" }).isVisible(), false);
+          assert.equal(await sidebar.getByRole("heading", { level: 2 }).isVisible(), true);
+          assert.equal(await page.getByRole("dialog").and(page.locator("#vivian-navigation")).isVisible(), false);
         } else if (name === "phone") {
           assert.ok(bounds.y > 700 && bounds.width >= 380);
         } else {
@@ -87,19 +87,19 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         assert.equal(await main.locator(".vs-composer form").count(), 1);
         assert.equal(await page.locator('a[href="/home"],a[href="/home/"]').count(), 0);
         if (!desktop) {
-          await page.getByRole("button", { name: "Open menu", exact: true }).click();
-          const menu = page.getByRole("dialog", { name: "Menu" });
+          await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
+          const menu = page.getByRole("dialog").and(page.locator("#vivian-navigation"));
           await menu.waitFor();
           await page.keyboard.press("Escape");
           await menu.waitFor({ state: "hidden" });
         }
-        await nav.getByRole(desktop ? "button" : "link", { name: "More", exact: true }).click();
+        await (desktop ? nav.getByRole("button", { name: "เพิ่มเติม", exact: true }) : nav.locator('a[href="/more"]')).click();
         await page.waitForURL("**/more");
         const cards = page.locator(".vs-cards");
         await cards.locator(".vs-card").first().waitFor();
         const columns = await cards.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
         assert.equal(columns, desktop ? 4 : name === "phone" ? 2 : 3, name);
-        if (desktop) assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).count(), 1);
+        if (desktop) assert.equal(await page.locator(".vs-drawer-tools button").filter({ has: page.locator("svg.lucide-settings") }).count(), 1);
         if (name === "tablet") {
           const frames = await page.evaluate(() => window.vivianPuckFrames);
           assert.ok(frames.some(({ frames: travel, vertical }) => vertical && travel[0].transform !== travel.at(-1).transform),
@@ -111,7 +111,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         if (process.env.VIVIAN_TEST_SCREENSHOTS) await page.screenshot({
           path: join(process.env.VIVIAN_TEST_SCREENSHOTS, name + "-more.png"), animations: "disabled",
         });
-        await nav.getByRole(desktop ? "button" : "link", { name: "Companion", exact: true }).click();
+        await (desktop ? nav.getByRole("button", { name: "คู่หู", exact: true }) : nav.locator('a[href="/companion"]')).click();
         await page.waitForURL("**/companion");
         const stage = page.locator(".companion-stage");
         await stage.waitFor();
@@ -121,9 +121,9 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         assert.ok(Math.abs(stageBounds.x - expectedRailWidth) < 2, name);
         assert.ok(Math.abs(stageBounds.width - (options.viewport.width - expectedRailWidth)) < 2, name);
         if (desktop) {
-          const companionRail = page.getByRole("navigation", { name: "Main", exact: true });
+          const companionRail = page.locator("nav.vs-tabs");
           const railBounds = await companionRail.boundingBox();
-          const tabBounds = await companionRail.getByRole("link", { name: "Companion", exact: true }).boundingBox();
+          const tabBounds = await companionRail.locator('a[href="/companion"]').boundingBox();
           assert.equal(railBounds?.width, 76);
           assert.equal(tabBounds?.width, 62);
           assert.equal(tabBounds?.height, 58);
@@ -131,8 +131,8 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         }
         assert.equal(await stage.locator(".composer-pill").count(), 1);
         if (name === "phone") {
-          const link = (label) => page.getByRole("navigation", { name: "Main", exact: true })
-            .getByRole("link", { name: label, exact: true });
+          const link = (label) => page.locator("nav.vs-tabs")
+            .locator('a[href="/' + label.toLowerCase() + '"]');
           const isSceneSettings = (url) => url.pathname === "/setting" && url.searchParams.get("panel") === "scenes";
           const settings = page.locator(".is-settings-surface");
           const presets = settings.locator(".scene-grid");

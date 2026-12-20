@@ -94,9 +94,9 @@ test("A55 Chat preserves a reading anchor across Companion, cloud refresh and br
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     await page.goto(new URL("/chat", base).href);
-    const nav = page.getByRole("navigation", { name: "Main", exact: true });
-    const chat = nav.getByRole("link", { name: "Chat", exact: true });
-    const companion = nav.getByRole("link", { name: "Companion", exact: true });
+    const nav = page.locator("nav.vs-tabs");
+    const chat = nav.locator('a[href="/chat"]');
+    const companion = nav.locator('a[href="/companion"]');
     const enterCompanion = async () => { await companion.tap(); await page.waitForURL("**/companion"); };
     const enterChat = async () => { await chat.tap(); await page.waitForURL("**/chat"); };
     const message = threads[0].messages[12];
@@ -121,7 +121,7 @@ test("A55 Chat preserves a reading anchor across Companion, cloud refresh and br
     await checkPosition(page, message, -11);
 
     const openThread = async (title) => {
-      await page.getByRole("button", { name: "Open menu", exact: true }).tap();
+      await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).tap();
       await page.locator(".vs-drawer-panel").getByRole("button", { name: new RegExp("^" + title) }).tap();
     };
     await openThread(threads[1].title);

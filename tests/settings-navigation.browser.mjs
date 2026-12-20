@@ -47,7 +47,7 @@ test("Settings keeps its own panel clear of the shared app navigation", { timeou
           page.setDefaultTimeout(10_000);
           page.setDefaultNavigationTimeout(30_000);
           await page.goto(new URL("/setting?section=personality", base).href, { waitUntil: "domcontentloaded" });
-          const nav = page.getByRole("navigation", { name: "Main", exact: true });
+          const nav = page.locator("nav.vs-tabs");
           const panel = page.locator(".floating-overlay.is-visible .menu-window");
           await panel.waitFor();
           await nav.waitFor();
@@ -62,17 +62,17 @@ test("Settings keeps its own panel clear of the shared app navigation", { timeou
             assert.ok(n.y > height * .85 && Math.abs(n.width - width) <= 1 && n.y + n.height >= height - 1, JSON.stringify(n));
             assert.ok(p.y + p.height <= n.y + 1, "Settings does not cover the phone bar");
           }
-          if (!touch) assert.ok(await panel.getByRole("complementary", { name: "Vivian Preferences Navigation" }).isVisible());
-          const more = nav.getByRole("link", { name: "More", exact: true });
+          if (!touch) assert.ok(await panel.getByRole("complementary").isVisible());
+          const more = nav.locator('a[href="/more"]');
           assert.equal(await more.getAttribute("aria-current"), "page");
           for (const name of ["Chat", "Companion", "More"]) {
-            const link = nav.getByRole("link", { name, exact: true });
+            const link = nav.locator('a[href="/' + name.toLowerCase() + '"]');
             assert.ok(await link.evaluate((el) => {
               const { x, y, width, height } = el.getBoundingClientRect();
               return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
             }), name + " is reachable");
           }
-          const target = nav.getByRole("link", { name: go, exact: true });
+          const target = nav.locator('a[href="/' + go.toLowerCase() + '"]');
           if (touch) await target.tap(); else await target.click();
           await page.waitForURL((url) => url.pathname === "/" + go.toLowerCase(), { waitUntil: "domcontentloaded" });
         } finally { await context.close(); }

@@ -101,11 +101,11 @@ test("Pick, remove, and send photos without leaking bytes to history or another 
     const preview = page.getByRole("img", { name: "ตัวอย่างรูปแนบ", exact: true });
     const send = page.getByRole("button", { name: "ส่งข้อความ", exact: true });
     const retry = page.getByRole("button", { name: "ลองตอบใหม่", exact: true });
-    const nav = page.getByRole("navigation", { name: "Main", exact: true });
+    const nav = page.locator("nav.vs-tabs");
     const sent = log.locator("[data-chat-photo-sent]");
     const switchTo = async (name) => {
       if (await field.count()) await field.evaluate((input) => input.blur());
-      await nav.getByRole("link", { name, exact: true }).tap();
+      await nav.locator('a[href="/' + name.toLowerCase() + '"]').tap();
       await page.waitForURL("**/" + name.toLowerCase());
     };
     await field.fill(caption);

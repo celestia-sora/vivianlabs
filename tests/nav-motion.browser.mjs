@@ -52,16 +52,16 @@ for (const target of ["Companion", "Chat"]) test("a delayed mobile route can ret
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(new URL("/chat", base).toString());
-    const nav = page.getByRole("navigation", { name: "Main", exact: true });
-    await nav.getByRole("link", { name: "Chat" }).waitFor();
+    const nav = page.locator("nav.vs-tabs");
+    await nav.locator('a[href="/chat"]').waitFor();
     // Slow the spring clock only in this isolated context so an interrupted
     // frame and route handoff can be sampled deterministically on CI.
     await page.evaluate(() => document.documentElement.style.setProperty("--vx-tab-travel", "1800ms"));
-    await nav.getByRole("link", { name: "More" }).click({ noWaitAfter: true });
+    await nav.locator('a[href="/more"]').click({ noWaitAfter: true });
     await page.waitForFunction(() => window.navMotion.length >= 1, undefined, { timeout: 3000 });
     await Promise.race([moreRequest, page.waitForTimeout(2500).then(() => { throw Error("No delayed More request"); })]);
     assert.equal(new URL(page.url()).pathname, "/chat");
-    assert.equal(await nav.getByRole("link", { name: "Chat" }).getAttribute("aria-current"), "page");
+    assert.equal(await nav.locator('a[href="/chat"]').getAttribute("aria-current"), "page");
     const position = await page.evaluate(() => {
       const { animation, puck } = window.navMotion[0];
       animation.pause();
@@ -71,7 +71,7 @@ for (const target of ["Companion", "Chat"]) test("a delayed mobile route can ret
       return (centerX(puck) - centerX(a)) / (centerX(b) - centerX(a));
     });
     assert.ok(position > .4 && position < 1.8, String(position));
-    await nav.getByRole("link", { name: target }).click({ noWaitAfter: true });
+    await nav.locator('a[href="/' + target.toLowerCase() + '"]').click({ noWaitAfter: true });
     const second = await page.evaluate(() => {
       const outgoing = window.navMotion.filter(({ path }) => path === "/chat");
       if (outgoing.length < 2) return null;
@@ -100,16 +100,16 @@ for (const target of ["Companion", "Chat"]) test("a delayed mobile route can ret
       // A slow mount may finish the travel offscreen; it must never replay from zero.
       if (resumed !== null) assert.ok(resumed > 8, "destination must continue, not replay");
     }
-    await nav.getByRole("link", { name: target }).waitFor();
-    assert.equal(await nav.getByRole("link", { name: target }).getAttribute("aria-current"), "page");
+    await nav.locator('a[href="/' + target.toLowerCase() + '"]').waitFor();
+    assert.equal(await nav.locator('a[href="/' + target.toLowerCase() + '"]').getAttribute("aria-current"), "page");
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await nav.getByRole("link", { name: "More" }).focus();
+    await nav.locator('a[href="/more"]').focus();
     const before = await page.evaluate(() => window.navMotion.length);
     await page.keyboard.press("Enter");
     await page.waitForURL("**/more");
-    await nav.getByRole("link", { name: "More" }).waitFor();
+    await nav.locator('a[href="/more"]').waitFor();
     assert.equal(await page.evaluate(() => window.navMotion.length), before);
-    assert.equal(await nav.getByRole("link", { name: "More" }).getAttribute("aria-current"), "page");
+    assert.equal(await nav.locator('a[href="/more"]').getAttribute("aria-current"), "page");
     assert.deepEqual(errors, []);
   } finally {
     releaseMore();

@@ -94,10 +94,13 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false, tabl
   page.setDefaultTimeout(6500);
   await page.goto(new URL("/chat", base).href);
   const drawer = page.locator(".vs-drawer-panel");
-  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  const menu = page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]'));
   const row = thread => drawer.locator('[data-chat-id="' + thread.id + '"]');
   const main = thread => row(thread).locator(".vs-chat-item");
-  const action = (thread, verb) => row(thread).getByRole("button", { name: verb + " " + thread.title, exact: true });
+  const action = (thread, verb) => {
+    const selector = verb === "Hold to delete" ? "button.vs-thread-delete" : 'button.vs-thread-pin[aria-pressed="' + (verb === "Unpin") + '"]';
+    return row(thread).getByRole("button").and(row(thread).locator(selector));
+  };
   const active = () => page.evaluate(() => localStorage.getItem("vivian-active-conversation"));
   const waitActive = thread => page.waitForFunction(key => localStorage.getItem("vivian-active-conversation") === key, thread.id);
   if (!desktop) await menu.tap();
@@ -159,7 +162,7 @@ async function setup(t, { reducedMotion = "no-preference", desktop = false, tabl
 test("A55: scrolling and swiping never open a chat; revealed pin and unpin affect exactly one row", { timeout: 45_000, skip: iPadWebKit }, async t => {
   const f = await setup(t);
   const [active, item, other] = handles;
-  assert.equal(await f.drawer.getByRole("button", { name: /^(Pin |Unpin |Hold to delete )/ }).count(), 0, "no always-on actions");
+  assert.equal(await f.drawer.getByRole("button").and(f.drawer.locator(".vs-thread-actions button")).count(), 0, "no always-on actions");
   const list = f.drawer.locator(".vs-drawer-list");
   const scrollBefore = await list.evaluate(el => el.scrollTop);
   await f.drag(await f.point(f.main(handles[5])), 3, -112);

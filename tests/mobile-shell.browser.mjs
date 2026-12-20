@@ -116,10 +116,10 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     }, [chatId, transcript]);
     const page = await context.newPage();
     await page.goto(new URL("/", base).toString());
-    const nav = page.getByRole("navigation", { name: "Main", exact: true });
+    const nav = page.locator("nav.vs-tabs");
     await nav.waitFor();
     assert.equal(new URL(page.url()).pathname, "/chat");
-    for (const label of ["Chat", "Companion", "More"]) await nav.getByRole("link", { name: label, exact: true }).waitFor();
+    for (const path of ["/chat", "/companion", "/more"]) await nav.locator('a[href="' + path + '"]').waitFor();
     assert.equal(await nav.getByRole("link").count(), 3);
     assert.equal(await page.locator('a[href="/home"],a[href="/home/"]').count(), 0);
     await page.getByText(sample, { exact: true }).waitFor();
@@ -128,13 +128,13 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     await fit(page);
     await snap(page, "vivian-a55-chat");
 
-    await page.getByRole("button", { name: "Open menu", exact: true }).click();
+    await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
     const drawer = page.locator(".vs-drawer-panel");
-    await drawer.getByText("Chats", { exact: true }).waitFor();
+    await drawer.getByRole("heading", { level: 2 }).waitFor();
     await drawer.getByRole("button", { name: /^ลองคุยกับ Vivian/ }).waitFor();
-    assert.equal(await drawer.getByRole("button", { name: "Home", exact: true }).count(), 0);
+    assert.equal(await drawer.getByRole("button", { name: /^(Home|หน้าแรก)$/u }).count(), 0);
     await snap(page, "vivian-a55-drawer");
-    await drawer.getByRole("button", { name: "New", exact: true }).click();
+    await drawer.getByRole("button").and(drawer.locator(".vs-new")).click();
     await page.getByText(sample, { exact: true }).waitFor({ state: "hidden" });
     await snap(page, "vivian-a55-empty-chat");
 
@@ -173,8 +173,8 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
       assert.equal(await typing.locator(".vivian-loading-dots i").first().evaluate((node) => getComputedStyle(node).animationName), "none");
       assert.equal(await page.getByRole("log").getByText("...", { exact: true }).count(), 1);
       assert.equal(calls.length, 1);
-      await page.getByRole("button", { name: "Open menu", exact: true }).click();
-      assert.equal(await drawer.getByRole("button", { name: "More", exact: true }).isEnabled(), true);
+      await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
+      assert.equal(await drawer.getByRole("button", { name: "เพิ่มเติม", exact: true }).isEnabled(), true);
       await page.keyboard.press("Escape");
       await page.locator(".vs-drawer[aria-hidden=true][inert]").waitFor({ state: "attached" });
     } finally { busyGate.release(); }
@@ -190,7 +190,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     assert.equal(calls.length, 2);
     await page.getByRole("alert").filter({ hasText: busyNotice }).waitFor({ state: "hidden" });
 
-    await nav.getByRole("link", { name: "More", exact: true }).click();
+    await nav.locator('a[href="/more"]').click();
     await page.waitForURL("**/more");
     await fit(page);
     const cards = page.locator(".vs-card");
@@ -209,17 +209,17 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     assert.match(await cards.first().textContent(), /เสียงพูด/);
     const start = page.getByRole("button", { name: "โทรหา Vivian" });
     await start.click();
-    const call = page.getByRole("dialog", { name: /^Call with/ });
+    const call = page.getByRole("dialog").and(page.locator(".call-screen"));
     await call.getByRole("button", { name: "เริ่มสาย", exact: true }).waitFor();
     assert.equal(new URL(page.url()).pathname, "/more");
-    await call.getByRole("button", { name: "Close call" }).click();
+    await call.getByRole("button").and(call.locator(".call-minimize")).click();
     await call.waitFor({ state: "hidden" });
     await cards.filter({ hasText: "สไตล์การคุย" }).click();
     await page.waitForURL("**/setting?section=personality");
     await page.getByRole("textbox", { name: "ปรับนิสัยและสไตล์การคุยของ Vivian" }).waitFor();
-    await nav.getByRole("link", { name: "More", exact: true }).click();
+    await nav.locator('a[href="/more"]').click();
     await page.waitForURL("**/more");
-    const settingsButton = page.locator(".vs-header").getByRole("button", { name: "Settings", exact: true });
+    const settingsButton = page.locator(".vs-header button").filter({ has: page.locator("svg.lucide-settings") });
     await settingsButton.click();
     await page.waitForURL("**/setting");
     const theme = page.getByRole("switch", { name: "โหมดมืด", exact: true });
@@ -277,7 +277,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
 
     serveAvatar = true;
     const modelRequested = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/models/${fixtureAvatar.id}`);
-    await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("link", { name: "Companion", exact: true }).click();
+    await page.locator("nav.vs-tabs").locator('a[href="/companion"]').click();
     await page.waitForURL("**/companion");
     try {
       const model = page.locator(".companion-stage .vivian-model-loading");
@@ -286,9 +286,9 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
       assert.equal(await model.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
       assert.equal(await page.locator(".companion-stage .scene-layer").first().isVisible(), true);
       assert.equal(await page.locator(".companion-stage canvas").isVisible(), true);
-      assert.equal(await page.getByRole("navigation", { name: "Main", exact: true }).isVisible(), true);
-      await page.getByRole("button", { name: "Open menu", exact: true }).click();
-      await drawer.getByRole("button", { name: "Chat", exact: true }).waitFor();
+      assert.equal(await page.locator("nav.vs-tabs").isVisible(), true);
+      await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
+      await drawer.getByRole("button", { name: "แชต", exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await modelRequested;
       await fit(page);

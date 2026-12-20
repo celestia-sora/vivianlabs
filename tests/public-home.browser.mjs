@@ -67,7 +67,7 @@ for (const { name, width, height, mobile } of [
 
     assert.equal(await page.locator("html").getAttribute("lang"), "th");
     assert.equal(await page.getByRole("heading", { level: 1, name: "พบกับ Vivian" }).isVisible(), true);
-    assert.equal(await page.getByRole("navigation", { name: "Main", exact: true }).count(), 0);
+    assert.equal(await page.locator("nav.vs-tabs").count(), 0);
     assert.equal(await page.locator("script, iframe, form, dialog").count(), 0);
     assert.equal(await page.getByText(/ไม่มีโมเดลแถม/).isVisible(), true);
     for (const id of ["top", "main", "family-grid", "release-300", "showcase", "work", "cta"]) {

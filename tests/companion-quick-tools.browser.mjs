@@ -123,7 +123,7 @@ test("Companion quick tools open in place on a held touch but not drag or pinch"
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     assert.equal(await composer.isVisible(), true);
-    assert.equal(await page.getByRole("navigation", { name: "Main", exact: true }).isVisible(), true);
+    assert.equal(await page.locator("nav.vs-tabs").isVisible(), true);
     assert.equal(await stage.getByRole("button", { name: "เครื่องมือด่วนของ Vivian", exact: true }).count(), 0, "no extra Companion button");
     assert.equal(await stage.locator(".companion-top-actions > button").count(), 2, "only camera and call remain");
     await page.setViewportSize({ width: 384, height: 520 });

@@ -61,7 +61,7 @@ async function gotoCallback(page, hash) {
 
 async function expectApp(page) {
   await page.waitForURL((url) => url.pathname === landingPath && !url.hash);
-  await page.getByRole("navigation", { name: "Main" }).waitFor();
+  await page.locator("nav.vs-tabs").waitFor();
   const url = new URL(page.url());
   assert.equal(url.pathname, landingPath);
   assert.equal(url.hash, "");

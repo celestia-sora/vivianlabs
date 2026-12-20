@@ -78,7 +78,7 @@ test("saved and fresh chat replies and Companion hide voice cues without rewriti
     await fresh.getByText("ข้อความใหม่ ตามนี้", { exact: true }).waitFor();
     assert.doesNotMatch(await fresh.textContent(), /whispering|\[sighs\]/u);
     await fresh.getByText("const tone = '[playful]';", { exact: true }).waitFor();
-    await fresh.locator("button.ai-message-action-agent[aria-label=Copy]").click({ force: true });
+    await fresh.locator("button.ai-message-action-agent").click({ force: true });
     assert.equal(await page.evaluate(() => window.copiedFixtureText),
       "ข้อความใหม่ ตามนี้\n\n```js\nconst tone = '[playful]';\n```");
     assert.deepEqual(posts[0].messages.filter(({ role }) => role === "assistant").map(({ content }) => content), ["[slight", savedText]);
