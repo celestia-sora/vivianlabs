@@ -42,7 +42,7 @@ export async function readAuthorizedDefaultTasks(
     return { ok: false, reason: "reconnect" };
   }
 
-  const deadline = AbortSignal.timeout(8_000);
+  const deadline = AbortSignal.timeout(6_000);
   let authRejected = false;
   const client = new Client({ name: "vivian-google-tasks-read-only", version: "0.0.1" });
   const transport = new StreamableHTTPClientTransport(new URL(GOOGLE_TASKS_SELF_ENDPOINT), {
@@ -53,7 +53,7 @@ export async function readAuthorizedDefaultTasks(
       if (url !== GOOGLE_TASKS_SELF_ENDPOINT) throw new Error("Unknown MCP endpoint");
       const signal = options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
       const response = await fetcher(input, { ...options, signal, redirect: "error", cache: "no-store" });
-      authRejected ||= response.status === 401 || response.status === 403;
+      authRejected ||= response.status === 401;
       return response;
     },
   });

@@ -18,12 +18,16 @@ const words={
   login:["เข้าสู่ระบบ Vivian","Sign in to Vivian","Vivian にログイン","Vivian 로그인","登录 Vivian"],
   empty:["ไม่มีงานค้างในรายการหลัก","No open tasks in your default list.","未完了のタスクはありません。","미완료 작업이 없어요.","没有未完成的任务。"],
   more:["ยังมีงานอีกใน Google Tasks","More tasks are available in Google Tasks.","Google Tasks に他のタスクがあります。","Google Tasks에 다른 작업이 더 있어요.","更多任务请在 Google Tasks 中查看。"],
-  ready:["เชื่อมแล้ว · อ่านอย่างเดียว (สูงสุด 30 นาที)","Connected · read-only (up to 30 minutes)","接続済み · 読み取り専用（最大30分）","연결됨 · 읽기 전용 (최대 30분)","已连接 · 只读（最长 30 分钟）"],
+  ready:["เชื่อมแล้ว · อ่านอย่างเดียว","Connected · read-only","接続済み · 読み取り専用","연결됨 · 읽기 전용","已连接 · 只读"],
+  testing:["Google ยังอยู่ในโหมดทดสอบ ต้องเชื่อมใหม่ทุก 7 วัน หรือเร็วกว่านั้นถ้าสิทธิ์ถูกยกเลิก","Google is in testing mode. Reconnect every 7 days, or sooner if access is revoked.","Google はテストモードです。7日ごと、またはアクセスが取り消された場合に再接続してください。","Google은 테스트 모드예요. 7일마다 또는 권한이 취소되면 다시 연결하세요.","Google 目前处于测试模式。请每 7 天重新连接；如果访问权被撤销，请提前重连。"],
+  reconnect:["สิทธิ์ Google หมดอายุหรือถูกยกเลิก กดเชื่อมใหม่ได้เลย","Google access expired or was revoked. Connect again to continue.","Google のアクセスが期限切れか取り消されました。再接続してください。","Google 권한이 만료되었거나 취소되었어요. 다시 연결하세요.","Google 授权已过期或被撤销，请重新连接。"],
+  retry:["Google Tasks ยังไม่พร้อม ลองดูงานอีกครั้งในอีกสักครู่","Google Tasks isn’t responding yet. Try showing tasks again in a moment.","Google Tasks に接続できません。少し待ってから再試行してください。","Google Tasks에 연결할 수 없어요. 잠시 후 다시 시도하세요.","暂时无法连接 Google Tasks，请稍后重试。"],
+  consent:["ยังไม่ได้สิทธิ์ต่ออายุจาก Google กรุณากดเชื่อมใหม่แล้วอนุญาตอีกครั้ง","Google didn’t grant renewal access. Connect again and approve access.","更新の許可を取得できませんでした。再接続して許可してください。","Google이 갱신 권한을 주지 않았어요. 다시 연결하고 승인하세요.","Google 未授权续期，请重新连接并允许访问。"],
   cancelled:["การเชื่อมต่อถูกยกเลิกหรือหมดเวลา","Connection cancelled or expired.","接続を中止したか、有効期限が切れました。","연결이 취소되었거나 만료되었어요.","连接已取消或过期。"],
 } as const;
 export default function Tasks(){
   const {label}=useVivianLocale(), [connected,setConnected]=useState(false), [busy,setBusy]=useState(true);
-  const [notice,setNotice]=useState<"fail"|"cancelled"|"login"|"denied"|null>(null);
+  const [notice,setNotice]=useState<"fail"|"cancelled"|"login"|"denied"|"reconnect"|"retry"|"consent"|null>(null);
   const [rows,setRows]=useState<Task[]|null>(null),[more,setMore]=useState(false);
   const once=useRef(false);
   const run=useCallback(async(action:string)=>{
@@ -32,8 +36,10 @@ export default function Tasks(){
       const token=getAuthToken(); if(!token){setNotice("login");return;}
       const r=await fetch("/api/google/tasks/"+action,{method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store"});
       if(!r.ok){setRows(null); if(r.status===401 || r.status===404) setConnected(false);
-        if(r.status===409 && action==="read") setConnected(false);
-        setNotice(r.status===401?"login":r.status===404?"denied":"fail");return;}
+        const code=(await r.json().catch(()=>null))?.code;
+        if(code==="reconnect") setConnected(false);
+        setNotice(r.status===401?"login":r.status===404?"denied":code==="reconnect"?"reconnect":
+          code==="consent"?"consent":action==="read" && r.status===503?"retry":"fail");return;}
       const data=await r.json();
       if(action==="start"){
         const url=new URL(data.url); if(url.origin!=="https://accounts.google.com" || url.pathname!=="/o/oauth2/v2/auth") throw Error();
@@ -53,7 +59,7 @@ export default function Tasks(){
   },[run]);
   return <main className={styles.main}>
     <Link href="/more">{label(words.back)}</Link>
-    <h1>Google Tasks</h1><p>{label(words.detail)}</p>
+    <h1>Google Tasks</h1><p>{label(words.detail)}</p><p>{label(words.testing)}</p>
     <p role="status" aria-live="polite">{busy?label(words.wait):notice?label(words[notice]):connected?label(words.ready):null}</p>
     <div className={styles.actions}>
     {notice==="login"?<Link href="/login">{label(words.login)}</Link>:notice!=="denied" && <>

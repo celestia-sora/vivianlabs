@@ -8,7 +8,7 @@ export function taskStore(): Store {
     async put(r) { const {error}=await db.from(TABLE).upsert(r,{onConflict:"owner_id"}); if(error) throw new Error("store"); },
     async find(filter) {const {data,error}=await db.from(TABLE).select("*").match(filter).maybeSingle(); if(error)throw new Error("store"); return data as Row|null;},
     async advance(r,next) {
-      const {data,error}=await db.from(TABLE).update({phase:next.phase,box:next.box,expires_at:next.expires_at})
+      const {data,error}=await db.from(TABLE).update({txn:next.txn,phase:next.phase,box:next.box,expires_at:next.expires_at})
         .match({owner_id:r.owner_id,txn:r.txn,phase:r.phase}).gt("expires_at",new Date().toISOString()).select("txn").maybeSingle();
       if(error) throw new Error("store"); return !!data;
     },

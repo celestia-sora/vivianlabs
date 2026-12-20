@@ -33,16 +33,26 @@ export async function POST(req:Request,ctx:Ctx){
     if(action==="disconnect") {
       await b.disconnect(a); const r=json({connected:false}); setCookie(r,"",0); return r;
     }
-    const l=await b.lease(a);
-    if(!l || action==="status") return json({connected:!!l});
-    const result=await readAuthorizedDefaultTasks(a.id,l);
-    if(!result.ok) {
-      if(result.reason==="reconnect") await store.remove({owner_id:a.id,txn:l.txn,phase:"lease"});
-      return json({code:result.reason},result.reason==="reconnect"?409:503);
+    if(action==="status") return json({connected:await b.status(a)});
+    let l=await b.lease(a);
+    if(!l) return json({code:"reconnect"},409);
+    if(!await b.current(a,l.txn)) return json({code:"retry"},503);
+    let result=await readAuthorizedDefaultTasks(a.id,l);
+    if(!result.ok && result.reason==="reconnect" && !l.renewed) {
+      // One retry only if a cached ACCESS token was rejected. Never loop refreshes.
+      if(!await b.current(a,l.txn)) return json({code:"retry"},503);
+      l=await b.lease(a,l.txn);
+      if(!l) return json({code:"reconnect"},409);
+      if(!await b.current(a,l.txn)) return json({code:"retry"},503);
+      result=await readAuthorizedDefaultTasks(a.id,l);
     }
-    if((await b.lease(a))?.txn!==l.txn) return json({connected:false},409);
+    if(!result.ok) return json({code:"unavailable"},503);
+    if(!await b.current(a,l.txn)) return json({code:"retry"},503);
     return json({connected:true,tasks:result.tasks,moreAvailable:result.moreAvailable});
-  } catch(e) {return json({code:e instanceof Failure?e.code:"unavailable"},e instanceof Failure?409:503);}
+  } catch(e) {
+    const code=e instanceof Failure?e.code:"unavailable";
+    return json({code},["expired","scope","account","consent","reconnect"].includes(code)?409:503);
+  }
 }
 export async function GET(req:Request,ctx:Ctx) {
   const c=config();

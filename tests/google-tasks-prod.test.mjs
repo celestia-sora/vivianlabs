@@ -4,7 +4,7 @@ import {config,owner,ORIGIN,CALLBACK,SCOPES,SCOPE,safeRequest,hash,cookie,COOKIE
 import {readAuthorizedDefaultTasks,GOOGLE_TASKS_SELF_ENDPOINT} from "../lib/google-tasks/read.ts";
 const env={NODE_ENV:"production",VERCEL_ENV:"production",VIVIAN_TASKS_PROD_ENABLED:"1",VIVIAN_TASKS_OWNER_EMAIL:"owner@example.test",VIVIAN_TASKS_OAUTH_CLIENT_ID:"demo-1234.apps.googleusercontent.com",VIVIAN_TASKS_OAUTH_CLIENT_SECRET:"synthetic-secret",VIVIAN_TASKS_VAULT_KEY:randomBytes(32).toString("base64")};
 const c=config(env),u={id:"test-owner",email:c.email,email_confirmed_at:"confirmed",is_anonymous:false},a=owner(c,u,"synthetic-session");
-const tok="never-a-real-access-token";
+const tok="never-a-real-access-token", refresh="never-a-real-refresh-token";
 function store(){const rows=new Map, matches=(r,f)=>Object.entries(f).every(([k,v])=>r[k]===v);
   // PostgREST returns UTC +00:00, while JS serializes Z.
   const canonical=r=>({...r,expires_at:r.expires_at.replace("Z","+00:00")});
@@ -13,7 +13,7 @@ function store(){const rows=new Map, matches=(r,f)=>Object.entries(f).every(([k,
     remove:async f=>{for(const[k,v] of rows)if(matches(v,f))rows.delete(k);}};}
 function provider({scope=SCOPES.join(" "),who={sub:"test-google",email:c.email,email_verified:true},tokenExtra={},observe=()=>{}}={}){
   return async(url,opt)=>{assert.equal(opt.redirect,"error");assert.equal(opt.cache,"no-store");observe(url,opt);
-    if(url==="https://oauth2.googleapis.com/token"){assert.equal(opt.body.get("redirect_uri"),CALLBACK);assert.equal(opt.body.get("code"),"test-code");return Response.json({access_token:tok,expires_in:3600,token_type:"Bearer",scope,...tokenExtra});}
+    if(url==="https://oauth2.googleapis.com/token"){assert.equal(opt.body.get("redirect_uri"),CALLBACK);assert.equal(opt.body.get("code"),"test-code");return Response.json({access_token:tok,expires_in:3600,token_type:"Bearer",refresh_token:refresh,scope,...tokenExtra});}
     assert.equal(url,"https://openidconnect.googleapis.com/v1/userinfo");assert.equal(opt.headers.Authorization,"Bearer "+tok);return Response.json(who);};}
 const query=s=>new URLSearchParams({state:new URL(s.url).searchParams.get("state"),code:"test-code"});
 async function pending(options){const db=store(),b=broker(c,db,provider(options)),s=await b.start(a);return{db,b,s,q:query(s)};}
@@ -33,11 +33,11 @@ test("blocks cross-site mutation, missing Origin, wrong method and alternate hos
   assert.ok(safeRequest(req({"sec-fetch-mode":"navigate"},"GET"),true));assert.ok(!safeRequest(req({"sec-fetch-mode":"cors"},"GET"),true));
   assert.equal(cookie(req({cookie:COOKIE+"="+"a".repeat(43)+"; "+COOKIE+"="+"b".repeat(43)})),"");
 });
-test("OAuth state, cookie and PKCE are independent; atomic claim; lease stored encrypted; no refresh token",async()=>{
+test("OAuth state, cookie and PKCE are independent; atomic claim; access and refresh tokens stored encrypted; same verified owner across re-login",async()=>{
   let challenge="",exchanges=0;
   const {b,s,q,db}=await pending({observe:(url,opt)=>{if(url.includes("/token")){exchanges++;assert.equal(hash(opt.body.get("code_verifier")),challenge);}}});
   const params=new URL(s.url).searchParams;challenge=params.get("code_challenge");
-  assert.equal(params.get("redirect_uri"),CALLBACK);assert.equal(params.get("scope"),SCOPES.join(" "));assert.equal(params.get("access_type"),"online");assert.equal(params.get("code_challenge_method"),"S256");assert.notEqual(params.get("state"),s.binder);
+  assert.equal(params.get("redirect_uri"),CALLBACK);assert.equal(params.get("scope"),SCOPES.join(" "));assert.equal(params.get("access_type"),"offline");assert.match(params.get("prompt"),/consent/);assert.equal(params.get("code_challenge_method"),"S256");assert.notEqual(params.get("state"),s.binder);
   const encoded=JSON.stringify([...db.rows.values()]);assert.ok(!encoded.includes(s.binder)&&!encoded.includes(params.get("state")));
   assert.equal(await b.returned(q,"wrong-cookie"),false);assert.equal(await b.returned(new URLSearchParams({code:"test-code",state:"invalid"}),s.binder),false);
   assert.equal(await b.returned(q,s.binder),true);assert.equal(await b.returned(q,s.binder),false);
@@ -45,13 +45,13 @@ test("OAuth state, cookie and PKCE are independent; atomic claim; lease stored e
   await assert.rejects(b.finish({...a,session:"different-session"},s.binder),/expired/);
   await assert.rejects(b.finish({...a,id:"different-owner"},s.binder),/expired/);
   const results=await Promise.allSettled([b.finish(a,s.binder),b.finish(a,s.binder)]);assert.equal(results.filter(r=>r.status==="fulfilled").length,1);assert.equal(exchanges,1);
-  const l=await b.lease(a);assert.equal(l.accessToken,tok);assert.ok(l.expiresAt<=Date.now()+1800000);assert.equal(await b.lease({...a,session:"new"}),null);
-  assert.ok(!JSON.stringify([...db.rows.values()]).includes(tok));await b.disconnect(a);assert.equal(await b.lease(a),null);
+  const l=await b.lease(a);assert.equal(l.accessToken,tok);assert.ok(l.expiresAt<=Date.now()+3600000);assert.equal((await b.lease({...a,session:"new"})).accessToken,tok);
+  assert.ok(!JSON.stringify([...db.rows.values()]).includes(tok));assert.ok(!JSON.stringify([...db.rows.values()]).includes(refresh));await b.disconnect(a);assert.equal(await b.lease(a),null);
 });
-test("denies excess/missing scopes, unverified/different account, or a refresh token",async()=>{
+test("denies excess/missing scopes, unverified/different account, or no refresh token",async()=>{
   for(const opt of [{scope:SCOPES.join(" ")+" https://www.googleapis.com/auth/tasks"},{scope:SCOPE},
       {who:{sub:"test",email:c.email,email_verified:false}},{who:{sub:"test",email:"other@example.test",email_verified:true}},
-      {tokenExtra:{refresh_token:"should-not-be-issued"}}]){
+      {tokenExtra:{refresh_token:null}}]){
     const {b,s,q}=await pending(opt);assert.ok(await b.returned(q,s.binder));await assert.rejects(b.finish(a,s.binder));assert.equal(await b.lease(a),null);
   }
 });
