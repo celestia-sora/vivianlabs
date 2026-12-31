@@ -17,6 +17,7 @@ export const SHELL_MESSAGES = {
   "No chats found": ["ไม่เจอแชตที่ค้นหาแฮะ","No chats found","チャットが見つかりません","검색 결과가 없어요","没找到匹配的聊天"],
   "No chats yet": ["ยังไม่มีแชตเลย","No chats yet","チャットはまだありません","아직 채팅이 없어요","还没有聊天"],
   "Chat history": ["ประวัติแชต","Chat history","チャット履歴","채팅 기록","聊天记录"],
+  "All messages": ["ทั้งหมด","All messages","すべて","전체","全部"],
   "New": ["แชตใหม่","New","新規","새 채팅","新聊天"],
   "Settings": ["ตั้งค่า","Settings","設定","설정","设置"],
   "Open menu": ["เปิดเมนู","Open menu","メニューを開く","메뉴 열기","打开菜单"],

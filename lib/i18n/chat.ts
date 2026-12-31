@@ -2,6 +2,21 @@ import type { MessageMap } from "./locale";
 
 // Text columns: Thai, English, Japanese, Korean, Simplified Chinese.
 export const CHAT_MESSAGES = {
+  "Find topic": ["ค้นหาหัวข้อ","Find a topic","トピック検索","주제 검색","搜索话题"],
+  "Memory inspector": ["ดูความจำ","View memories","記憶を見る","기억 보기","查看记忆"],
+  "Episodes": ["ช่วงสนทนา","Episodes","会話の区切り","대화 구간","对话片段"],
+  "Decisions": ["ข้อสรุปที่พูดถึง","Decisions mentioned","決定事項","결정 사항","提及的决定"],
+  "Tasks mentioned": ["งานที่พูดถึง","Tasks mentioned","話題のタスク","언급한 작업","提及的任务"],
+  "Timeline": ["ทั้งหมด","Timeline","すべて","전체","全部"],
+  "Latest": ["ล่าสุด","Latest","最新","최근","最新"],
+  "Dot hint": ["แตะป้ายบนข้อความเพื่อจัดหัวข้อ","Tag a message to start a Dot.","メッセージにタグを追加","메시지에 태그를 추가하세요","为消息添加标签"],
+  "Invalid dots": ["ใส่ได้ 6 หัวข้อ ชื่อละ 48 ตัวอักษร","Use up to six short topic names.","最大6件","최대 6개","最多6个"],
+  "Local dots": ["บันทึกในเครื่องนี้","Saved on this device","端末に保存","기기에 저장됨","已保存到本机"],
+  "Dot error": ["บันทึกไม่ได้ ลองอีกครั้ง","Could not save. Try again.","保存できません","저장 실패","保存失败"],
+  "Edit dots": ["จัดหัวข้อ","Edit dots","タグ編集","태그 편집","编辑标签"],
+  "Dot names": ["คั่นหัวข้อด้วย ,","Separate topics with commas","カンマ区切り","쉼표로 구분","用逗号分隔"],
+  "Save dots": ["บันทึก","Save","保存","저장","保存"],
+  "Close dots": ["ปิด","Close","閉じる","닫기","关闭"],
   "Happy {day}": ["สุขสันต์{day}","Happy {day}","{day}、やっほー","{day}이네요!","{day}好呀"],
   "วันนี้มีอะไรอยู่ในใจ?": ["วันนี้มีอะไรอยู่ในใจ?","What's on your mind today?","今日はどんな話する？","오늘은 무슨 얘기 해볼까요?","今天想聊点什么？"],
   "คุยกับ Vivian": ["คุยกับ Vivian","Message Vivian","Vivian にメッセージ","Vivian에게 메시지 보내기","给 Vivian 发消息"],

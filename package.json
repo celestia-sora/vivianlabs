@@ -25,7 +25,7 @@
     "test:storage:postgres": "node --test tests/storage-postgres.test.mjs",
     "test:scenes": "node --experimental-strip-types --test tests/scenes.test.mjs tests/scene-preload.test.mjs",
     "test:scenes:integration": "node --test tests/scenes.integration.test.mjs",
-    "test:history": "node --experimental-strip-types --test tests/chat-history.test.mjs",
+    "test:history": "node --experimental-strip-types --test tests/chat-history.test.mjs tests/dots.test.mjs",
     "test:history:integration": "node --test tests/chat-history.integration.test.mjs",
     "test:history:postgres": "node --test tests/chat-history.postgres.test.mjs",
     "test:voice-preferences": "node --experimental-strip-types --test tests/voice-preferences.test.mjs",

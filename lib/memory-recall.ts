@@ -7,6 +7,7 @@ export type RecallItem = {
   importance?: number;
   updated_at?: string;
   last_used_at?: string;
+  pinned?: boolean;
   use_count?: number;
   embedding?: number[] | null;
   superseded?: boolean;
@@ -103,7 +104,7 @@ export function recallMemories(
       ? cosineSimilarity(opts.queryEmbedding, item.embedding)
       : 0;
     const lastActivity = item.last_used_at ?? item.updated_at;
-    const ageDays = Math.max(0, (now - new Date(lastActivity ?? now).getTime()) / 86_400_000);
+    const ageDays = item.pinned ? 0 : Math.max(0, (now - new Date(lastActivity ?? now).getTime()) / 86_400_000);
     const base =
       Number(item.importance ?? 3) * (1 / (1 + ageDays / 45)) +
       Math.min(1, Number(item.use_count ?? 0) / 10);

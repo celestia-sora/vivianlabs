@@ -501,6 +501,8 @@ function createHarness(options = {}) {
 
   const routes = {
     conversations: load("../app/api/conversations/route.ts", {
+      "@/lib/chat-connectors-server": { chatConnectorEligibility: () => [] },
+      "@/lib/dots": load("../lib/dots.ts"),
       "@/lib/auth/server": authServer,
       "@/lib/supabase-admin": supabaseAdminMod,
       "@/lib/chat-history-store": chatHistoryStore,
@@ -677,6 +679,7 @@ function createHarness(options = {}) {
         "@/lib/chat-grounding": load("../lib/chat-grounding.ts", {}, globals),
         "@/lib/chat-prompt-budget": load("../lib/chat-prompt-budget.ts", {}, globals),
         "@/lib/chat-deadline": load("../lib/chat-deadline.ts", {}, globals),
+        "@/lib/dots": load("../lib/dots.ts"),
         "@/lib/chat-history": chatHistory,
         "@/lib/chat-history-store": chatHistoryStore,
         "@/lib/auth/server": authServer,

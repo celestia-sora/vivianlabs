@@ -585,3 +585,13 @@ Follow up only where needed: verify live Google provider configuration and produ
 
 - Selecting any custom scene sent `{ activeSceneId, preset: null }` to `PATCH /api/scenes/preferences`, but `setScenePreferences` rejected `preset: null` with "Invalid default scene", so the scene only showed locally. The server now treats `preset: null` as an explicit clear that never clears the `activeSceneId` set in the same patch.
 - Verification: `npx tsc --noEmit`, `npm run build`, `git diff --check`, `npm run test:scenes` 20/20 (including the new `selecting a custom scene with preset:null persists` regression), `npm run test:companion` 7/7, `tests/live2d-emotion.test.mjs` 4/4.
+
+## One Chat and Dots on feature/one-chat-dots
+
+Based on origin/main de758c7 and the existing local Dots work. Web /chat merges messages by timestamp while retaining each source conversation for sync, attachments and ownership checks. Older sidebar items filter the timeline. Focused replies append to the active conversation. An episode starts at a topic or source change or a gap over 30 minutes. Local Thai/English rules hide short one-off topics. Users can search, focus, inspect related topics, and edit up to six labels per message. Removing all labels preserves the message. Decisions and tasks are source excerpts, not verified open work.
+
+Apply supabase/migrations/20261221000000_message_dots.sql before enabling MEMORY_DOTS=1 on the server. This enables cloud label edits and pinning in /setting?panel=memories. Without it labels rely on device cache. Enabling MEMORY_DOTS_AI=1 as well allows a separate background Groq request for eligible new messages. It requires an existing Groq key. Previous history uses local detection unless labeled. Neither migration nor deployment was performed. Turn off both flags to roll back without deleting records.
+
+The inspector deletes a single memory after confirmation. Source messages and summaries survive. No global forgetting, correction propagation, proactive scheduling, automated hierarchy management or inference review was added. The topic network shows co-occurrence. The timeline still loads all history and needs pagination for large accounts. Native UI is unchanged.
+
+Local verification used mock data. Run npm run test:history and npm run test:memory, then run tests/dots.browser.mjs against a local Next dev server on port 3000 with VIVIAN_TEST_BROWSER set to the Chromium executable. The browser test intercepts API requests. No live model or database write was tested.

@@ -243,3 +243,10 @@ test("counters track failures without storing content", () => {
   // Counters are module-internal; assert via bump side-effect does not throw.
   assert.ok(counts !== null);
 });
+
+test("pinning offsets age while supersession and expired mood safeguards still apply", () => {
+  const old = row({updated_at:new Date(NOW - 200 * day).toISOString(),memory:"Orion"});
+  const pinned = {...old,pinned:true};
+  assert.ok(scoreMemory(pinned,"Orion",NOW).score > scoreMemory(old,"Orion",NOW).score);
+  assert.equal(rankMemories([{...pinned,superseded_by:7},{...pinned,type:"mood",created_at:old.updated_at}],"Orion",{},NOW).length,0);
+});

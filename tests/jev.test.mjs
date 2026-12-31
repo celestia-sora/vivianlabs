@@ -309,6 +309,7 @@ function chatFixture({ values, jevFetch, env = {}, denied = null, groqReply, gem
     // keeping legacy behavior asserted below.
     "@/lib/memory-v2": load("../lib/memory-v2.ts"),
     "@/lib/memory-consolidation": { runConsolidation: async () => ({ ok: true, mergedDuplicates: 0, resolvedContradictions: 0, decayed: 0, expiredMoodsDropped: 0, episodesRolled: 0, staleEmbeddings: 0, capped: false }), writeMemoryItem: async () => "inserted" },
+    "@/lib/dots": load("../lib/dots.ts"),
     "@/lib/chat-history": load("../lib/chat-history.ts", {}, { crypto: require("node:crypto").webcrypto }),
     "@/lib/chat-history-store": { saveHistory: async () => { calls.push({ kind: "history" }); } },
     "next/server": { ...require("next/server"), after: (callback) => background.push(callback) },

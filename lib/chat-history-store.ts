@@ -71,7 +71,30 @@ export async function readSavedChatReply(db: SupabaseClient, id: string, replyId
 
 export async function readHistory(db: SupabaseClient, id: string, after: string, userKey = "default") {
   await assertConversationOwner(db, id, userKey);
-  const { data, error } = await db.from("messages").select("id,client_message_id,role,content,created_at").eq("conversation_id", id).gt("id", after).order("id").limit(100);
+  const table = db.from("messages");
+  const query = process.env.MEMORY_DOTS === "1"
+    ? table.select("id,client_message_id,role,content,created_at,dots")
+    : table.select("id,client_message_id,role,content,created_at");
+  const { data, error } = await query.eq("conversation_id", id).gt("id", after).order("id").limit(100);
   if (error) throw new HistoryError("Chat history is temporarily unavailable.", 503);
-  return { messages: (data ?? []).map((row) => ({ id: row.client_message_id, from: row.role === "user" ? "me" : "vivian", text: row.content, timestamp: row.created_at })), nextCursor: data?.length === 100 ? String(data.at(-1)!.id) : null };
+  return { messages: (data ?? []).map((row) => ({ id: row.client_message_id, ...("dots" in row && Array.isArray(row.dots) ? { dots: row.dots } : {}), from: row.role === "user" ? "me" : "vivian", text: row.content, timestamp: row.created_at })), nextCursor: data?.length === 100 ? String(data.at(-1)!.id) : null };
+}
+
+export async function assignDots(db: SupabaseClient, userKey: string, id: string, messageId: string,
+  topics: string[], evidence?: unknown): Promise<void> {
+  if (!historyUuid(messageId)) throw new HistoryError("Invalid message ID.");
+  await assertConversationOwner(db, id, userKey);
+  const match = { conversation_id: id, client_message_id: messageId, role: "user" };
+  const { data, error } = await db.from("messages").select("content").match(match).maybeSingle();
+  if (error) throw new HistoryError("History unavailable.", 503);
+  if (!data) throw new HistoryError("Message not found.", 404);
+  const dots = topics.map((topic, i) => {
+    const item = Array.isArray(evidence) ? evidence[i] : null;
+    if (evidence === undefined) return { topic, quote: data.content.slice(0, 320) };
+    if (item?.topic !== topic || typeof item.quote !== "string" || !item.quote.trim() ||
+      item.quote.length > 320 || !data.content.includes(item.quote)) throw new HistoryError("Invalid topic evidence.");
+    return { topic, quote: item.quote };
+  });
+  const result = await db.from("messages").update({ dots }).match(match).select("id").single();
+  if (result.error) throw new HistoryError("Could not update topics.", 503);
 }

@@ -22,7 +22,7 @@ import { stepSimulation, easeDisplayed, desiredUploadPercent } from "@/lib/uploa
 import { singleFlightModel, preloadModelPackages } from "@/lib/model-preload";
 import { subscribeModelLibrary } from "@/lib/model-library-realtime";
 import { useConversationHistory } from "@/lib/use-conversation-history";
-import { historyMessage, HISTORY_CACHE_KEY, type HistoryMessage, type HistoryConversation } from "@/lib/chat-history";
+import { historyMessage, HISTORY_CACHE_KEY, type HistoryMessage } from "@/lib/chat-history";
 import { deleteCloudHistory } from "@/lib/chat-history-client";
 import { authFetch, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
 import { displayAssistantText } from "@/lib/speech";
@@ -126,12 +126,12 @@ function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
 }
 
 type Message = HistoryMessage;
-type Memory = { id: number; memory: string; category: string; importance: number };
+type Memory = { pinned?: boolean; id: number; memory: string; category: string; importance: number };
 const PANELS = ["conversations", "memories", "character", "scenes", "voice", "status", "settings"] as const;
 type Panel = (typeof PANELS)[number];
 type AvatarMode = "live2d" | "3d";
 const AVATAR_MODE_STORAGE_KEY = "vivian-avatar-mode";
-type Conversation = HistoryConversation;
+
 function isModelVisible(pack: ModelPackage, accountId: string): boolean {
   return !pack.cloudOwner || pack.cloudOwner === accountId || pack.cloudOwner === "shared";
 }
@@ -576,6 +576,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   userProfileRef.current = userProfile;
   syncUserProfileFromAccountRef.current = syncUserProfileFromAccount;
   const [editingMemoryId, setEditingMemoryId] = useState<number | null>(null);
+  const [changingMemory, setChangingMemory] = useState<number | null>(null);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memorySummary, setMemorySummary] = useState("");
   const [memorySummaryDraft, setMemorySummaryDraft] = useState("");
@@ -2846,6 +2847,26 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     reader.readAsText(file);
   }
 
+  async function changeMemory(memory: Memory, remove: boolean) {
+    if (changingMemory !== null || resettingRef.current) return;
+    if (remove && !window.confirm(t("Delete single memory"))) return;
+    const generation = memoryGenerationRef.current;
+    setChangingMemory(memory.id);
+    try {
+      const response = await authFetch("/api/memory", {
+        method: remove ? "DELETE" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(remove ? { scope: "memory", id: memory.id } : { id: memory.id, pinned: !memory.pinned }),
+      });
+      if (!response.ok) throw new Error();
+      if (generation !== memoryGenerationRef.current) return;
+      setMemories(items => remove ? items.filter(item => item.id !== memory.id)
+        : items.map(item => item.id === memory.id ? { ...item, pinned: !memory.pinned } : item));
+    } catch {
+      if (generation === memoryGenerationRef.current) setErrorNotice("เซฟความจำตรงนี้ไม่ติดแฮะ ลองอีกทีนะ");
+    } finally { setChangingMemory(null); }
+  }
+
   async function saveMemory(memory: Memory) {
     const response = await authFetch("/api/memory", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: memory.id, memory: memoryDraft, category: memory.category, importance: memory.importance }) });
     if (!response.ok) return setErrorNotice("เซฟความจำตรงนี้ไม่ติดแฮะ ลองอีกทีนะ");
@@ -3048,26 +3069,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     window.addEventListener("popstate", onHardwareBack);
     return () => window.removeEventListener("popstate", onHardwareBack);
   }, [isSettings, requestedPanel, sidebarOpen, panel]);
-  function selectConversation(conversation: Conversation) {
-    if (sending || resettingRef.current || !history.ready) return;
-    stopSpeech();
-    setErrorNotice(null);
-    setActiveConversationId(conversation.id);
-    window.localStorage.setItem("vivian-active-conversation", conversation.id);
-    setMessages(conversation.messages);
-    closeMenu();
-  }
-  function newConversation() {
-    if (sending || resettingRef.current || !history.ready) return;
-    stopSpeech();
-    setPreviewConversationId(null);
-    setErrorNotice(null);
-    const id = crypto.randomUUID();
-    setActiveConversationId(id);
-    window.localStorage.setItem("vivian-active-conversation", id);
-    setMessages([]);
-    closeMenu();
-  }
   async function deleteConversation(id: string) {
     if (sending || resettingRef.current) return;
     setErrorNotice(null);
@@ -3547,9 +3548,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
               </button>
             </div>
             <div className="tahoe-sidebar-action">
-              <button type="button" className="tahoe-new-chat-btn" onClick={newConversation}>
+              <button type="button" className="tahoe-new-chat-btn" onClick={newDrawerChat}>
                 <Plus size={16} strokeWidth={2} aria-hidden="true" />
-                <span>{t("เริ่มแชตใหม่")}</span>
+                <span>{t("แชตทั้งหมด")}</span>
               </button>
             </div>
             <nav className="tahoe-sidebar-nav" aria-label={t("หมวดหมู่การตั้งค่า")}>
@@ -3673,7 +3674,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   onOpenRequest={() => setRequestModalOpen(true)}
                   onOpenProfile={() => { closeMenu(); setOnboardingOpen(true); }}
                 />
-                <button type="button" className="floating-new-chat" onClick={newConversation}><Plus size={17} strokeWidth={2} aria-hidden="true" /> {t("เริ่มแชตใหม่")}</button>
+                <button type="button" className="floating-new-chat" onClick={newDrawerChat}><Plus size={17} strokeWidth={2} aria-hidden="true" /> {t("แชตทั้งหมด")}</button>
                 <div className="floating-menu-list">{navigation.map((item) => <button key={item.key} type="button" className="floating-nav-item" onClick={() => openPanel(item.key)}><TahoeNavIcon panel={item.key} size={18} /><span>{item.label}</span><span className="nav-chevron" aria-hidden="true"><ChevronRight size={16} /></span></button>)}</div>
               </div>
             </>}
@@ -3704,7 +3705,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                       })}
                     </div>
                     <div className="preview-actions">
-                      <button type="button" className="ghost-btn primary" onClick={() => selectConversation(preview)}>{t("เปิดแชตนี้")}</button>
+                      <button type="button" className="ghost-btn primary" onClick={() => openDrawerChat(preview.id)}>{t("เปิดแชตนี้")}</button>
                       <button type="button" className="ghost-btn danger" onClick={() => void deleteConversation(preview.id)}>{t("ลบแชต")}</button>
                     </div>
                   </div>
@@ -3786,7 +3787,15 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 )}
                 {memorySummaryNotice && <p className="memory-summary-notice" role="status">{t(memorySummaryNotice)}</p>}
               </section>
-              <div className="memory-list">{memories.length ? memories.map((memory) => <article key={memory.id}><Icon name="memory" size={18}/>{editingMemoryId === memory.id ? <div className="memory-edit"><textarea value={memoryDraft} maxLength={500} onChange={(event) => setMemoryDraft(event.target.value)}/><div><button type="button" onClick={() => void saveMemory(memory)}>{t("เซฟ")}</button><button type="button" onClick={() => setEditingMemoryId(null)}>{t("ยกเลิก")}</button></div></div> : <><p><strong>{memory.category}</strong>{memory.memory}</p><button type="button" className="memory-edit-button" onClick={() => { setEditingMemoryId(memory.id); setMemoryDraft(memory.memory); }}>{t("แก้")}</button></>}</article>) : <p className="floating-empty">{t("ตอนนี้ยังไม่มีเรื่องที่ Vivian จดไว้เลย คุยกันไปเรื่อย ๆ เดี๋ยวก็จำได้เอง")}</p>}</div>
+              <div className="memory-list">{memories.length ? memories.map((memory) => <article key={memory.id}><Icon name="memory" size={18}/>{editingMemoryId === memory.id ? <div className="memory-edit"><textarea value={memoryDraft} maxLength={500} onChange={(event) => setMemoryDraft(event.target.value)}/><div><button type="button" onClick={() => void saveMemory(memory)}>{t("เซฟ")}</button><button type="button" onClick={() => setEditingMemoryId(null)}>{t("ยกเลิก")}</button></div></div> : <><p><strong>{memory.category}</strong>{memory.memory}</p>
+                <div className="memory-edit">
+                  {typeof memory.pinned === "boolean" && <button type="button" disabled={changingMemory !== null}
+                    aria-pressed={memory.pinned} onClick={() => void changeMemory(memory, false)}>
+                    {t(memory.pinned ? "Unpin memory" : "Pin memory")}
+                  </button>}
+                  <button type="button" disabled={changingMemory !== null} onClick={() => void changeMemory(memory, true)}>{t("Delete memory")}</button>
+                </div>
+                <button type="button" disabled={changingMemory !== null} className="memory-edit-button" onClick={() => { setEditingMemoryId(memory.id); setMemoryDraft(memory.memory); }}>{t("แก้")}</button></>}</article>) : <p className="floating-empty">{t("ตอนนี้ยังไม่มีเรื่องที่ Vivian จดไว้เลย คุยกันไปเรื่อย ๆ เดี๋ยวก็จำได้เอง")}</p>}</div>
             </>}
             {panel === "scenes" && <><SceneManager library={sceneLibrary} cloudAllowed={account ? account.capabilities.canUseCloudScenes : true} onRequestSelected={() => setRequestModalOpen(true)}/><p className="floating-note">{t("ฉากเริ่มต้น")}</p><div className="scene-grid">{(Object.keys(BACKGROUNDS) as Array<keyof typeof BACKGROUNDS>).map((scene) => <button key={scene} type="button"  className={!activeCustomSceneId && selectedPreset === scene ? "is-selected" : ""} onClick={() => selectPresetScene(scene)}><span style={{ backgroundImage: `url(${BACKGROUNDS[scene]})` }}/><strong>{t("Christmas")} {scene === "day" ? t("กลางวัน") : t("กลางคืน")}</strong></button>)}</div></>}
             {panel === "voice" && (() => {

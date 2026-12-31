@@ -14,7 +14,7 @@ function fixture() {
   };
   const window = Object.assign(new EventTarget(), { setInterval: () => 1, clearInterval() {} });
   const loaded = loadSceneModule('../lib/use-conversation-history.ts', {
-    react: hooks, '@/lib/chat-history': historyContract,
+    react: hooks, "@/lib/auth/fetch": { getAuthToken: () => null }, '@/lib/chat-history': historyContract,
     '@/lib/history-mutations': loadSceneModule('../lib/history-mutations.ts', {
       '@/lib/auth/fetch': { getAuthToken: () => null }, '@/lib/chat-history': historyContract,
     }),
