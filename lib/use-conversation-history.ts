@@ -313,8 +313,28 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     return mutations.remove({ thread, index, fallbackId: crypto.randomUUID() }, () => deleteCloudHistory(id));
   }, []);
   const resume = useCallback(() => { paused.current = false; }, []);
+  async function reviseHistory(removed: string[] = [], titles: string[] = []) {
+    // Discard pre-confirmation GETs and redact the device cache before waiting for the network.
+    generation.current++;
+    refreshCount.current++;
+    refreshing.current = false;
+    if (removed.length || titles.length) {
+      const ids = new Set(removed);
+      const redacted = state.current.conversations.map(thread => ({
+        ...thread, title: titles.includes(thread.id) ? "…" : thread.title,
+        messages: thread.messages.map(message => message.id && ids.has(message.id)
+          ? {...message, text:"[removed]", removed:true, dots:[], synced:true} : message),
+      }));
+      state.current.conversations = redacted;
+      setConversations(redacted);
+      const active = redacted.find(thread => thread.id === state.current.activeConversationId);
+      if (active) setMessages(active.messages);
+      cache(redacted);
+    }
+    await refresh();
+  }
   function setDots(source: string, id: string, dots: HistoryMessage["dots"]) {
     dispatch({ kind: "dots", source, id, dots });
   }
-  return { messages, setMessages, setDots, conversations, googleConnectors, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
+  return { messages, setMessages, reviseHistory, setDots, conversations, googleConnectors, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
 }

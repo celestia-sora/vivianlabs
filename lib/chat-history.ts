@@ -1,4 +1,5 @@
 export interface HistoryMessage {
+  removed?: boolean;
   dots?: { topic: string; quote: string }[];
   id?: string;
   synced?: boolean;

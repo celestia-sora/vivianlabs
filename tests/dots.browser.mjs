@@ -13,11 +13,21 @@ try {
     localStorage.setItem("vivian_auth_token","dots-fixture");
     localStorage.setItem("vivian-conversations-v1",JSON.stringify(history));
   }, chats);
-  let sent;
+  let sent, confirmed=false;
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.pathname === "/api/memory/lifecycle") {
+      const body=route.request().postDataJSON();
+      if (body.action==="open") return route.fulfill({json:{days:1,greeting:{event:"exam",after:true}}});
+      assert.equal(body.find,"ญี่ปุ่น");
+      if (!body.token) return route.fulfill({json:{token:"abc",messages:1,facts:1,titles:1,examples:["ไปเที่ยวญี่ปุ่น"]}});
+      confirmed=true;
+      const msg=chats[1].messages[0];
+      msg.text="[removed]";msg.removed=true;msg.dots=[];chats[1].title="…";
+      return route.fulfill({json:{ok:true,removed:[msg.id],titles:[ids[1]]}});
+    }
     if (url.pathname === "/api/chat") {
       sent = route.request().postDataJSON();
       return route.fulfill({ contentType: "application/x-ndjson", body: JSON.stringify({
@@ -33,6 +43,7 @@ try {
   await page.goto(base+"/chat");
   const log = page.getByRole("log");
   await log.getByText(chats[1].title).waitFor();
+  await page.getByText(/เรื่องสอบ|Exam/).waitFor();
   const bar = page.locator('section[aria-label="Dots"]');
   await bar.locator("button[aria-expanded]").click();
   await bar.getByRole("searchbox").fill("vivi");
@@ -53,5 +64,19 @@ try {
   await first.getByRole("textbox").press("Enter");
   await bar.getByRole("button", {name:/Orion/}).click();
   assert.equal(await log.locator("[data-chat-message-id]").count(),1);
+  await bar.locator("button").first().click();
+  const composer=page.locator(".vs-composer input:not([type=file])");
+  await composer.fill("Vivian ลืมทุกอย่างเกี่ยวกับญี่ปุ่นได้ไหม");
+  await composer.press("Enter");
+  const panel=page.locator("fieldset").filter({has:page.locator("select")});
+  await panel.locator("button[type=submit]").click();
+  await panel.getByText(/ไปเที่ยวญี่ปุ่น/).waitFor();
+  assert.equal(confirmed,false);
+  assert.equal(sent.messages.at(-1).content,"ทำต่อเลย");
+  await panel.getByRole("button",{name:/ยืนยันลบถาวร|Delete permanently/}).click();
+  await panel.getByRole("status").waitFor();
+  assert.equal(confirmed,true);
+  assert.equal(await log.getByText("ไปเที่ยวญี่ปุ่น").count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("vivian-conversations-v1").includes("ญี่ปุ่น")),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 } finally { await browser.close(); }

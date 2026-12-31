@@ -1,0 +1,3 @@
+{
+  "crons": [{ "path": "/api/memory/sleep", "schedule": "0 20 * * *" }]
+}

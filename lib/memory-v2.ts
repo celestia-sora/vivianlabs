@@ -272,7 +272,7 @@ export function normalizeForMatch(text: string): string {
   return normalizeText(text).replace(/\s+/g, " ").trim();
 }
 
-function polarity(text: string): "neg" | "pos" {
+export function polarity(text: string): "neg" | "pos" {
   const normalized = normalizeText(text);
   return /\bไม่\b|ไม่ชอบ|ไม่ใช่|ไม่ได้|ไม่เคย|ห้าม|never|not |no |dislike|don' ?t/.test(normalized) ? "neg" : "pos";
 }
@@ -302,12 +302,12 @@ export function classifyWrite(item: ExtractedItem, candidates: V2MemoryRow[]): W
     if (itemNormalized === candidateNormalized) {
       return { action: "duplicate", matchedId: candidate.id };
     }
+    if (topicSimilarity(item.memory, candidate.memory) >= 0.4 && polarity(item.memory) !== polarity(candidate.memory)) {
+      return { action: "contradiction", matchedId: candidate.id as number };
+    }
     const similarity = keywordSimilarity(item.memory, candidate.memory);
     if (similarity >= 0.85) {
       return { action: "duplicate", matchedId: candidate.id };
-    }
-    if (topicSimilarity(item.memory, candidate.memory) >= 0.4 && polarity(item.memory) !== polarity(candidate.memory)) {
-      return { action: "contradiction", matchedId: candidate.id as number };
     }
   }
   return { action: "insert" };

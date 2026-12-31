@@ -4,6 +4,8 @@ import { useCallback, useMemo, useEffect, useRef, useState, type ChangeEvent, ty
 import { ArrowUp, Loader2, Mic, Plus, Square, X } from "lucide-react";
 import Image from "next/image";
 import { buildDots, detectSegments, dotContext, focusedSegments } from "@/lib/dots";
+import { MemoryTools } from "./memory-tools";
+import { memoryCommand } from "@/lib/followup";
 import { DotBar, DotEditor } from "./dot-bar";
 import Shell, { useShell } from "./shell";
 import roomMotion from "./conversation-motion.module.css";
@@ -71,6 +73,7 @@ function HomeChat() {
   const greeting = t("Happy {day}", { day });
   const prompt = t("วันนี้มีอะไรอยู่ในใจ?");
   const placeholder = t("คุยกับ Vivian");
+  const [command, setCommand] = useState<string | null>(null);
   const messages = history.messages;
   const index = useMemo(() => buildDots(history.conversations), [history.conversations]);
   const [selection, setSelection] = useState<{ destination: typeof destination; topic: string | null } | null>(null);
@@ -107,6 +110,8 @@ function HomeChat() {
     const caption = value.trim();
     if ((!caption && !photo) || abortRef.current || !history.ready || !history.activeConversationId || calling) return false;
     if (photo && getChatPhotoMemory() !== photoMemory) return false;
+    const forget = !photo && memoryCommand(caption);
+    if (forget) { setCommand(forget); return true; }
     const action=photo?null:connectorIntent(caption);
     if(action){openConnector(action);return true;}
     closeConnector();
@@ -209,6 +214,8 @@ function HomeChat() {
     : (t("Vivian กำลังพิมพ์…"));
   return (
     <>
+      {history.ready && <MemoryTools key={command??""} command={command} close={()=>setCommand(null)}
+        disabled={sending || calling} refresh={history.reviseHistory}/>}
       {!empty && <DotBar index={index} focus={focus} source={source?.title} disabled={sending || calling}
         choose={topic => setSelection({ destination, topic })} />}
       <div ref={viewportRef} className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">

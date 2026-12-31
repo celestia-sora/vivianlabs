@@ -61,6 +61,7 @@ export function buildDots(threads: HistoryConversation[]) {
   for (const thread of threads) {
     let segments: Segment[] = [];
     for (const message of thread.messages) {
+      if (message.removed) { segments = []; continue; }
       if (message.from === "me") {
         segments = (message.dots ? validateSegments(message.dots, message.text) : detectSegments(message.text)).map(segment => {
           const key = segment.topic.toLowerCase();

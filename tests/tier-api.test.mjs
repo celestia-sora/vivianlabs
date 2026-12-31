@@ -661,6 +661,7 @@ function createHarness(options = {}) {
     consolidate: load(
       "../app/api/memory/consolidate/route.ts",
       {
+        "@/lib/refresh-memory": load("../lib/refresh-memory.ts", { "@/lib/memory-summary": load("../lib/memory-summary.ts", {}, globals), "@/lib/supabase-admin": supabaseAdminMod, "@/lib/companion-store": companionStore, "@/lib/memory-v2": memoryV2, "next/server": nextServerMod }, globals),
         "@/lib/memory-summary": load("../lib/memory-summary.ts", {}, globals),
         "@/lib/auth/server": authServer,
         "@/lib/supabase-admin": supabaseAdminMod,

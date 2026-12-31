@@ -14,6 +14,7 @@ export async function GET(request: Request) {
     const query = supabase.from("memories")
       .select(`id,memory,category,importance,updated_at,last_used_at,use_count${process.env.MEMORY_DOTS === "1" ? ",pinned" : ""}` as const)
       .eq("user_key", userKey);
+    if (process.env.MEMORY_LIFECYCLE === "1") query.eq("superseded",false).is("superseded_by",null);
     if (process.env.MEMORY_DOTS === "1") query.order("pinned", { ascending: false });
     const { data, error } = await query.order("importance", { ascending: false }).order("updated_at", { ascending: false }).limit(30);
     if (error) throw error;

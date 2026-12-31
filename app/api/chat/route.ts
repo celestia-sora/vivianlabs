@@ -759,6 +759,7 @@ async function chatReply(
           const query = supabase.from("memories")
             .select<string, V2MemoryRow>(`id,memory,category,type,importance,importance_01,updated_at,created_at,last_used_at,last_accessed_at,use_count,access_count,superseded_by${process.env.MEMORY_DOTS === "1" ? ",pinned" : ""}` as const)
             .eq("user_key", userKey).is("superseded_by", null);
+          if (process.env.MEMORY_LIFECYCLE === "1") query.eq("superseded", false);
           if (process.env.MEMORY_DOTS === "1") query.order("pinned", { ascending: false });
           const { data, error } = await withTimeout(query.order("importance", { ascending: false }).order("updated_at", { ascending: false }).limit(60), memoryReadTimeoutMs, "memory load");
           if (error) throw error;
@@ -769,6 +770,7 @@ async function chatReply(
         const query = supabase.from("memories")
           .select<string, StoredMemory>(`id,memory,category,importance,updated_at,last_used_at,use_count,embedding,superseded,supersedes_id,source_kind${process.env.MEMORY_DOTS === "1" ? ",pinned" : ""}` as const)
           .eq("user_key", userKey);
+        if (process.env.MEMORY_LIFECYCLE === "1") query.is("superseded_by", null);
         if (process.env.MEMORY_DOTS === "1") query.order("pinned", { ascending: false });
         const { data, error } = await withTimeout(query.order("importance", { ascending: false }).order("updated_at", { ascending: false }).limit(30), memoryReadTimeoutMs, "memory load");
         if (error) throw error;
@@ -1259,20 +1261,26 @@ async function chatReply(
       const newMemories = shouldExtract && groqApiKey
         ? await extractMemories(groqApiKey, lastUserText, body.userMessageId ? [body.userMessageId] : [])
         : [];
+      async function currentRevision() {
+        if (process.env.MEMORY_LIFECYCLE !== "1") return true;
+        const {data,error} = await supabase.from("companion_state").select("revision_at").eq("user_key",userKey).maybeSingle();
+        return !error && (!data?.revision_at || Date.parse(data.revision_at) < requestStarted);
+      }
+      if (newMemories.length && !await currentRevision()) return;
       if (memoryV2ExtractionEnabled()) {
         for (const item of newMemories) {
           await writeMemoryItem(supabase, item, userKey).catch(() => "skipped" as const);
         }
       } else if (newMemories.length) {
-        const { data: inserted } = await withTimeout(supabase.from("memories").upsert(newMemories.map((item) => ({ user_key: userKey, memory: item.memory.trim(), category: item.category, importance: Math.min(5, Math.max(1, item.importance ?? 3)), updated_at: new Date().toISOString(), last_used_at: new Date().toISOString(), source_kind: "event" })), { onConflict: "user_key,memory" }).select("id,memory,category,embedding"), supabaseTimeoutMs, "memory upsert");
-        const insertedRows = (inserted ?? []) as Array<{ id: number; memory: string; category: string; embedding?: number[] | null }>;
+        const { data: inserted } = await withTimeout(supabase.from("memories").upsert(newMemories.map((item) => ({ user_key: userKey, ...(process.env.MEMORY_LIFECYCLE === "1" ? { source_message_ids: item.source_message_ids } : {}), memory: item.memory.trim(), category: item.category, importance: Math.min(5, Math.max(1, item.importance ?? 3)), updated_at: new Date().toISOString(), last_used_at: new Date().toISOString(), source_kind: "event" })), { onConflict: "user_key,memory" }).select("id,memory,category,embedding,updated_at"), supabaseTimeoutMs, "memory upsert");
+        const insertedRows = (inserted ?? []) as Array<{ id: number; memory: string; category: string; updated_at: string; embedding?: number[] | null }>;
         const texts = newMemories.map((item) => item.memory.trim());
         const vectors = await embedDocuments(texts).catch(() => undefined);
         if (vectors?.length) {
           const vectorByText = new Map(texts.map((text, index) => [text, vectors[index]] as const));
           await Promise.allSettled(insertedRows.map((row) => {
             const vector = vectorByText.get(row.memory.trim());
-            return vector ? withTimeout(supabase.from("memories").update({ embedding: vector }).eq("user_key", userKey).eq("id", row.id), supabaseTimeoutMs, "memory embed") : Promise.resolve(null);
+            return vector ? withTimeout(supabase.from("memories").update({ embedding: vector }).eq("user_key", userKey).eq("id", row.id).eq("updated_at", row.updated_at), supabaseTimeoutMs, "memory embed") : Promise.resolve(null);
           }));
         }
         // mark older near-duplicate facts in same category as superseded
@@ -1307,6 +1315,7 @@ async function chatReply(
       if (older.length >= 4) {
         if (groqApiKey) nextState.conversationSummary = await compressTurns(groqApiKey, older, state.conversationSummary);
       }
+      if (!await currentRevision()) return;
       await saveCompanionState(userKey, nextState);
       if (memoryConsolidationEnabled() && inputMessages.length >= memoryConsolidationBatchN()) {
         await runConsolidation(supabase, userKey).catch(() => null);

@@ -17,3 +17,12 @@
 .overview summary { cursor:pointer; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .overview[open] summary,.overview[open] span { white-space:normal; }
 .overview strong { display:block; color:var(--vs-fg); margin:6px 0; }
+.memory { width:min(100%,780px); margin:0 auto; padding:2px 16px; font-size:13px; color:var(--vs-muted); overflow-wrap:anywhere; }
+.memory fieldset { max-height:40dvh; overflow:auto; padding:12px; border:1px solid var(--vs-track); border-radius:16px; }
+.memory button,.memory select,.memory input { display:inline-flex; align-items:center; gap:4px; cursor:pointer; padding:6px 10px; border-radius:12px; background:var(--vs-surface-2); color:var(--vs-fg); max-width:100%; }
+.memory button:disabled { opacity:.5; }
+.memory .tools { justify-content:space-between; padding:0; }
+.memory form { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.memory input { flex:1 1 140px; cursor:text; }
+.memory p { margin:7px 0; }
+.memory button.confirm { margin-left:6px; color:white; background:#a43141; }

@@ -250,3 +250,8 @@ test("pinning offsets age while supersession and expired mood safeguards still a
   assert.ok(scoreMemory(pinned,"Orion",NOW).score > scoreMemory(old,"Orion",NOW).score);
   assert.equal(rankMemories([{...pinned,superseded_by:7},{...pinned,type:"mood",created_at:old.updated_at}],"Orion",{},NOW).length,0);
 });
+
+test("a single negation in a long preference wins over duplicate similarity", () => {
+  const topic="use Python for the daily automatic inventory reporting process at work";
+  assert.equal(classifyWrite(item("I do not "+topic), [row({id:8,type:"preference",memory:"I do "+topic})]).action,"contradiction");
+});

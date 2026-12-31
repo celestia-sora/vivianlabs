@@ -72,12 +72,14 @@ export async function readSavedChatReply(db: SupabaseClient, id: string, replyId
 export async function readHistory(db: SupabaseClient, id: string, after: string, userKey = "default") {
   await assertConversationOwner(db, id, userKey);
   const table = db.from("messages");
-  const query = process.env.MEMORY_DOTS === "1"
+  const query = process.env.MEMORY_LIFECYCLE === "1"
+    ? table.select("id,client_message_id,role,content,created_at,dots,removed")
+    : process.env.MEMORY_DOTS === "1"
     ? table.select("id,client_message_id,role,content,created_at,dots")
     : table.select("id,client_message_id,role,content,created_at");
   const { data, error } = await query.eq("conversation_id", id).gt("id", after).order("id").limit(100);
   if (error) throw new HistoryError("Chat history is temporarily unavailable.", 503);
-  return { messages: (data ?? []).map((row) => ({ id: row.client_message_id, ...("dots" in row && Array.isArray(row.dots) ? { dots: row.dots } : {}), from: row.role === "user" ? "me" : "vivian", text: row.content, timestamp: row.created_at })), nextCursor: data?.length === 100 ? String(data.at(-1)!.id) : null };
+  return { messages: (data ?? []).map((row) => ({ id: row.client_message_id, ...("removed" in row && row.removed ? { removed: true } : {}), ...("dots" in row && Array.isArray(row.dots) ? { dots: row.dots } : {}), from: row.role === "user" ? "me" : "vivian", text: row.content, timestamp: row.created_at })), nextCursor: data?.length === 100 ? String(data.at(-1)!.id) : null };
 }
 
 export async function assignDots(db: SupabaseClient, userKey: string, id: string, messageId: string,
