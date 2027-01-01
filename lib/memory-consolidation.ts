@@ -10,6 +10,7 @@ import {
   isExpiredMood,
   keywordSimilarity,
   normalizeForMatch,
+  polarity,
   bumpCounter,
   CONSOLIDATION_ITEM_CAP,
   type ExtractedItem,
@@ -115,10 +116,10 @@ async function loadCandidates(supabase: SupabaseClient, type: string, ownerKey: 
     .select("id,memory,category,type,importance,importance_01,superseded_by,source_message_ids,access_count,last_accessed_at,last_used_at,updated_at,created_at")
     .eq("user_key", ownerKey)
     .eq("type", type)
-    .is("superseded_by", null)
+    .eq("superseded", false).is("superseded_by", null)
     .limit(60);
   if (error) return null;
-  return (data ?? []) as V2MemoryRow[];
+  return data ?? [];
 }
 
 // single-flight per user via memory_consolidation_runs; supersedes rows instead of deleting
@@ -163,13 +164,13 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
 
     const { data, error } = await supabase
       .from("memories")
-      .select("id,memory,category,type,importance,importance_01,superseded_by,last_accessed_at,last_used_at,updated_at,created_at,embedding,embedding_model")
+      .select<string, V2MemoryRow>(`id,memory,category,type,importance,importance_01,superseded_by,last_accessed_at,last_used_at,updated_at,created_at,embedding,embedding_model${process.env.MEMORY_DOTS === "1" ? ",pinned" : ""}` as const)
       .eq("user_key", ownerKey)
-      .is("superseded_by", null)
+      .eq("superseded", false).is("superseded_by", null)
       .order("updated_at", { ascending: false })
       .limit(CONSOLIDATION_ITEM_CAP * 2);
     if (error || !data) throw new Error("memory load failed");
-    const rows = data as V2MemoryRow[];
+    const rows = data.filter(row => !row.pinned);
     let processed = 0;
     const nowIso = new Date().toISOString();
 
@@ -212,7 +213,7 @@ export async function runConsolidation(supabase: SupabaseClient, userKey = "defa
         if (other.id === row.id || processed >= CONSOLIDATION_ITEM_CAP) continue;
         const otherType = other.type ?? null;
         const rowType = row.type ?? null;
-        if (otherType !== rowType) continue;
+        if (otherType !== rowType || polarity(row.memory) !== polarity(other.memory)) continue;
         if (keywordSimilarity(row.memory, other.memory) < 0.85) continue;
         if (normalizeForMatch(row.memory) === normalizeForMatch(other.memory)) continue;
         const newer = (other.updated_at ?? "") > (row.updated_at ?? "") ? other : row;

@@ -5,6 +5,7 @@ export const MEMORY_TYPES: MemoryType[] = ["fact", "preference", "episode", "rel
 export const LEGACY_CATEGORIES = ["preference", "profile", "project", "relationship", "general"] as const;
 
 export type V2MemoryRow = {
+  pinned?: boolean;
   id?: number;
   memory: string;
   category?: string | null;
@@ -188,6 +189,7 @@ export function keywordSimilarity(a: string, b: string): number {
 }
 
 export function recencyScore(row: V2MemoryRow, now = Date.now()): number {
+  if (row.pinned) return 1;
   const stamp = row.last_accessed_at ?? row.last_used_at ?? row.updated_at ?? row.created_at;
   const parsed = stamp ? Date.parse(stamp) : NaN;
   if (!Number.isFinite(parsed) || parsed > now) return 1;
@@ -199,7 +201,10 @@ export function scoreMemory(row: V2MemoryRow, query: string, now = Date.now()): 
   const similarity = keywordSimilarity(row.memory, query);
   const recency = recencyScore(row, now);
   const importance01 = importance01Of(row);
-  const score = 0.6 * similarity + 0.25 * recency + 0.15 * importance01;
+  const frequency = Math.min(1, Math.max(row.use_count ?? 0, row.access_count ?? 0, 0) / 10);
+  const historical = /เมื่อก่อน|ตอนเด็ก|สมัยก่อน|ในอดีต|\b(childhood|used to|years ago)\b/i.test(query);
+  const score = (historical ? 0.8 * similarity + 0.05 * recency : 0.6 * similarity + 0.25 * recency)
+    + 0.15 * importance01 + 0.05 * frequency + (row.pinned ? 0.2 : 0);
   return { score, similarity, recency, importance01 };
 }
 
@@ -267,7 +272,7 @@ export function normalizeForMatch(text: string): string {
   return normalizeText(text).replace(/\s+/g, " ").trim();
 }
 
-function polarity(text: string): "neg" | "pos" {
+export function polarity(text: string): "neg" | "pos" {
   const normalized = normalizeText(text);
   return /\bไม่\b|ไม่ชอบ|ไม่ใช่|ไม่ได้|ไม่เคย|ห้าม|never|not |no |dislike|don' ?t/.test(normalized) ? "neg" : "pos";
 }
@@ -297,12 +302,12 @@ export function classifyWrite(item: ExtractedItem, candidates: V2MemoryRow[]): W
     if (itemNormalized === candidateNormalized) {
       return { action: "duplicate", matchedId: candidate.id };
     }
+    if (topicSimilarity(item.memory, candidate.memory) >= 0.4 && polarity(item.memory) !== polarity(candidate.memory)) {
+      return { action: "contradiction", matchedId: candidate.id as number };
+    }
     const similarity = keywordSimilarity(item.memory, candidate.memory);
     if (similarity >= 0.85) {
       return { action: "duplicate", matchedId: candidate.id };
-    }
-    if (topicSimilarity(item.memory, candidate.memory) >= 0.4 && polarity(item.memory) !== polarity(candidate.memory)) {
-      return { action: "contradiction", matchedId: candidate.id as number };
     }
   }
   return { action: "insert" };

@@ -103,6 +103,7 @@ test("unavailable cloud data and failed writes throw with HTTP status instead of
 test("history route rejects signed-out requests before body parsing or database access and scopes calls by user.id", async () => {
   const denied = Response.json({ code: "AUTH_REQUIRED" }, { status: 401 });
   const route = load("../app/api/conversations/route.ts", {
+    "@/lib/dots": load("../lib/dots.ts"),
     "@/lib/chat-connectors-server": { chatConnectorEligibility:()=>assert.fail("No connector eligibility before auth") },
     "@/lib/auth/server": { requireAuthorizedUser: async () => ({ user: null, denied }) },
     "@/lib/supabase-admin": { getSupabaseAdmin: () => assert.fail("No DB access") },
@@ -113,10 +114,12 @@ test("history route rejects signed-out requests before body parsing or database 
   });
   assert.equal(await route.GET(new Request("https://vivian.example/api/conversations")), denied);
   assert.equal(await route.PUT(new Request("https://vivian.example/api/conversations", { method: "PUT", body: "invalid" })), denied);
+  assert.equal(await route.PATCH(new Request("https://vivian.example/api/conversations", { method: "PATCH", body: "invalid" })), denied);
 
   const seenUserIds = [];
   let activeUser = { id: "user-a", email: "a@example.com" };
   const scopedRoute = load("../app/api/conversations/route.ts", {
+    "@/lib/dots": load("../lib/dots.ts"),
     "@/lib/chat-connectors-server": { chatConnectorEligibility:()=>[] },
     "@/lib/auth/server": { requireAuthorizedUser: async () => ({ user: activeUser, denied: null }) },
     "@/lib/supabase-admin": { getSupabaseAdmin: () => ({}) },
@@ -137,4 +140,31 @@ test("history route rejects signed-out requests before body parsing or database 
   await scopedRoute.PUT(new Request("https://vivian.example/api/conversations", { method: "PUT", body: JSON.stringify({ id, title: "Title", messages: [msg], create: true }) }));
   await scopedRoute.DELETE(new Request(`https://vivian.example/api/conversations?id=${id}`, { method: "DELETE" }));
   assert.deepEqual(seenUserIds, [["list", "user-a"], ["read", "user-a"], ["save", "user-b"], ["delete", "user-b"]]);
+});
+
+test("editing dots rejects a foreign thread before touching messages", async () => {
+  const db = { from(table) {
+    assert.equal(table, "conversations");
+    return { select(){return this;}, eq(){return this;}, maybeSingle:async()=>({data:null}) };
+  }};
+  await assert.rejects(store.assignDots(db,"user-b",id,msg.id,["Work"]), {status:404});
+});
+
+test("topic edits require verbatim evidence and preserve an explicit opt-out", async () => {
+  let saved;
+  const db = { from(table) {
+    return {
+      select(){return this;}, eq(){return this;},
+      match(filter){assert.equal(filter.role,"user");return this;},
+      maybeSingle:async()=>({data:table==="messages"?{content:"meeting then dinner"}:{id}}),
+      update(value){saved=value;return this;}, single:async()=>({data:{id:1}}),
+    };
+  }};
+  const edit = (topics, dots) => store.assignDots(db,"user-a",id,msg.id,topics,dots);
+  await assert.rejects(edit(["Work"],[{topic:"Work",quote:"invented"}]),{status:400});
+  assert.equal(saved,undefined);
+  await edit(["Work"],[{topic:"Work",quote:"meeting"}]);
+  assert.equal(saved.dots[0].quote,"meeting");
+  await edit([],[]);
+  assert.equal(saved.dots.length,0);
 });

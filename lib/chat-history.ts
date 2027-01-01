@@ -1,4 +1,6 @@
 export interface HistoryMessage {
+  removed?: boolean;
+  dots?: { topic: string; quote: string }[];
   id?: string;
   synced?: boolean;
   from: "me" | "vivian";
@@ -43,7 +45,11 @@ export function mergeHistory(remote: HistoryConversation[], local: HistoryConver
     if (!cloud) { result.set(conversation.id, conversation); continue; }
     const messages = new Map(conversation.messages.map((message) => [message.id, message]));
     // Server text wins for already persisted IDs. Local unsynced messages survive.
-    for (const message of cloud.messages) messages.set(message.id, message);
+    for (const message of cloud.messages) {
+      const cached = messages.get(message.id);
+      messages.set(message.id, !message.dots && cached?.dots && cached.text === message.text
+        ? { ...message, dots: cached.dots } : message);
+    }
     result.set(conversation.id, { ...cloud, updatedAt: Math.max(cloud.updatedAt, conversation.updatedAt), messages: [...messages.values()].sort((a, b) => Date.parse(a.timestamp ?? "") - Date.parse(b.timestamp ?? "")) });
   }
   return [...result.values()].sort((a, b) => b.updatedAt - a.updatedAt);

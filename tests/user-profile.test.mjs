@@ -370,6 +370,7 @@ test("/api/chat strictly isolates non-Sorachan accounts (even before onboarding)
       "@/lib/chat-deadline": load("../lib/chat-deadline.ts"),
       "@/lib/memory-summary": load("../lib/memory-summary.ts"),
       "@/lib/chat-stream": load("../lib/chat-stream.ts", {}, globals),
+      "@/lib/dots": load("../lib/dots.ts"),
       "@/lib/chat-history": load("../lib/chat-history.ts", {}, globals),
       "@/lib/chat-history-store": { saveHistory: async () => {} },
       "@/lib/auth/server": {

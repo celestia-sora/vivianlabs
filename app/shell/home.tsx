@@ -1,8 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useMemo, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { ArrowUp, Loader2, Mic, Plus, Square, X } from "lucide-react";
 import Image from "next/image";
+import { buildDots, detectSegments, dotContext, focusedSegments } from "@/lib/dots";
+import { MemoryTools } from "./memory-tools";
+import { memoryCommand } from "@/lib/followup";
+import { DotBar, DotEditor } from "./dot-bar";
 import Shell, { useShell } from "./shell";
 import roomMotion from "./conversation-motion.module.css";
 import { useChatReadingPosition } from "./use-chat-reading-position";
@@ -30,7 +34,7 @@ import { connectorIntent, type ConnectorIntent } from "@/lib/chat-connectors";
 import { CHAT_MESSAGES } from "@/lib/i18n/chat";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 
-interface ChatTurn { conversationId: string; userMessageId: string; replyId: string; photo?: ChatPhoto }
+interface ChatTurn { focus?: string | null; conversationId: string; userMessageId: string; replyId: string; photo?: ChatPhoto }
 interface FailedTurn extends ChatReplyNotice { turn: ChatTurn }
 
 const FENCE = /```(\w*)\n([\s\S]*?)```/g;
@@ -49,7 +53,7 @@ function renderText(text: string, appLocale: AppLocale) {
 }
 
 function HomeChat() {
-  const { history, setBusy, calling } = useShell();
+  const { history, setBusy, calling, destination, clearSource } = useShell();
   const { locale: appLocale, t } = useVivianLocale(CHAT_MESSAGES);
   const { language } = useVoicePreferences();
   const [photoMemory] = useState(getChatPhotoMemory);
@@ -69,8 +73,16 @@ function HomeChat() {
   const greeting = t("Happy {day}", { day });
   const prompt = t("วันนี้มีอะไรอยู่ในใจ?");
   const placeholder = t("คุยกับ Vivian");
+  const [command, setCommand] = useState<string | null>(null);
   const messages = history.messages;
-  const { viewportRef, listRef } = useChatReadingPosition(history.activeConversationId, history.ready, messages.length > 0);
+  const index = useMemo(() => buildDots(history.conversations), [history.conversations]);
+  const [selection, setSelection] = useState<{ destination: typeof destination; topic: string | null } | null>(null);
+  const selected = selection?.destination === destination ? selection.topic : null;
+  const focus = selected && index.topics.has(selected) ? selected : null;
+  const source = selection?.destination === destination ? undefined : history.conversations.find(c => c.id === destination.source);
+  const visible = focus ? index.rows.filter(row => row.segments.some(s => s.topic === focus))
+    : source ? index.rows.filter(row => row.source === source.id) : index.rows;
+  const { viewportRef, listRef } = useChatReadingPosition(history.activeConversationId + "/" + (focus ?? source?.id ?? ""), history.ready, visible.length > 0);
   useEffect(() => {
     if (!recentMessages) return;
     const delay = recentMessages.conversationId === history.activeConversationId ? 460 : 0;
@@ -98,17 +110,27 @@ function HomeChat() {
     const caption = value.trim();
     if ((!caption && !photo) || abortRef.current || !history.ready || !history.activeConversationId || calling) return false;
     if (photo && getChatPhotoMemory() !== photoMemory) return false;
+    const forget = !photo && memoryCommand(caption);
+    if (forget) { setCommand(forget); return true; }
     const action=photo?null:connectorIntent(caption);
     if(action){openConnector(action);return true;}
     closeConnector();
+    const detected = detectSegments(caption);
+    const switchTopic = focus && detected.some(s => index.topics.has(s.topic)) &&
+      !detected.some(s => s.topic === focus);
     const turn: ChatTurn = {
+      focus: switchTopic ? null : focus,
       conversationId: history.activeConversationId,
       userMessageId: crypto.randomUUID(),
       replyId: crypto.randomUUID(),
       ...(photo ? { photo } : {}),
     };
     const text = caption || ((language === "th" || language === "global") ? "[ส่งรูป]" : "[Sent a photo]");
-    const next = [...messages, historyMessage("me", text, turn.userMessageId)];
+    const outgoing = historyMessage("me", text, turn.userMessageId);
+    if (switchTopic) setSelection(null);
+    if (turn.focus) outgoing.dots = focusedSegments(text, turn.focus);
+    if (source || switchTopic) clearSource();
+    const next = [...messages, outgoing];
     if (photo) photoMemory.rememberPhoto(turn.conversationId, turn.userMessageId, { photo, hasCaption: Boolean(caption) });
     setRecentMessages({ conversationId: turn.conversationId, sentId: turn.userMessageId });
     history.setMessages(next);
@@ -146,7 +168,8 @@ function HomeChat() {
             conversationTitle: history.conversations.find((item) => item.id === conversationId)?.title ?? (context.at(-1)?.text.slice(0, 42) || "Daily Talk"),
             userMessageId,
             assistantMessageId: replyId,
-            messages: context.map((item) => ({ role: item.from === "me" ? "user" : "assistant", content: item.text })),
+            dotFocus: turn.focus ?? undefined,
+            messages: dotContext(index.rows, context.at(-1)!, turn.focus ?? null).map((item) => ({ role: item.from === "me" ? "user" : "assistant", content: item.text })),
             image: turn.photo?.src,
             character: "Miss",
             language,
@@ -183,7 +206,7 @@ function HomeChat() {
     }
   }
 
-  const empty = messages.length === 0;
+  const empty = visible.length === 0;
   const fresh = recentMessages?.conversationId === history.activeConversationId ? recentMessages : null;
   const visibleFailure = failure?.turn.conversationId === history.activeConversationId && failure.turn.userMessageId === messages.at(-1)?.id ? failure : null;
   const typing = work === "check"
@@ -191,18 +214,24 @@ function HomeChat() {
     : (t("Vivian กำลังพิมพ์…"));
   return (
     <>
+      {history.ready && <MemoryTools key={command??""} command={command} close={()=>setCommand(null)}
+        disabled={sending || calling} refresh={history.reviseHistory}/>}
+      {!empty && <DotBar index={index} focus={focus} source={source?.title} disabled={sending || calling}
+        choose={topic => setSelection({ destination, topic })} />}
       <div ref={viewportRef} className={`vs-chat ${roomMotion.chatTimeline}${empty ? " is-empty" : ""}`} role="log" aria-live="polite">
         {empty && !history.ready ? <InlineLoading label={t("กำลังเปิดประวัติแชต…")} /> : empty ? (
           <div className="vs-greeting"><h1>{greeting}</h1><p>{prompt}</p></div>
         ) : (
           <ul ref={listRef} className="vs-messages">
-            {messages.map((item) => {
+            {visible.map((row) => {
+              const item = row.message;
               const isUser = item.from === "me";
-              const attachment = isUser ? photoMemory.photo(history.activeConversationId, item.id) : undefined;
+              const attachment = isUser ? photoMemory.photo(row.source, item.id) : undefined;
               const text = isUser ? attachment?.hasCaption === false ? "" : item.text : displayAssistantText(item.text);
               if (!isUser && !text.trim()) return null;
               return (
-                <li key={item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
+                <li key={row.source + item.id} data-chat-message-id={item.id} data-fresh-chat-message={fresh && (fresh.sentId === item.id || fresh.replyId === item.id) ? "" : undefined}>
+                  {isUser && <DotEditor row={row} onSave={history.setDots} disabled={sending || calling} />}
                   <AIMessage from={isUser ? "user" : "assistant"} className={isUser ? "vs-message-user" : "vs-message-vivian"} copyText={text}>
                     {attachment && <Image unoptimized className={photoStyles.sentImage} data-chat-photo-sent src={attachment.photo.src}
                       width={attachment.photo.width} height={attachment.photo.height} alt={t("รูปที่ส่งในแชต")} />}

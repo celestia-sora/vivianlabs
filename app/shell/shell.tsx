@@ -11,7 +11,7 @@ import { APP_LOCALE_TAGS } from "@/lib/i18n/locale";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { useConversationHistory } from "@/lib/use-conversation-history";
-import { HISTORY_ACTIVE_KEY } from "@/lib/chat-history";
+
 import { InlineLoading, LoadingPage } from "../components/loading-indicators";
 import { ThreadRow } from "./thread-row";
 import "./adaptive-layout.css";
@@ -28,6 +28,8 @@ function subscribeWorkspace(change: () => void) {
 
 type History = ReturnType<typeof useConversationHistory>;
 interface ShellValue {
+  destination: { source: string | null };
+  clearSource: () => void;
   history: History;
   calling: boolean;
   canCall: boolean;
@@ -214,22 +216,24 @@ export function BottomTabs({ className = "", inert, onReselect }: { className?: 
 export function useChatDestination(history: History, busy: boolean, consumePending = false) {
   const pathname = usePathname();
   const router = useRouter();
-  const { ready, conversations, setActiveConversationId, setMessages } = history;
-  const applyDestination = useCallback((destination: string): boolean => {
-    const thread = destination === NEW_CHAT ? null : conversations.find((item) => item.id === destination);
-    if (!thread && destination !== NEW_CHAT) return false;
-    const id = thread?.id ?? crypto.randomUUID();
-    try { window.localStorage.setItem(HISTORY_ACTIVE_KEY, id); } catch { /* optional storage */ }
-    setActiveConversationId(id);
-    setMessages(thread?.messages ?? []);
+  const { ready, conversations } = history;
+  const [destination, setDestination] = useState<{ source: string | null }>({ source: null });
+  const clearSource = useCallback(() => setDestination({ source: null }), []);
+  const applyDestination = useCallback((id: string): boolean => {
+    if (id !== NEW_CHAT && !conversations.some(item => item.id === id)) return false;
+    setDestination({ source: id === NEW_CHAT ? null : id });
     return true;
-  }, [conversations, setActiveConversationId, setMessages]);
+  }, [conversations]);
 
   useEffect(() => {
     if (!consumePending || pathname !== "/chat" || !ready) return;
     try {
       const pending = window.sessionStorage.getItem(CHAT_DESTINATION_KEY);
-      if (pending && applyDestination(pending)) window.sessionStorage.removeItem(CHAT_DESTINATION_KEY);
+      if (!pending) return;
+      const timer = window.setTimeout(() => {
+        if (applyDestination(pending)) window.sessionStorage.removeItem(CHAT_DESTINATION_KEY);
+      }, 0);
+      return () => window.clearTimeout(timer);
     } catch { /* optional storage */ }
   }, [applyDestination, consumePending, pathname, ready]);
 
@@ -242,15 +246,12 @@ export function useChatDestination(history: History, busy: boolean, consumePendi
     try {
       window.sessionStorage.setItem(CHAT_DESTINATION_KEY, destination);
     } catch {
-      // Opening an existing cached thread can still use the normal history restore.
-      if (destination !== NEW_CHAT) {
-        try { window.localStorage.setItem(HISTORY_ACTIVE_KEY, destination); } catch { /* optional storage */ }
-      }
+      // Storage unavailable. The complete timeline remains accessible.
     }
     router.push("/chat");
   }, [applyDestination, busy, pathname, ready, router]);
 
-  return { openChat, newChat: () => openChat(NEW_CHAT) };
+  return { destination, clearSource, openChat, newChat: () => openChat(NEW_CHAT) };
 }
 
 interface SidebarProps {
@@ -404,7 +405,7 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
             );
           })}
         </ul>
-        <h2 className="vs-drawer-heading">{t("Chats")}</h2>
+        <h2 className="vs-drawer-heading">{t("Chat history")}</h2>
         {searching && (
           <div className="vs-drawer-search">
             <Search size={18} aria-hidden="true" />
@@ -420,7 +421,7 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
           <div role="status" aria-live="polite">{history.deleteNotice && <p className="vs-thread-notice">{t(history.deleteNotice)}</p>}</div>
         </div>
         <div className="vs-drawer-footer">
-          <button type="button" className="vs-new" disabled={!canChangeChat} onClick={() => { dismiss(); onNewChat(); }}><SquarePen size={21} aria-hidden="true" /><span>{t("New")}</span></button>
+          <button type="button" className="vs-new" disabled={!canChangeChat} onClick={() => { dismiss(); onNewChat(); }}><SquarePen size={21} aria-hidden="true" /><span>{t("All messages")}</span></button>
           <div className="vs-drawer-tools">
             <button type="button" aria-label={t("Search chats")} aria-pressed={searching} onClick={toggleSearch}><Search size={22} aria-hidden="true" /></button>
             <button type="button" aria-label={t("Settings")} onClick={() => go("/setting")}><Settings size={22} aria-hidden="true" /></button>
@@ -465,7 +466,7 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
     queueMicrotask(() => setAuthed(true));
   }, []);
   const history = useConversationHistory(null, "", busy);
-  const { openChat, newChat } = useChatDestination(history, busy || micBusy, authed);
+  const { destination, clearSource, openChat, newChat } = useChatDestination(history, busy || micBusy, authed);
   const canCall = !busy && !micBusy && !calling;
   const startCall = useCallback(() => {
     if (!canCall) return;
@@ -477,7 +478,7 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
     setCalling(false);
     window.requestAnimationFrame(() => (callOriginRef.current ?? callButtonRef.current)?.focus({ preventScroll: true }));
   };
-  const value = useMemo<ShellValue>(() => ({ history, calling, canCall, startCall, setMicBusy, setBusy }), [history, calling, canCall, startCall]);
+  const value = useMemo<ShellValue>(() => ({ destination, clearSource, history, calling, canCall, startCall, setMicBusy, setBusy }), [destination, clearSource, history, calling, canCall, startCall]);
   if (!authed) return <LoadingPage label={t("กำลังตรวจสอบการเข้าสู่ระบบ…")} />;
   const ChatCallIcon = pathname === "/chat" && !history.messages.length ? AudioLines : Phone;
   return (

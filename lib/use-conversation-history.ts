@@ -30,6 +30,7 @@ function applyRemoval(view: Threads, { kind, removal }: RemovalEvent, initial: H
   return { conversations: conversations.filter(item => item.id !== fallbackId || item.messages.some(m => m.from === "me")), activeConversationId: thread.id, messages: thread.messages };
 }
 type HistoryAction =
+  | { kind: "dots"; source: string; id: string; dots: HistoryMessage["dots"] }
   | { kind: "removal"; event: RemovalEvent; initial: HistoryMessage | null; busy: boolean; notice: string | null }
   | { kind: "deleteNotice"; value: string | null }
   | { kind: "messages"; value: SetStateAction<HistoryMessage[]>; pendingText: string }
@@ -39,6 +40,13 @@ type HistoryAction =
   | { kind: "ready"; value: boolean }
   | { kind: "notice"; value: string | null };
 function historyReducer(view: HistoryView, action: HistoryAction): HistoryView {
+  if (action.kind === "dots") {
+    const update = (items: HistoryMessage[]) => items.map(item => item.id === action.id && item.from === "me"
+      ? { ...item, dots: action.dots } : item);
+    return { ...view, messages: view.activeConversationId === action.source ? update(view.messages) : view.messages,
+      conversations: view.conversations.map(thread => thread.id === action.source
+        ? { ...thread, messages: update(thread.messages) } : thread) };
+  }
   if (action.kind === "removal") return { ...view, ...applyRemoval(view, action.event, action.initial, action.busy), deleteNotice: action.notice };
   if (action.kind === "deleteNotice") return { ...view, deleteNotice: action.value };
   if (action.kind === "messages") {
@@ -305,5 +313,28 @@ export function useConversationHistory(initial: HistoryMessage | null, pendingTe
     return mutations.remove({ thread, index, fallbackId: crypto.randomUUID() }, () => deleteCloudHistory(id));
   }, []);
   const resume = useCallback(() => { paused.current = false; }, []);
-  return { messages, setMessages, conversations, googleConnectors, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
+  async function reviseHistory(removed: string[] = [], titles: string[] = []) {
+    // Discard pre-confirmation GETs and redact the device cache before waiting for the network.
+    generation.current++;
+    refreshCount.current++;
+    refreshing.current = false;
+    if (removed.length || titles.length) {
+      const ids = new Set(removed);
+      const redacted = state.current.conversations.map(thread => ({
+        ...thread, title: titles.includes(thread.id) ? "…" : thread.title,
+        messages: thread.messages.map(message => message.id && ids.has(message.id)
+          ? {...message, text:"[removed]", removed:true, dots:[], synced:true} : message),
+      }));
+      state.current.conversations = redacted;
+      setConversations(redacted);
+      const active = redacted.find(thread => thread.id === state.current.activeConversationId);
+      if (active) setMessages(active.messages);
+      cache(redacted);
+    }
+    await refresh();
+  }
+  function setDots(source: string, id: string, dots: HistoryMessage["dots"]) {
+    dispatch({ kind: "dots", source, id, dots });
+  }
+  return { messages, setMessages, reviseHistory, setDots, conversations, googleConnectors, activeConversationId, setActiveConversationId, ready, notice, deleteNotice: view.deleteNotice, deleteConversation, refresh, pause, clear, removeConversation, resume, isCloudConversation: (id: string) => known.current.has(id) };
 }

@@ -1,3 +1,5 @@
+import { cleanTopic } from "@/lib/dots";
+import { assignDots } from "@/lib/chat-history-store";
 import { chatConnectorEligibility } from "@/lib/chat-connectors-server";
 import { requireAuthorizedUser, type AuthUser } from "@/lib/auth/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
@@ -49,6 +51,18 @@ export async function PUT(request: Request): Promise<Response> {
   return historyApi(request, async (userId) => {
     const bytes = await readBoundedSceneBody(request, 2 * 1024 * 1024);
     await saveHistory(getSupabaseAdmin(AbortSignal.timeout(8000)), validateHistoryWrite(JSON.parse(bytes.toString("utf8"))), userId);
+    return Response.json({ ok: true });
+  });
+}
+
+export async function PATCH(request: Request): Promise<Response> {
+  return historyApi(request, async userId => {
+    const bytes = await readBoundedSceneBody(request, 16384);
+    const body = JSON.parse(bytes.toString("utf8"));
+    if (!Array.isArray(body?.topics) || body.topics.length > 6 || !body.topics.every(cleanTopic))
+      throw new HistoryError("Invalid topics.");
+    if (process.env.MEMORY_DOTS !== "1") return Response.json({ local: true });
+    await assignDots(getSupabaseAdmin(AbortSignal.timeout(8000)), userId, body.id, body.messageId, body.topics.map(cleanTopic), body.dots);
     return Response.json({ ok: true });
   });
 }

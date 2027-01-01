@@ -585,3 +585,35 @@ Follow up only where needed: verify live Google provider configuration and produ
 
 - Selecting any custom scene sent `{ activeSceneId, preset: null }` to `PATCH /api/scenes/preferences`, but `setScenePreferences` rejected `preset: null` with "Invalid default scene", so the scene only showed locally. The server now treats `preset: null` as an explicit clear that never clears the `activeSceneId` set in the same patch.
 - Verification: `npx tsc --noEmit`, `npm run build`, `git diff --check`, `npm run test:scenes` 20/20 (including the new `selecting a custom scene with preset:null persists` regression), `npm run test:companion` 7/7, `tests/live2d-emotion.test.mjs` 4/4.
+
+## One Chat and Dots on feature/one-chat-dots
+
+Based on origin/main de758c7 and the existing local Dots work. Web /chat merges messages by timestamp while retaining each source conversation for sync, attachments and ownership checks. Older sidebar items filter the timeline. Focused replies append to the active conversation. An episode starts at a topic or source change or a gap over 30 minutes. Local Thai/English rules hide short one-off topics. Users can search, focus, inspect related topics, and edit up to six labels per message. Removing all labels preserves the message. Decisions and tasks are source excerpts, not verified open work.
+
+Apply supabase/migrations/20261221000000_message_dots.sql before enabling MEMORY_DOTS=1 on the server. This enables cloud label edits and pinning in /setting?panel=memories. Without it labels rely on device cache. Enabling MEMORY_DOTS_AI=1 as well allows a separate background Groq request for eligible new messages. It requires an existing Groq key. Previous history uses local detection unless labeled. Neither migration nor deployment was performed. Turn off both flags to roll back without deleting records.
+
+The inspector deletes a single memory after confirmation. Source messages and summaries survive. No global forgetting, correction propagation, proactive scheduling, automated hierarchy management or inference review was added. The topic network shows co-occurrence. The timeline still loads all history and needs pagination for large accounts. Native UI is unchanged.
+
+Local verification used mock data. Run npm run test:history and npm run test:memory, then run tests/dots.browser.mjs against a local Next dev server on port 3000 with VIVIAN_TEST_BROWSER set to the Chromium executable. The browser test intercepts API requests. No live model or database write was tested.
+
+## Memory lifecycle follow-up on feature/one-chat-dots
+
+The web client now includes scheduled consolidation, on-open follow-ups, a cross-topic correction and undo flow, and confirmed removal. This supersedes the corresponding outstanding items in the preceding entry. No native UI, deployment, remote database changes or push were performed.
+
+### Activation
+
+Apply 20261221000000_message_dots.sql and 20261222000000_memory_lifecycle.sql in order after the existing migrations. Enable MEMORY_DOTS=1, MEMORY_LIFECYCLE=1 and MEMORY_CONSOLIDATION=1. Set a private CRON_SECRET for Vercel. Keep the lifecycle read path enabled after using it so removed rows stay hidden. Run npm run test:memory:lifecycle for isolated PostgreSQL checks. The test imports PGlite and creates a fresh in-memory database without connecting to Supabase.
+
+The Vercel job targets 20:00 UTC daily (03:00 Bangkok). It leases up to 12 eligible idle accounts per invocation, oldest first, in three workers. MEMORY_SLEEP_SUMMARY=1 opts into existing provider calls and limits the batch to three. Larger installations need a more frequent scheduler. Provider failures leave the previous summary intact. Use the existing provider and V2 flags independently. The unprivileged web client never receives the cron secret.
+
+### Scope
+
+Open /chat and select Manage memory. Check-ins use Thai and English rules for interviews, exams, presentations and repeated language practice. Only a localized prompt is displayed. Frequency options are off, daily or weekly. No OS notification or arbitrary generated greeting is sent.
+
+The correction flow replaces a literal phrase case-insensitively, including in history. It hides linked claims that need re-evaluation. Only the last correction is undoable for ten minutes. A subsequent revision or intervening changes to affected facts can invalidate undo. The cron job cleans up expired snapshots. Summaries are cleared and not restored by undo. Conflicting unique facts cause rollback. A permanent removal invalidates any pending undo.
+
+The forget command opens a preview, never a direct delete. It covers matching cloud message bodies, labels, replies, conversation titles, memory text, provenance and supersession links for the signed-in owner. Confirming removes entire affected messages and resets both account summaries. UUID placeholders prevent stale appends from restoring old text. Unlinked aliases, offline-only data, unrelated profile fields, custom instructions, external services and backups are outside the operation. Other devices must sync. New user input can introduce a subject again.
+
+### Verification
+
+Production build and targeted lint passed. The history, memory, follow-up and tier API suites passed 126 checks with one optional live extraction skipped. PGlite and the mocked mobile Chromium test passed separately. The JEV and user-profile suites still have the same 10 and 2 failures as the original main baseline. Live cron dispatch, provider calls and deployed database permissions have not been exercised.

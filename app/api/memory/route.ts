@@ -11,7 +11,12 @@ export async function GET(request: Request) {
   const userKey = user.id;
   try {
     const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase.from("memories").select("id,memory,category,importance,updated_at,last_used_at,use_count").eq("user_key", userKey).order("importance", { ascending: false }).order("updated_at", { ascending: false }).limit(30);
+    const query = supabase.from("memories")
+      .select(`id,memory,category,importance,updated_at,last_used_at,use_count${process.env.MEMORY_DOTS === "1" ? ",pinned" : ""}` as const)
+      .eq("user_key", userKey);
+    if (process.env.MEMORY_LIFECYCLE === "1") query.eq("superseded",false).is("superseded_by",null);
+    if (process.env.MEMORY_DOTS === "1") query.order("pinned", { ascending: false });
+    const { data, error } = await query.order("importance", { ascending: false }).order("updated_at", { ascending: false }).limit(30);
     if (error) throw error;
     const { data: conversation } = await supabase.from("conversations").select("id").eq("user_key", userKey).order("updated_at", { ascending: false }).limit(1).maybeSingle();
     const { data: messages } = conversation ? await supabase.from("messages").select("role,content,created_at").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(100) : { data: [] };
@@ -54,7 +59,13 @@ export async function PATCH(request: Request) {
   if (denied) return denied;
   const userKey = user.id;
   try {
-    const body = (await request.json()) as { id?: number; memory?: string; category?: string; importance?: number };
+    const body = (await request.json()) as { id?: number; pinned?: boolean; memory?: string; category?: string; importance?: number };
+    if (typeof body.pinned === "boolean" && Number.isInteger(body.id) && process.env.MEMORY_DOTS === "1") {
+      const { data, error } = await getSupabaseAdmin().from("memories").update({ pinned: body.pinned })
+        .eq("user_key", userKey).eq("id", body.id).select("id,pinned").single();
+      if (error) throw error;
+      return NextResponse.json({ memory: data });
+    }
     const memory = body.memory?.trim();
     if (!Number.isInteger(body.id) || !memory || memory.length > 500) return NextResponse.json({ error: "Invalid memory" }, { status: 400 });
     const supabase = getSupabaseAdmin();
