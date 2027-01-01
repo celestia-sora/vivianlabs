@@ -13,6 +13,7 @@ export const CHAT_MESSAGES = {
   "exam": ["เรื่องสอบ", "Exam", "試験", "시험", "考试"],
   "Follow up": ["เอ่อ… เมื่อวานเป็นยังไงบ้างคะ?", "Um… how did yesterday go?", "あの…昨日はどうだった？", "저기… 어제 어땠어요?", "那个…昨天怎么样？"],
   "Today encouragement": ["วันนี้ใช่ไหมคะ… เอาใจช่วยอยู่นะ", "It’s today, right? I’m rooting for you…", "今日だよね…応援してるよ", "오늘이죠? 응원할게요…", "是今天吧？加油呀…"],
+  "Memory action": ["จัดการความจำแบบไหน","Memory action","記憶の操作","기억 작업","记忆操作"],
   "Forget everywhere": ["ลืมทุกหัวข้อ", "Forget across topics", "全トピックから削除", "모든 주제에서 삭제", "跨话题删除"],
   "Correct everywhere": ["แก้ไขทุกหัวข้อ", "Correct across topics", "全トピックを修正", "모든 주제에서 수정", "跨话题更正"],
   "Exact phrase": ["คำหรือข้อความที่ตรงกัน", "Exact phrase", "一致する語句", "일치하는 문구", "匹配短语"],

@@ -155,8 +155,9 @@ test("Character Studio keeps the preview visible and supports web context action
           await sendTouch("touchEnd", []);
           assert.equal(await menu.isVisible(), false);
           await sendTouch("touchStart", [contact]);
-          await menu.waitFor({ timeout: 4_000 });
+          await page.waitForTimeout(575);
           await sendTouch("touchEnd", []);
+          await menu.waitFor({ timeout: 4_000 });
           await menu.getByRole("menuitem", { name: "สีหน้า", exact: true }).tap();
           await client.detach();
         }

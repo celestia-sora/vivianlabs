@@ -7,7 +7,7 @@ const base=new URL(process.env.VIVIAN_TEST_BASE);
 assert.equal(base.protocol,"http:");
 assert.equal(base.hostname,"127.0.0.1");
 test("chat Google connector fixture: explicit reads only, correct date contract, no persistence, non-owner hidden",async()=>{
-  const browser=await chromium.launch({headless:true,...(existsSync(chromium.executablePath())?{}:{channel:"chrome"})});
+  const browser=await chromium.launch({headless:true,...(process.env.VIVIAN_TEST_BROWSER ? { executablePath: process.env.VIVIAN_TEST_BROWSER } : existsSync(chromium.executablePath())?{}:{channel:"chrome"})});
   try{
     const context=await browser.newContext({viewport:{width:384,height:832},isMobile:true,hasTouch:true,timezoneId:"Asia/Bangkok",serviceWorkers:"block"});
     const connectorCalls=[], ordinary=[], saves=[];
@@ -89,6 +89,8 @@ test("chat Google connector fixture: explicit reads only, correct date contract,
     await pane.getByText("Google Tasks · Connected",{exact:true}).waitFor();
     assert.equal(connectorCalls.length-beforeStatus,3);
     assert.ok(connectorCalls.slice(beforeStatus).every(([p])=>p.endsWith("/status")));
+    await page.keyboard.press("Escape");
+    await pane.waitFor({ state: "hidden" });
     await command("hello after connector");
     await page.getByRole("log").getByText("hello after connector",{exact:true}).waitFor();
     await pane.waitFor({state:"hidden"});

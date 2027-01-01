@@ -1,5 +1,7 @@
 "use client";
 
+import { ChoiceSelect } from "@/app/components/choice-select";
+
 import { useState, type FormEvent } from "react";
 import { useVivianLocale } from "@/lib/i18n/client";
 import styles from "../schedule.module.css";
@@ -78,15 +80,17 @@ export function TaskEditor({tasks, onSaved}:{tasks:Row[];onSaved:(task:Row)=>voi
       }}>{label(wording.confirm)}</button>
       <button type="button" disabled={busy} onClick={()=>setPreview(null)}>{label(wording.cancel)}</button>
     </div> : <form onSubmit={prepare}>
-      <label>{label(wording.task)}<select aria-label={label(wording.task)} value={task} disabled={blocked} onChange={event=>{
-        const next=tasks.find(row=>row.id===event.target.value);setTask(next?.id || "");
-        if (next?.scheduledDate && next.scheduledTime) setWhen(next.scheduledDate+"T"+next.scheduledTime.slice(0,5));
-        else setWhen("");
-        if (next?.timeZone) setTz(next.timeZone);
-      }}>
-        <option value="">{label(wording.new)}</option>
-        {tasks.map(row=><option key={row.id} value={row.id}>{row.title}</option>)}
-      </select></label>
+      <div className={styles.field}>
+        <span>{label(wording.task)}</span>
+        <ChoiceSelect label={label(wording.task)} value={task} disabled={blocked}
+          options={[{ value: "", label: label(wording.new) }, ...tasks.map(row => ({ value: row.id, label: row.title }))]}
+          onChange={value => {
+            const next = tasks.find(row => row.id === value);
+            setTask(next?.id ?? "");
+            setWhen(next?.scheduledDate && next.scheduledTime ? next.scheduledDate + "T" + next.scheduledTime.slice(0, 5) : "");
+            if (next?.timeZone) setTz(next.timeZone);
+          }} />
+      </div>
       {!task && <label>{label(wording.taskTitle)}<input required maxLength={200} disabled={blocked} value={title} onChange={e=>setTitle(e.target.value)}/></label>}
       <label>{label(wording.time)}<input type="datetime-local" required disabled={blocked} value={when} onChange={e=>setWhen(e.target.value)}/></label>
       <label>{label(wording.tz)}<input required maxLength={80} disabled={blocked} value={tz} onChange={e=>setTz(e.target.value)}/></label>

@@ -749,17 +749,6 @@ body { background: var(--vs-bg); }
   color: var(--vs-muted);
   font-size: 0.875rem;
 }
-.vs-auth-language select {
-  min-block-size: 44px;
-  padding-inline: 0.7rem;
-  border: 1px solid var(--vs-border);
-  border-radius: 0.75rem;
-  color: var(--vs-fg);
-  background: var(--vs-surface);
-  font: inherit;
-}
-.vs-auth-language select:focus-visible { outline: 2px solid var(--vs-accent); outline-offset: 2px; }
-
 .vs-auth-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .vs-auth-action {
   display: inline-flex;

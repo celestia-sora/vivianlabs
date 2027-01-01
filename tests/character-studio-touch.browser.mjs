@@ -78,9 +78,9 @@ test("a direct Character hold survives iOS-style pointer cancellation", async ()
       const emit = async (type, target = finger, options = {}) => (await emitSequence({ type, target, ...options }))[0];
 
       assert.equal(await emit("touchstart", finger, { interrupt: true }), true, "claim native preview touch before the browser loupe");
-      await menu.waitFor({ timeout: 3_000 });
-      assert.equal(await menu.evaluate((node) => getComputedStyle(node).animationName), "character-studio-menu-in");
+      await page.waitForTimeout(575);
       await emit("touchend");
+      await menu.waitFor({ timeout: 3_000 });
       const ignored = await canvas.evaluate((node, point) =>
         !node.dispatchEvent(new PointerEvent("pointerdown", { ...point, pointerType: "mouse", button: 0, bubbles: true, cancelable: true })), finger);
       assert.equal(ignored, true, "synthesized mouse press from the same held touch does not dismiss the custom menu");
@@ -103,7 +103,7 @@ test("a direct Character hold survives iOS-style pointer cancellation", async ()
       await options.tap();
       await menu.waitFor();
       assert.equal(await menu.evaluate((node) => getComputedStyle(node).animationName), "none");
-      assert.equal(await inspector.getByRole("tablist").evaluate((node) => getComputedStyle(node, "::before").transitionDuration), "0s");
+      assert.equal(await inspector.getByRole("tablist", { includeHidden: true }).evaluate((node) => getComputedStyle(node, "::before").transitionDuration), "0s");
       await page.keyboard.press("Escape");
       await menu.waitFor({ state: "hidden" });
       assert.equal(await options.evaluate((node) => document.activeElement === node), true);

@@ -298,45 +298,9 @@
   .character-studio-wheel-hint { display: none; }
   .character-studio-touch-hint { display: inline; }
 }
-.character-studio-menu {
-  --studio-menu-width: min(224px, calc(100% - 16px));
-  position: absolute;
-  z-index: 1;
-  left: clamp(8px, var(--studio-menu-x), calc(100% - var(--studio-menu-width) - 8px));
-  top: clamp(8px, var(--studio-menu-y), max(8px, calc(100% - 206px)));
-  inline-size: var(--studio-menu-width);
-  max-block-size: calc(100% - 16px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 5px;
-  border: 1px solid var(--vs-border);
-  border-radius: 16px;
-  background: var(--vs-surface);
-  color: var(--vs-fg);
-  box-shadow: 0 12px 32px #160f1f66;
-  pointer-events: auto;
-}
-.character-studio-menu button {
-  display: flex;
-  inline-size: 100%;
-  min-block-size: 44px;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  text-align: start;
-  font-size: 13px;
-}
-.character-studio-menu button span { flex: 1; }
-.character-studio-menu button[aria-current="true"] { background: var(--vs-highlight); }
-.character-studio-menu hr { margin: 4px; border: 0; border-block-start: 1px solid var(--vs-border); }
-
 .character-studio-preview-actions button:disabled, .character-studio-inspector button:disabled { cursor: default; opacity: .55; }
 .character-studio-preview-actions button:not(:disabled), .character-studio-inspector button:not(:disabled) { cursor: pointer; touch-action: manipulation; }
-.character-studio-inspector :is(button, a):focus-visible, .character-studio-menu button:focus-visible {
+.character-studio-inspector :is(button, a):focus-visible {
   outline: 2px solid var(--vs-accent);
   outline-offset: -2px;
 }
@@ -347,8 +311,7 @@
   outline-offset: -3px;
 }
 @media (hover: hover) {
-  .character-studio-inspector :is(.character-studio-icon-button, .character-studio-model, .character-studio-modes button, .character-studio-tabs button):hover:not(:disabled),
-  .character-studio-menu button:hover:not(:disabled) { background: var(--vs-hover); }
+  .character-studio-inspector :is(.character-studio-icon-button, .character-studio-model, .character-studio-modes button, .character-studio-tabs button):hover:not(:disabled) { background: var(--vs-hover); }
   .character-studio-view-tools button:hover:not(:disabled) { background: #ffffff25; }
 }
 @media (min-width: 780px) and (min-height: 500px), (min-width: 700px) and (orientation: landscape) and (min-height: 320px) {
@@ -420,16 +383,15 @@
   .character-studio-inspector, .character-studio-preview-actions { --studio-spring: cubic-bezier(.18, 1.37, .36, 1); }
   .character-studio-tabs::before { transition: transform 285ms var(--studio-spring); }
   .character-studio-section { animation: character-studio-tool-enter 220ms cubic-bezier(.2, .8, .25, 1) both; }
-  .character-studio-menu { animation: character-studio-menu-in 280ms cubic-bezier(.22, .75, .27, 1) both; transform-origin: top left; }
   :is(.character-studio-inspector, .character-studio-preview-actions)
     :is(.character-studio-icon-button, .character-studio-modes button, .character-studio-tabs button,
-        .character-studio-model, .character-studio-view-tools button, .character-studio-menu button,
+        .character-studio-model, .character-studio-view-tools button,
         .character-studio-body .expression-grid button) {
     transition: transform 240ms var(--studio-spring), background-color 140ms ease-out;
   }
   :is(.character-studio-inspector, .character-studio-preview-actions)
     :is(.character-studio-icon-button, .character-studio-modes button, .character-studio-tabs button,
-        .character-studio-model, .character-studio-view-tools button, .character-studio-menu button,
+        .character-studio-model, .character-studio-view-tools button,
         .character-studio-body .expression-grid button):active:not(:disabled) {
     transform: scale(.955);
     transition-duration: 65ms, 120ms;
@@ -439,9 +401,4 @@
 @keyframes character-studio-tool-enter {
   from { opacity: .72; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
-}
-@keyframes character-studio-menu-in {
-  from { opacity: .5; transform: translateY(3px) scale(.94); }
-  68% { opacity: 1; transform: translateY(0) scale(1.015); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }

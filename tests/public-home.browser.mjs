@@ -72,7 +72,7 @@ for (const { name, width, height, mobile } of [
     assert.equal(await page.locator(".comparison-card.ours h3").innerText(), "Vivian");
     assert.equal(await page.getByRole("heading", { level: 1, name: "นี่คือ Iroha" }).isVisible(), true);
     assert.equal(await page.locator("nav.vs-tabs").count(), 0);
-    assert.equal(await page.locator('iframe, form, dialog, script:not([src="/vivian-home/locale.js"])').count(), 0);
+    assert.equal(await page.locator('iframe, form, dialog:not(#landing-language-drawer), script:not([src="/vivian-home/locale.js"])').count(), 0);
     const cards = page.locator(".comparison-card");
     assert.equal(await cards.count(), 4);
     assert.deepEqual(await cards.locator("header a").evaluateAll((links) => links.map((a) => new URL(a.href).hostname)), ["character.ai", "replika.com", "kindroid.ai"]);
@@ -168,7 +168,8 @@ test("all landing sections follow the UI language; the reply setting is untouche
     ["en","en","Meet Iroha"], ["ja","ja","Irohaに会おう"], ["ko","ko","안녕, Iroha!"],
     ["zh","zh-Hans","认识 Iroha"], ["th","th","นี่คือ Iroha"]
   ]) {
-    await picker.selectOption(lang);
+    await picker.click();
+    await page.locator(`[data-locale="${lang}"]`).click();
     assert.equal(await page.locator("html").getAttribute("lang"),htmlLang);
     assert.equal(await page.getByRole("heading", {level:1,name:heading}).count(),1);
     assert.equal(await page.locator("[data-t]").evaluateAll(nodes=>nodes.every(n=>n.textContent.trim() && n.textContent !== "undefined")),true);
@@ -176,9 +177,10 @@ test("all landing sections follow the UI language; the reply setting is untouche
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     assert.equal(await page.evaluate(()=>localStorage.getItem("vivian-speech-language")),"global");
   }
-  await picker.selectOption("en");
+  await picker.click();
+  await page.locator('[data-locale="en"]').click();
   await page.reload();
-  assert.equal(await picker.inputValue(),"en");
+  assert.equal(await picker.textContent(),"English");
   await page.locator('a[href="#compare"]').click();
   assert.equal(new URL(page.url()).hash,"#compare");
   const item = page.locator(".answers details").nth(1);

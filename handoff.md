@@ -623,3 +623,7 @@ Production build and targeted lint passed. The history, memory, follow-up and ti
 The chat viewport now starts below the Memory and Dots controls and ends above the composer. The toolbar can scroll independently on short screens. The web drawer, More menu, and Settings no longer expose the old conversation list. Existing messages remain accessible in Timeline and Dots. Chat storage and native app behavior are unchanged.
 
 Removed the shared hamburger and navigation drawer from Chat, Companion, More, and Settings. The primary tabs use a bottom bar at all viewport widths. Use More to reach Settings and use the Settings section navigation to switch settings panels. Chromium checks passed for phone, tablet, and desktop, including Dots and saved reading position.
+
+## Shared choice drawers
+
+Web choice menus use the same bottom drawer, capped at 62% of viewport height and 480px. Settings and sign-in language, model and tier selections, Manage memory, Dots, Character preview options, and Google connector selection share the drawer primitives. The static landing page uses the same stylesheet with a styled dialog. Deleting a single memory opens a themed confirmation with Cancel focused. Chromium verified narrow and wide layouts, light and dark themes, keyboard dismissal, locale persistence, and confirmed Calendar changes against mock APIs.

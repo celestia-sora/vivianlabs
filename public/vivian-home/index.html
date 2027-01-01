@@ -9,6 +9,7 @@
   <title>Vivian · มาคุยกัน</title>
   <link rel="icon" href="/vivian-home/assets/iroha-icon.webp" type="image/webp">
   <link rel="stylesheet" href="/vivian-home/styles.css">
+  <link rel="stylesheet" href="/vivian-choice-drawer.css">
   <script type="module" src="/vivian-home/locale.js"></script>
 </head>
 <body id="top">
@@ -16,13 +17,22 @@
     <span class="studio-mark"><img src="/vivian-home/assets/iroha-icon.webp" width="38" height="38" alt=""><b lang="en">Vivian</b></span>
     <div class="header-tools">
       <a class="jump" href="#compare" data-t="jump">เทียบให้ชัด</a>
-      <select id="landing-language" aria-label="ภาษาแอป" hidden>
-        <option value="th" lang="th">ไทย</option>
-        <option value="en" lang="en">English</option>
-        <option value="ja" lang="ja">日本語</option>
-        <option value="ko" lang="ko">한국어</option>
-        <option value="zh" lang="zh-Hans">简体中文</option>
-      </select>
+      <button type="button" id="landing-language" aria-label="ภาษาแอป" aria-haspopup="dialog" aria-expanded="false" aria-controls="landing-language-drawer" hidden>ไทย</button>
+      <dialog id="landing-language-drawer" class="vivian-choice-drawer" aria-labelledby="landing-language-heading">
+        <div class="vivian-drawer-content">
+          <header class="vivian-drawer-heading">
+            <h2 id="landing-language-heading">ภาษาแอป</h2>
+            <button type="button" class="vivian-drawer-close" aria-label="ปิดเมนู" data-language-close>×</button>
+          </header>
+          <div class="vivian-drawer-list">
+            <button type="button" class="vivian-drawer-option" data-locale="th" lang="th">ไทย</button>
+            <button type="button" class="vivian-drawer-option" data-locale="en" lang="en">English</button>
+            <button type="button" class="vivian-drawer-option" data-locale="ja" lang="ja">日本語</button>
+            <button type="button" class="vivian-drawer-option" data-locale="ko" lang="ko">한국어</button>
+            <button type="button" class="vivian-drawer-option" data-locale="zh" lang="zh-Hans">简体中文</button>
+          </div>
+        </div>
+      </dialog>
     </div>
   </header>
   <main id="main" class="page-width">

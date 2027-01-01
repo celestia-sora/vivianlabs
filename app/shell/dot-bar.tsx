@@ -1,5 +1,7 @@
 "use client";
 
+import { Drawer } from "@base-ui/react/drawer";
+import { ChoiceDrawerContent } from "@/app/components/choice-drawer";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Tags, X } from "lucide-react";
@@ -30,21 +32,33 @@ export function DotBar({ index, focus, choose, disabled }: {
       <button aria-pressed={!focus} onClick={() => { choose(null); setGraph(false); }}>
         {t("Timeline")}
       </button>
-      <button aria-expanded={graph} onClick={() => setGraph(!graph)}>Dots {graph ? "−" : "+"}</button>
+      <Drawer.Root open={graph} onOpenChange={setGraph}>
+        <Drawer.Trigger type="button" disabled={disabled}>Dots +</Drawer.Trigger>
+        <ChoiceDrawerContent title="Dots">
+          <div className={styles.graph}>
+            <div className={styles.tools}>
+              <input type="search" placeholder={t("Find topic")} aria-label={t("Find topic")}
+                value={query} onChange={event => setQuery(event.target.value)} />
+              <Link href="/setting?panel=memories">{t("Memory inspector")}</Link>
+            </div>
+            {!names.length && <p>{t("Dot hint")}</p>}
+            <div className="vivian-drawer-list">
+              {names.filter(name => name.toLowerCase().includes(query.trim().toLowerCase())).map(topic => (
+                <Drawer.Close type="button" key={topic} className="vivian-drawer-option" aria-current={focus === topic || undefined}
+                  onClick={() => choose(topic)}>
+                  <span>{topic}{index.topics.get(topic)?.related.size ? (
+                    <small className={styles.related}>{[...index.topics.get(topic)!.related].join(" · ")}</small>
+                  ) : null}</span><small>{index.topics.get(topic)?.count}</small>
+                </Drawer.Close>
+              ))}
+            </div>
+          </div>
+        </ChoiceDrawerContent>
+      </Drawer.Root>
       {focus && chip(focus)}
       {names.filter(name => name !== focus).slice(0, 10).map(chip)}
     </div>
-    {graph ? <div className={styles.graph}>
-      <div className={styles.tools}>
-        <input type="search" placeholder={t("Find topic")} aria-label={t("Find topic")}
-          value={query} onChange={event => setQuery(event.target.value)} />
-        <Link href="/setting?panel=memories">{t("Memory inspector")}</Link>
-      </div>
-      {!names.length && <p>{t("Dot hint")}</p>}
-      {names.filter(name => name.toLowerCase().includes(query.trim().toLowerCase())).map(topic => <div key={topic}>{chip(topic)}
-        {[...index.topics.get(topic)!.related].map(name => <span key={name}> ↔ {chip(name)}</span>)}
-      </div>)}
-    </div> : current && summary && <details key={focus} className={styles.overview}>
+    {current && summary && <details key={focus} className={styles.overview}>
       <summary>{t("Episodes")} · {summary.episodes} — {current.latest}</summary>
       <div className={styles.detail}>
 

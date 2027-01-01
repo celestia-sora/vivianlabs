@@ -65,7 +65,7 @@ async function inspectPicker(page, listbox) {
     const hit = (element, x, y) => element.contains(document.elementFromPoint(x, y));
     return {
       viewport: { width: document.documentElement.clientWidth, height: window.innerHeight },
-      menu: box(menu.closest(".vivian-language-popup") ?? menu),
+      menu: box(menu.closest(".vivian-choice-drawer") ?? menu),
       options: Array.from(menu.querySelectorAll('[role="option"]'), (option) => {
         const area = box(option);
         const walk = document.createTreeWalker(option, NodeFilter.SHOW_TEXT);
@@ -127,7 +127,11 @@ async function checkOpenedPicker(page, trigger, t) {
   await trigger.press("Enter");
   const menu = page.getByRole("listbox");
   await menu.waitFor();
-  assert.equal(await menu.getAttribute("id"), await trigger.getAttribute("aria-controls"));
+  const drawer = menu.locator("xpath=ancestor::*[@role='dialog']");
+  assert.equal(await drawer.getAttribute("id"), await trigger.getAttribute("aria-controls"));
+  const bounds = await drawer.boundingBox();
+  assert.ok(bounds && bounds.height < await page.evaluate(() => innerHeight * .65), "drawer leaves the page visible");
+  assert.ok(Math.abs(bounds.y + bounds.height - await page.evaluate(() => innerHeight)) < 2, "drawer sits at the bottom");
   const sample = await inspectPicker(page, menu);
   if (process.env.VIVIAN_TEST_PICKER_DETAILS === "1") t.diagnostic(JSON.stringify(sample));
   assert.deepEqual(measureFailures(sample), [], JSON.stringify(sample));
@@ -156,7 +160,10 @@ test("App and reply language pickers fit and have readable selected/unselected t
       try {
         const replyWrites = [];
         let replyMode = "global";
-        await context.routeWebSocket("**/*", (socket) => socket.close());
+        await context.routeWebSocket("**/*", socket => {
+          if (new URL(socket.url()).host === base.host) socket.connectToServer();
+          else socket.close();
+        });
         await context.route("**/*", (route) => {
           const request = route.request(), url = new URL(request.url()), method = request.method();
           if (url.origin !== base.origin) return route.abort();
@@ -183,7 +190,7 @@ test("App and reply language pickers fit and have readable selected/unselected t
         const page = await context.newPage();
         page.setDefaultTimeout(9_000);
         await page.goto(new URL("/setting?section=personality", base).href, { waitUntil: "domcontentloaded" });
-        const trigger = page.locator('[data-app-language] button[aria-haspopup="listbox"]');
+        const trigger = page.locator('[data-app-language] button[aria-haspopup="dialog"]');
         await trigger.waitFor();
         await page.waitForFunction(({ theme, system }) => document.documentElement.dataset.vivianTheme === theme &&
           window.matchMedia("(prefers-color-scheme: dark)").matches === (system === "dark"), scenario);
@@ -207,7 +214,7 @@ test("App and reply language pickers fit and have readable selected/unselected t
           for (const path of [null, "/setting?panel=voice"]) {
             if (path) await page.goto(new URL(path, base).href, { waitUntil: "domcontentloaded" });
             await page.waitForFunction(() => document.documentElement.lang === "zh-Hans");
-            const replyTrigger = page.locator('[data-reply-language] button[aria-haspopup="listbox"]');
+            const replyTrigger = page.locator('[data-reply-language] button[aria-haspopup="dialog"]');
             const replyMenu = await checkOpenedPicker(page, replyTrigger, t);
             const modes = replyMenu.getByRole("option");
             assert.deepEqual((await modes.evaluateAll((rows) => rows.map((row) => row.dataset.replyLanguageOption))).sort(), replyModes);

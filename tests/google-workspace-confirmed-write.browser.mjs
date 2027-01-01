@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 
@@ -20,13 +20,13 @@ plugins:[{name:"mock-shell-boundaries",setup(plugin){
   plugin.onResolve({filter:/^@\/lib\/i18n\/client$/},()=>({path:"locale",namespace:"fixture"}));
   plugin.onLoad({filter:/.*/,namespace:"fixture"},({path})=>({contents:path==="auth"
     ?"export const getAuthToken=()=> 'only-browser-fixture-token'"
-    :"export const useVivianLocale=()=>({locale:'en'})"}));
+    :"export const useVivianLocale=()=>({locale:'en',t:value=>value})"}));
 }}]});
 
 test("actual mobile write UI requires confirmation, distinguishes a Gmail copy and stops on uncertainty", {timeout:90_000},async(t)=>{
   const result=await compiled();
   const js=result.outputFiles.find(file=>file.path.endsWith(".js")).text;
-  const css=result.outputFiles.find(file=>file.path.endsWith(".css")).text;
+  const css=result.outputFiles.find(file=>file.path.endsWith(".css")).text + readFileSync("public/vivian-choice-drawer.css","utf8");
   const chrome=process.env.VIVIAN_TEST_BROWSER;
   const browser=await chromium.launch({
     headless:true,args:["--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND"],
@@ -43,7 +43,7 @@ test("actual mobile write UI requires confirmation, distinguishes a Gmail copy a
     if(url.pathname==="/fixture.js")return route.fulfill({contentType:"text/javascript",body:js});
     if(url.pathname.startsWith("/fixture/"))return route.fulfill({contentType:"text/html",body:`
       <html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>
-      body{font:16px system-ui;margin:0;padding:12px;box-sizing:border-box}${css}</style></head>
+      :root{--paper:#fff;--ink:#231626;--rule:#ded2de}body{font:16px system-ui;margin:0;padding:12px;box-sizing:border-box}${css}</style></head>
       <body><main id="root"></main><script src="/fixture.js"></script></body></html>`
     });
     assert.equal(req.method(),"POST");
@@ -102,7 +102,8 @@ test("actual mobile write UI requires confirmation, distinguishes a Gmail copy a
 
   uncertain=false;
   await page.goto(origin+"/fixture/calendar");
-  await page.getByLabel("Event to save",{exact:true}).selectOption("fixture-edit-target");
+  await page.getByRole("combobox",{name:"Event to save",exact:true}).click();
+  await page.getByRole("option", { name: "Existing private event", exact: true }).click();
   await page.getByLabel("Event title",{exact:true}).fill("Approved Calendar edit");
   await review();
   await page.getByText("Approved Calendar edit",{exact:true}).waitFor();

@@ -1,5 +1,7 @@
 "use client";
 
+import { ChoiceSelect } from "@/app/components/choice-select";
+
 import { useEffect, useState, useRef, useCallback, type FormEvent } from "react";
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useVivianLocale } from "@/lib/i18n/client";
@@ -139,12 +141,12 @@ export default function WorkspaceWrite({product,events,onEventSaved}:{product:Pr
       {calendar?t("อนุญาตสร้างและแก้อีเวนต์","Allow personal event writes"):t("อนุญาตบันทึกฉบับร่าง","Allow Gmail draft writes")}
     </button></div>:<button type="button" disabled={busy} onClick={disconnect}>{t("ยกเลิกสิทธิ์เขียนใน Vivian","Disconnect write access in Vivian")}</button>}
     {connected && !review && outcome!=="uncertain" && <form onSubmit={stage}>
-      {calendar && events.some(e=>toLocal(e.start)&&toLocal(e.end)) && <label>{t("อีเวนต์ที่จะบันทึก","Event to save")}
-        <select aria-label={t("อีเวนต์ที่จะบันทึก","Event to save")} value={target} onChange={e=>selectTarget(e.target.value)}>
-          <option value="">{t("สร้างอีเวนต์ใหม่","Create a new event")}</option>
-          {events.filter(e=>toLocal(e.start)&&toLocal(e.end)).map(e=><option key={e.id} value={e.id}>{e.title}</option>)}
-        </select>
-      </label>}
+      {calendar && events.some(event => toLocal(event.start) && toLocal(event.end)) && <div className={styles.field}>
+        <span>{t("อีเวนต์ที่จะบันทึก", "Event to save")}</span>
+        <ChoiceSelect label={t("อีเวนต์ที่จะบันทึก", "Event to save")} value={target} onChange={selectTarget} disabled={busy}
+          options={[{ value: "", label: t("สร้างอีเวนต์ใหม่", "Create a new event") },
+            ...events.filter(event => toLocal(event.start) && toLocal(event.end)).map(event => ({ value: event.id, label: event.title }))]} />
+      </div>}
       {!calendar&&owned&&<label><input type="checkbox" checked={copy} onChange={e=>setCopy(e.target.checked)}/>
         {t("บันทึกฉบับแก้เป็นสำเนา (เก็บต้นฉบับไว้)","Save an edited copy (keep the original)")}</label>}
       {!calendar&&<label>{t("ถึง","To")}<input required maxLength={254} type="email" value={to} onChange={e=>setTo(e.target.value)}/></label>}

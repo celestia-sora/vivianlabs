@@ -55,7 +55,7 @@ async function checkSettings(page, language) {
   const control = page.locator("[data-app-language]");
   const trigger = control.getByRole("combobox", { name: language.setting, exact: true });
   await trigger.waitFor({ state: "visible" });
-  assert.equal(await trigger.getAttribute("aria-haspopup"), "listbox");
+  assert.equal(await trigger.getAttribute("aria-haspopup"), "dialog");
   assert.match(await trigger.innerText(), new RegExp(language.native, "u"));
   const panel = page.locator(".floating-overlay.is-visible .menu-window");
   await panel.getByText(language.general, { exact: true }).first().waitFor({ state: "visible" });
@@ -136,7 +136,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
     // Preserve keyboard dismissal and focus for the existing Settings select.
     await trigger.press("ArrowDown");
     await listbox.waitFor();
-    assert.equal(await trigger.getAttribute("aria-controls"), await listbox.getAttribute("id"));
+    assert.equal(await page.locator("[data-app-language] button").getAttribute("aria-controls"), await listbox.locator("xpath=ancestor::*[@role='dialog']").getAttribute("id"));
     await page.keyboard.press("Escape");
     await listbox.waitFor({ state: "hidden" });
     assert.equal(await trigger.getAttribute("aria-expanded"), "false");
@@ -190,7 +190,7 @@ test("Five UI languages persist across Settings and Chat independently of the re
     await replyPicker.tap();
     const replyList = page.locator("[data-reply-language-options]").and(page.getByRole("listbox"));
     await replyList.waitFor();
-    assert.equal(await replyPicker.getAttribute("aria-controls"), await replyList.getAttribute("id"));
+    assert.equal(await page.locator("[data-reply-language] button").getAttribute("aria-controls"), await replyList.locator("xpath=ancestor::*[@role='dialog']").getAttribute("id"));
     const choices = replyList.getByRole("option");
     await choices.first().waitFor();
     assert.deepEqual((await choices.evaluateAll((buttons) => buttons.map((b) => b.dataset.replyLanguageOption))).sort(),
@@ -266,13 +266,14 @@ test("fresh device defaults agree across the landing and app, without saving or 
         await picker.waitFor({ state: "visible" });
         await checkSettings(app, label);
         assert.equal(await landing.locator("html").getAttribute("lang"), label.lang, device.join(", "));
-        assert.equal(await picker.inputValue(), expected);
+        assert.equal(await landing.locator("#landing-language-drawer [aria-pressed=true]").getAttribute("data-locale"), expected);
         assert.deepEqual(await landing.evaluate(([localeKey, replyKey]) => [
           localStorage.getItem(localeKey), localStorage.getItem(replyKey)
         ], [localeKey, replyKey]), [null, "global"], "detecting a locale must not save it or touch reply mode");
         assert.equal(await landing.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
         if (expected === "ja") {
-          await picker.selectOption("en");
+          await picker.click();
+          await landing.locator('[data-locale="en"]').click();
           const en = locales.find(({ code }) => code === "en");
           const ko = locales.find(({ code }) => code === "ko");
           const { trigger, listbox } = await checkSettings(app, en);
@@ -281,7 +282,7 @@ test("fresh device defaults agree across the landing and app, without saving or 
           await checkSettings(app, ko);
           await landing.waitForFunction(() => document.documentElement.lang === "ko");
           await landing.reload();
-          assert.equal(await picker.inputValue(), "ko", "an explicit setting survives navigation");
+          assert.equal(await landing.locator("#landing-language-drawer [aria-pressed=true]").getAttribute("data-locale"), "ko", "an explicit setting survives navigation");
           await app.reload();
           await checkSettings(app, ko);
           await app.evaluate((key) => localStorage.removeItem(key), localeKey);

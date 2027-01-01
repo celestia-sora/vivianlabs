@@ -98,6 +98,7 @@ import { CharacterModelChoices, CharacterStudioInspector, CharacterStudioPreview
 import { CompanionQuickTools } from "@/app/components/companion-quick-tools";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { APP_LOCALES, APP_LOCALE_NAMES, APP_LOCALE_TAGS } from "@/lib/i18n/locale";
+import { ConfirmAction } from "@/app/components/confirm-action";
 import { LanguageSelect } from "@/app/components/language-select";
 import { COMPANION_MESSAGES } from "@/lib/i18n/companion";
 import { InlineLoading, LoadingPage } from "@/app/components/loading-indicators";
@@ -2837,7 +2838,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
   async function changeMemory(memory: Memory, remove: boolean) {
     if (changingMemory !== null || resettingRef.current) return;
-    if (remove && !window.confirm(t("Delete single memory"))) return;
     const generation = memoryGenerationRef.current;
     setChangingMemory(memory.id);
     try {
@@ -3075,7 +3075,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   useEffect(() => {
     if (!sidebarOpen && !infoOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || document.querySelector(".vivian-choice-drawer[data-open]")) return;
       if (infoOpen) { setInfoOpen(false); return; }
       if (onboardingOpen || requestModalOpen || limitModalOpen) return;
       if (characterStudio) {
@@ -3699,7 +3699,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                     aria-pressed={memory.pinned} onClick={() => void changeMemory(memory, false)}>
                     {t(memory.pinned ? "Unpin memory" : "Pin memory")}
                   </button>}
-                  <button type="button" disabled={changingMemory !== null} onClick={() => void changeMemory(memory, true)}>{t("Delete memory")}</button>
+                  <ConfirmAction title={t("Delete memory")} description={t("Delete single memory")} cancel={t("ยกเลิก")}
+                    disabled={changingMemory !== null} onConfirm={() => void changeMemory(memory, true)} />
                 </div>
                 <button type="button" disabled={changingMemory !== null} className="memory-edit-button" onClick={() => { setEditingMemoryId(memory.id); setMemoryDraft(memory.memory); }}>{t("แก้")}</button></>}</article>) : <p className="floating-empty">{t("ตอนนี้ยังไม่มีเรื่องที่ Vivian จดไว้เลย คุยกันไปเรื่อย ๆ เดี๋ยวก็จำได้เอง")}</p>}</div>
             </>}

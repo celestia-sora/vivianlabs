@@ -1835,7 +1835,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Custom In-App Select Popover (Replaces OS Native <select> Menu)
+   Settings choice trigger sizing
    -------------------------------------------------------------------------- */
 .tahoe-select {
   position: relative;
@@ -1848,40 +1848,6 @@
   flex: 0 0 auto;
 }
 
-.tahoe-select-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 1px solid var(--vivian-border);
-  border-radius: var(--vivian-radius-input);
-  background: var(--vivian-elevated);
-  color: var(--vivian-text);
-  font-family: var(--vivian-font);
-  font-size: 14px;
-  font-weight: 400;
-  text-align: left;
-  transition: border-color 120ms ease-out, background-color 120ms ease-out;
-}
-
-.tahoe-select-trigger:hover:not(:disabled) {
-  background: var(--vivian-hover);
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
-.tahoe-select.is-open .tahoe-select-trigger {
-  border-color: var(--vivian-accent);
-  box-shadow: 0 0 0 2px rgba(185, 165, 255, 0.22);
-}
-
-.tahoe-select-trigger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .tahoe-select-label {
   flex: 1 1 auto;
   min-width: 0;
@@ -1890,74 +1856,6 @@
   white-space: nowrap;
 }
 
-.tahoe-select-chevron {
-  flex: 0 0 auto;
-  color: var(--vivian-text-secondary);
-}
-
-.tahoe-select-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 40;
-  display: grid;
-  gap: 2px;
-  min-width: 160px;
-  padding: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  background: #202027;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
-  animation: tahoe-popover-in 160ms ease-out;
-}
-
-@keyframes tahoe-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.tahoe-select-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--vivian-text);
-  font-family: var(--vivian-font);
-  font-size: 13.5px;
-  font-weight: 400;
-  text-align: left;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
-}
-
-.tahoe-select-option:hover {
-  background: var(--vivian-hover);
-}
-
-.tahoe-select-option.is-selected {
-  background: rgba(185, 165, 255, 0.14);
-  color: var(--vivian-text);
-  font-weight: 500;
-}
-
-.tahoe-select-check {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  flex-shrink: 0;
-  color: var(--vivian-accent);
-}
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
@@ -1968,15 +1866,10 @@
   .tahoe-toggle-thumb,
   .tahoe-nav-item,
   .tahoe-overview-card,
-  .tahoe-row,
-  .tahoe-select-trigger,
-  .tahoe-select-option {
+  .tahoe-row {
     transition-duration: 0.01ms !important;
   }
 
-  .tahoe-select-popover {
-    animation: none !important;
-  }
 }
 
 /* The Settings skin is opt-in. Character and its live previews never get it. */
@@ -2055,7 +1948,7 @@
 }
 
 :is(.menu-window.is-rounded-settings, .companion-shell:has(.menu-window.is-rounded-settings) > .chat-backdrop .info-sheet)
-:is(.tier-badge.is-selected, .tahoe-overview-icon, .tahoe-nav-item.is-selected, .tahoe-new-chat-btn, .floating-new-chat, .tahoe-account-avatar, .conversation-avatar, .onboarding-preset-btn.is-selected, .tahoe-select-option.is-selected, .tier-request-status.is-pending) {
+:is(.tier-badge.is-selected, .tahoe-overview-icon, .tahoe-nav-item.is-selected, .tahoe-new-chat-btn, .floating-new-chat, .tahoe-account-avatar, .conversation-avatar, .onboarding-preset-btn.is-selected, .tier-request-status.is-pending) {
   background: var(--vs-highlight);
   border-color: var(--vs-border);
   color: var(--vs-accent);
@@ -2586,55 +2479,45 @@
   }
 }
 
-/* Portalled language lists: use root palette tokens, not Character/Tahoe defaults. */
-.vivian-language-positioner {
-  z-index: 32; /* Above the Settings rail, below the drawer and call UI. */
-}
-
-.vivian-language-positioner[data-anchor-hidden] { visibility: hidden; }
-
-.vivian-language-popup {
-  box-sizing: border-box;
-  width: min(max(168px, var(--anchor-width, 0px)), var(--available-width, calc(100vw - 24px)));
-  overflow: hidden;
-  border: 1px solid var(--vs-border);
-  border-radius: 12px;
-  background: var(--vs-surface);
-  color: var(--vs-fg);
-  color-scheme: var(--vs-scheme);
-  font: 500 14px/1.3 var(--vs-font);
-  box-shadow: 0 12px 32px rgb(25 13 22 / 0.18);
-}
-
-.vivian-language-list {
-  box-sizing: border-box;
-  max-height: min(280px, max(0px, calc(var(--available-height, 280px) - 2px)));
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 4px;
-}
-
-.vivian-language-option {
-  display: flex;
+/* Shared option menus use the active Vivian color scheme. */
+.vivian-choice-trigger {
+  display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   min-height: 44px;
-  padding: 8px 10px;
-  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--vs-border);
+  border-radius: 12px;
   color: var(--vs-fg);
+  background: var(--vs-surface-2);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
-  overflow-wrap: anywhere;
 }
-
-.vivian-language-option[data-selected] { background: var(--vs-highlight); }
-
-.vivian-language-option[data-highlighted] {
-  background: var(--vs-hover);
+.vivian-choice-trigger[data-popup-open],
+.vivian-choice-trigger:focus-visible {
   outline: 2px solid var(--vs-accent);
   outline-offset: -2px;
 }
+.vivian-choice-trigger:disabled { opacity: .5; cursor: not-allowed; }
+.vivian-choice-chevron { flex: none; color: var(--vs-muted); }
 
-.vivian-language-check {
-  flex: 0 0 16px;
-  color: var(--vs-accent);
+.vivian-confirm { z-index: 61; overflow: auto; padding: 20px 20px max(20px, env(safe-area-inset-bottom)); }
+.vivian-confirm h2 { font-weight: 650; font-size: 18px; margin: 0 0 6px; }
+.vivian-confirm p { color: var(--vs-muted); margin: 0; }
+.vivian-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.vivian-confirm-actions button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  color: var(--vs-fg);
+  background: var(--vs-surface-2);
+  cursor: pointer;
 }
+.vivian-confirm-actions button.is-destructive { color: white; background: #a43141; }
+.vivian-confirm-actions button:focus-visible { outline: 2px solid var(--vs-accent); outline-offset: 2px; }
+
+.tahoe-select .vivian-choice-trigger { width: 100%; }

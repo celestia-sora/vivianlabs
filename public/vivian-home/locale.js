@@ -5,6 +5,11 @@ import { preferredUiLocale } from "./device-locale.mjs";
   const key = "vivian-app-locale";
   const tags = { th: "th", en: "en", ja: "ja", ko: "ko", zh: "zh-Hans" };
   const picker = document.querySelector("#landing-language");
+  const languageMenu = document.querySelector("#landing-language-drawer");
+  const languageHeading = document.querySelector("#landing-language-heading");
+  const languageClose = languageMenu.querySelector("[data-language-close]");
+  const closeLabel = { th: "ปิดเมนู", en: "Close menu", ja: "メニューを閉じる", ko: "메뉴 닫기", zh: "关闭菜单" };
+  const languageOptions = [...languageMenu.querySelectorAll("[data-locale]")];
   const strings = [...document.querySelectorAll("[data-t]")];
   const images = [...document.querySelectorAll("[data-alt]")];
   const meta = document.querySelector('meta[name="description"]');
@@ -254,8 +259,17 @@ import { preferredUiLocale } from "./device-locale.mjs";
     document.documentElement.lang = tags[locale];
     document.title = copy.title;
     meta.content = copy.summary;
-    picker.value = locale;
-    picker.setAttribute("aria-label", copy.language);
+    for (const option of languageOptions) {
+      const active = option.dataset.locale === locale;
+      option.setAttribute("aria-pressed", String(active));
+      if (active) {
+        picker.textContent = option.textContent;
+        picker.lang = tags[locale];
+      }
+    }
+    picker.setAttribute("aria-label", copy.language + " · " + picker.textContent);
+    languageHeading.textContent = copy.language;
+    languageClose.setAttribute("aria-label", closeLabel[locale]);
     for (const node of strings) node.textContent = copy[node.dataset.t];
     for (const img of images) img.alt = copy[img.dataset.alt];
   }
@@ -263,11 +277,27 @@ import { preferredUiLocale } from "./device-locale.mjs";
   try { saved = localStorage.getItem(key); } catch { /* Page works without storage. */ }
   apply(resolve(saved));
   picker.hidden = false;
-  picker.addEventListener("change", () => {
-    const value = picker.value;
-    apply(value);
-    try { localStorage.setItem(key, value); } catch { /* Still applies in this tab. */ }
+  picker.addEventListener("click", () => {
+    languageMenu.showModal();
+    picker.setAttribute("aria-expanded", "true");
+    languageOptions.find(option => option.getAttribute("aria-pressed") === "true")?.focus();
   });
+  languageClose.addEventListener("click", () => languageMenu.close());
+  languageMenu.addEventListener("close", () => {
+    picker.setAttribute("aria-expanded", "false");
+    picker.focus();
+  });
+  languageMenu.addEventListener("click", (event) => {
+    if (event.target === languageMenu) languageMenu.close();
+  });
+  for (const option of languageOptions) {
+    option.addEventListener("click", () => {
+      const value = option.dataset.locale;
+      apply(value);
+      languageMenu.close();
+      try { localStorage.setItem(key, value); } catch { /* Still applies in this tab. */ }
+    });
+  }
   window.addEventListener("storage", (event) => {
     if (event.key === key || event.key === null) apply(resolve(event.newValue));
   });

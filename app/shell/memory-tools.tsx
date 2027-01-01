@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ChoiceSelect } from "@/app/components/choice-select";
 import { X, Brain } from "lucide-react";
 import { authFetch } from "@/lib/auth/fetch";
 import { useVivianLocale } from "@/lib/i18n/client";
@@ -78,14 +79,16 @@ export function MemoryTools({command, close, refresh, disabled}:{
           setOpen(false);setPlan(null);setNotice("");setFind("");setChange("");close();
         }}><X size={16}/></button>
       </div>
-      {days!==null && <label>{t("Follow up frequency")} <select value={days} onChange={event=>void run("frequency",Number(event.target.value))}>
-        <option value={0}>{t("Off")}</option><option value={1}>{t("Daily")}</option><option value={7}>{t("Weekly")}</option>
-      </select></label>}
-      {!plan ? <form onSubmit={event=>{event.preventDefault();void run(correct?"correct":"forget");}}>
-        <select aria-label={t("Manage memory")} value={correct?"correct":"forget"} onChange={e=>setCorrect(e.target.value==="correct")}>
-          <option value="forget">{t("Forget everywhere")}</option>
-          <option value="correct">{t("Correct everywhere")}</option>
-        </select>
+      {days !== null && <div className={styles.frequency}>
+        <span>{t("Follow up frequency")}</span>
+        <ChoiceSelect label={t("Follow up frequency")} value={String(days)} disabled={busy || disabled}
+          options={[{ value: "0", label: t("Off") }, { value: "1", label: t("Daily") }, { value: "7", label: t("Weekly") }]}
+          onChange={value => void run("frequency", Number(value))} />
+      </div>}
+      {!plan ? <form onSubmit={event => { event.preventDefault(); void run(correct ? "correct" : "forget"); }}>
+        <ChoiceSelect label={t("Memory action")} value={correct ? "correct" : "forget"} disabled={busy || disabled}
+          options={[{ value: "forget", label: t("Forget everywhere") }, { value: "correct", label: t("Correct everywhere") }]}
+          onChange={value => setCorrect(value === "correct")} />
         <input required minLength={2} maxLength={160} placeholder={t("Exact phrase")} aria-label={t("Exact phrase")}
           value={find} onChange={e=>setFind(e.target.value)}/>
         {correct && <input required maxLength={160} value={change} placeholder={t("Replacement")} aria-label={t("Replacement")} onChange={e=>setChange(e.target.value)}/>}

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
 import "./settings-tahoe.css";
+import "../public/vivian-choice-drawer.css";
 import "./shell/shell.css";
 import "./shell/loading-indicators.css";
 import "./shell/expressive-motion.css";

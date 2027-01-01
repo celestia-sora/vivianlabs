@@ -1,4 +1,6 @@
 "use client";
+import { Drawer } from "@base-ui/react/drawer";
+import { ChoiceDrawerContent } from "@/app/components/choice-drawer";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cable, X } from "lucide-react";
@@ -121,13 +123,26 @@ export function ChatConnectorPane({intent,eligible,onClose}:{intent:ConnectorInt
   },[execute,intent,onClose]);
   const product="product" in view?view.product:undefined;
   const title=product?CONNECTORS[product].name:label(words.launch);
+  if (view.stage === "choose") return (
+    <Drawer.Root open onOpenChange={open => { if (!open) onClose(); }}>
+      <ChoiceDrawerContent title={title}>
+        <div className="vivian-drawer-list" data-chat-connector-panel>
+          {eligible.map(key => {
+            const status = view.statuses[key];
+            const content = <span>
+              {CONNECTORS[key].name} · {label(words[status === "connected" ? "connected" : status === "missing" ? "missing" : "available"])}
+            </span>;
+            return status === "missing"
+              ? <Link key={key} className="vivian-drawer-option" href={CONNECTORS[key].page}>{content}{label(words.connect)}</Link>
+              : <button key={key} type="button" className="vivian-drawer-option" onClick={() => void execute({ kind: "read", product: key })}>{content}</button>;
+          })}
+        </div>
+      </ChoiceDrawerContent>
+    </Drawer.Root>
+  );
   return <section className={styles.pane} aria-label={title} aria-live="polite" data-chat-connector-panel>
     <div className={styles.head}><strong><Cable size={16} aria-hidden="true"/>{title}</strong><button type="button" onClick={onClose} aria-label={label(words.close)}><X size={18}/></button></div>
-    {view.stage==="choose" ? <ul className={styles.choices}>{eligible.map(key=><li key={key}>
-      <span>{CONNECTORS[key].name} · {label(words[view.statuses[key]==="connected"?"connected":view.statuses[key]==="missing"?"missing":"available"])}</span>
-      {view.statuses[key]==="missing"?<Link href={CONNECTORS[key].page}>{label(words.connect)}</Link>:
-        <button type="button" onClick={()=>void execute({kind:"read",product:key})}>{label(words.available)}</button>}
-    </li>)}</ul> : view.stage==="results" ? <>
+    {view.stage==="results" ? <>
       <p>{view.product==="tasks"?label(words.taskScope):view.product==="gmail"?label(words.gmailScope):
         <bdi>{view.calendar?.firstDay}{view.calendar?.firstDay!==view.calendar?.lastDay?" – "+view.calendar?.lastDay:""} · {view.calendar?.timeZone}</bdi>}</p>
       {view.data.rows.length?<ul className={styles.rows}>{view.data.rows.map((row,index)=><li key={index}><bdi>{row.title}</bdi>{row.date&&<small>{row.date}</small>}</li>)}</ul>:<p>{label(words.empty)}</p>}

@@ -1,5 +1,7 @@
 "use client";
 
+import { Drawer } from "@base-ui/react/drawer";
+import { ChoiceDrawerContent } from "./choice-drawer";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { CHARACTER_MESSAGES } from "./character-studio.messages";
 
@@ -123,19 +125,6 @@ export function CharacterStudioInspector({ tab, avatarMode, onTabChange, onModeC
   );
 }
 
-type PreviewAnchor = { x: number; y: number; waitingForTouchEnd?: boolean };
-
-function focusMenuItem(item?: HTMLButtonElement | null) {
-  const menu = item?.parentElement;
-  if (!item || !menu) return;
-  item.focus({ preventScroll: true });
-  // Layout offsets ignore the temporary visual scale of the spring.
-  const start = item.offsetTop - menu.scrollTop;
-  const end = start + item.offsetHeight;
-  if (start < 0) menu.scrollTop += start;
-  else if (end > menu.clientHeight) menu.scrollTop += end - menu.clientHeight;
-}
-
 export function CharacterStudioPreview({ active, canTransform, loading, hasModel, tab, onTabChange, onZoom, onReset }: {
   active: boolean;
   canTransform: boolean;
@@ -147,73 +136,29 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
   onReset: () => void;
 }) {
   const { t } = useVivianLocale(CHARACTER_MESSAGES);
-  const id = useId();
   const actions = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const restore = useRef<HTMLElement | null>(null);
-  const [point, setPoint] = useState<PreviewAnchor | null>(null);
-  const open = active && point !== null;
-  const waitingForTouchEnd = Boolean(point?.waitingForTouchEnd);
+  const selectedTool = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!active) return;
     const stage = actions.current?.closest<HTMLElement>("[data-character-preview]");
     if (!stage) return;
     return bindAvatarPreviewHold(stage, {
-      onOpen({ clientX, clientY, source }) {
-        const rect = stage.getBoundingClientRect();
+      onOpen({ source }) {
         restore.current = stage;
-        setPoint({ x: clientX - rect.left, y: clientY - rect.top, waitingForTouchEnd: source === "hold" });
+        if (source !== "hold") setOpen(true);
       },
       onRelease() {
         hapticFeedback();
-        setPoint((current) => current?.waitingForTouchEnd ? { ...current, waitingForTouchEnd: false } : current);
+        setOpen(true);
       },
-      onBlur() { setPoint(null); },
+      onBlur() { setOpen(false); },
     });
   }, [active]);
 
-  useEffect(() => {
-    if (!open) return;
-    // Let the original contact finish before moving focus off the preview.
-    if (!waitingForTouchEnd) focusMenuItem(menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"][aria-current="true"]'));
-    function dismissOutside(event: Event) {
-      if (waitingForTouchEnd && event.type === "focusin" && event.target === restore.current) return;
-      if (event.target instanceof Node && !menu.current?.contains(event.target) && !trigger.current?.contains(event.target)) {
-        setPoint(null);
-      }
-    }
-    document.addEventListener("pointerdown", dismissOutside, true);
-    document.addEventListener("focusin", dismissOutside);
-    return () => {
-      document.removeEventListener("pointerdown", dismissOutside, true);
-      document.removeEventListener("focusin", dismissOutside);
-    };
-  }, [open, waitingForTouchEnd]);
-
-  function closeMenu() {
-    setPoint(null);
-    restore.current?.focus({ preventScroll: true });
-  }
-
-  function toggleMenu() {
-    if (open) { closeMenu(); return; }
-    const stage = actions.current?.closest("[data-character-preview]")?.getBoundingClientRect();
-    const rect = trigger.current?.getBoundingClientRect();
-    if (!stage || !rect) return;
-    restore.current = trigger.current;
-    setPoint({ x: rect.right - stage.left - 224, y: rect.bottom - stage.top + 7 });
-  }
-
   function menuKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-      return;
-    }
-    if (event.key === "Tab") { closeMenu(); return; }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
     const current = items.indexOf(document.activeElement as HTMLButtonElement);
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
@@ -221,7 +166,7 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
       : event.key === "ArrowUp" ? (current - 1 + items.length) % items.length : -1;
     if (next < 0) return;
     event.preventDefault();
-    focusMenuItem(items[next]);
+    items[next]?.focus();
   }
 
   return (
@@ -234,37 +179,33 @@ export function CharacterStudioPreview({ active, canTransform, loading, hasModel
           <span>{t("เลือกโมเดลในแถบปรับแต่งเพื่อดูที่นี่")}</span>
         </div>
       )}
-      <button ref={trigger} type="button" className="character-studio-icon-button character-studio-options" aria-label={t("ตัวเลือกพรีวิว")} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggleMenu}>
-        <Ellipsis size={22} aria-hidden="true" />
-      </button>
+      <Drawer.Root open={active && open} onOpenChange={setOpen}>
+        <Drawer.Trigger type="button" className="character-studio-icon-button character-studio-options" aria-label={t("ตัวเลือกพรีวิว")}
+          onClick={event => { restore.current = event.currentTarget; }}>
+          <Ellipsis size={22} aria-hidden="true" />
+        </Drawer.Trigger>
+        <ChoiceDrawerContent title={t("ตัวเลือกพรีวิว")} initialFocus={selectedTool} finalFocus={restore}>
+          <div role="menu" aria-label={t("ตัวเลือกพรีวิว")} className="vivian-drawer-list" onKeyDown={menuKey}>
+            {TOOLS.map(({ id, label, Icon }) => (
+              <Drawer.Close key={id} type="button" role="menuitem" className="vivian-drawer-option"
+                ref={id === tab ? selectedTool : undefined} aria-current={id === tab || undefined}
+                onClick={() => onTabChange(id)}>
+                <span className="vivian-choice-icon-label"><Icon size={17} aria-hidden="true" />{t(label)}</span>
+                {id === tab && <Check size={17} aria-hidden="true" />}
+              </Drawer.Close>
+            ))}
+            <Drawer.Close type="button" role="menuitem" className="vivian-drawer-option" disabled={!canTransform} onClick={onReset}>
+              <span className="vivian-choice-icon-label"><RotateCcw size={17} aria-hidden="true" />{t("รีเซ็ตมุมพรีวิว")}</span>
+            </Drawer.Close>
+          </div>
+        </ChoiceDrawerContent>
+      </Drawer.Root>
       <div className="character-studio-view-tools" role="group" aria-label={t("ปรับมุมพรีวิว")}>
         <button type="button" aria-label={t("ซูมออก")} onClick={() => onZoom(-1)} disabled={!canTransform}><Minus size={18} aria-hidden="true" /></button>
         <button type="button" aria-label={t("รีเซ็ตมุมพรีวิว")} onClick={onReset} disabled={!canTransform}><Focus size={18} aria-hidden="true" /></button>
         <button type="button" aria-label={t("ซูมเข้า")} onClick={() => onZoom(1)} disabled={!canTransform}><Plus size={18} aria-hidden="true" /></button>
       </div>
       <p className="character-studio-preview-hint">{t("ลากเพื่อย้าย ·")}{" "}<span className="character-studio-wheel-hint">{t("เลื่อนล้อเพื่อซูม · คลิกขวาเพื่อเปิดเมนู")}</span><span className="character-studio-touch-hint">{t("ถ่างนิ้วเพื่อซูม · กดค้างเพื่อเปิดเมนู")}</span></p>
-      {open && point && (
-        <div
-          ref={menu}
-          id={id}
-          className="character-studio-menu"
-          role="menu"
-          aria-label={t("ตัวเลือกพรีวิว")}
-          style={{ "--studio-menu-x": point.x + "px", "--studio-menu-y": point.y + "px" } as CSSProperties}
-          onKeyDown={menuKey}
-        >
-          {TOOLS.map(({ id: toolId, label, Icon }) => (
-            <button key={toolId} type="button" role="menuitem" aria-current={toolId === tab || undefined} tabIndex={-1} onClick={() => { onTabChange(toolId); closeMenu(); }}>
-              <Icon size={17} aria-hidden="true" /><span>{t(label)}</span>
-              {toolId === tab && <Check size={15} aria-hidden="true" />}
-            </button>
-          ))}
-          <hr role="separator" />
-          <button type="button" role="menuitem" tabIndex={-1} disabled={!canTransform} onClick={() => { onReset(); closeMenu(); }}>
-            <RotateCcw size={17} aria-hidden="true" /><span>{t("รีเซ็ตมุมพรีวิว")}</span>
-          </button>
-        </div>
-      )}
     </div>
   );
 }
