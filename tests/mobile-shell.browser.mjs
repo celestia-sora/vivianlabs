@@ -128,14 +128,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     await fit(page);
     await snap(page, "vivian-a55-chat");
 
-    await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
-    const drawer = page.locator(".vs-drawer-panel");
-    await drawer.getByRole("button", { name: "ตั้งค่า", exact: true }).waitFor();
-    assert.equal(await drawer.getByText("ลองคุยกับ Vivian").count(), 0);
-    assert.equal(await drawer.getByRole("button", { name: /^(Home|หน้าแรก)$/u }).count(), 0);
-    await snap(page, "vivian-a55-drawer");
-    await page.keyboard.press("Escape");
-    await page.getByRole("log").getByText(sample, { exact: true }).waitFor();
+    assert.equal(await page.locator("#vivian-navigation, [aria-controls='vivian-navigation']").count(), 0);
 
     const input = page.locator(".vs-composer input:not([type=file]), .vs-composer textarea").last();
     await input.fill("...");
@@ -172,10 +165,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
       assert.equal(await typing.locator(".vivian-loading-dots i").first().evaluate((node) => getComputedStyle(node).animationName), "none");
       assert.equal(await page.getByRole("log").getByText("...", { exact: true }).count(), 1);
       assert.equal(calls.length, 1);
-      await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
-      assert.equal(await drawer.getByRole("button", { name: "เพิ่มเติม", exact: true }).isEnabled(), true);
-      await page.keyboard.press("Escape");
-      await page.locator(".vs-drawer[aria-hidden=true][inert]").waitFor({ state: "attached" });
+      assert.equal(await nav.locator('a[href="/more"]').isVisible(), true);
     } finally { busyGate.release(); }
     await page.getByRole("alert").filter({ hasText: busyNotice }).waitFor();
     assert.equal(await page.locator(".vivian-chat-typing").count(), 0);
@@ -288,9 +278,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
       assert.equal(await page.locator(".companion-stage .scene-layer").first().isVisible(), true);
       assert.equal(await page.locator(".companion-stage canvas").isVisible(), true);
       assert.equal(await page.locator("nav.vs-tabs").isVisible(), true);
-      await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
-      await drawer.getByRole("button", { name: "แชต", exact: true }).waitFor();
-      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("[aria-controls='vivian-navigation']").count(), 0);
       await modelRequested;
       await fit(page);
     } finally { modelGate.release(); }

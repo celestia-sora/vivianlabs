@@ -90,7 +90,7 @@ import type { SceneDecision } from "@/lib/scenes";
 import { useMotionValue } from "motion/react";
 import CallScreen from "./shell/call-screen";
 import roomMotion from "./shell/conversation-motion.module.css";
-import { BottomTabs, Sidebar, SidebarButton } from "./shell/shell";
+import { BottomTabs } from "./shell/shell";
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
@@ -388,7 +388,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const micAmplitude = useMotionValue(0);
   const [sttPreview, setSttPreview] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(isSettings);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(isSettings ? "settings" : null);
   const personalityRef = useRef<HTMLDivElement>(null);
@@ -3080,14 +3079,14 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       if (infoOpen) { setInfoOpen(false); return; }
       if (onboardingOpen || requestModalOpen || limitModalOpen) return;
       if (characterStudio) {
-        if (!event.defaultPrevented && !drawerOpen && !callOpen) router.replace("/companion");
+        if (!event.defaultPrevented && !callOpen) router.replace("/companion");
         return;
       }
       if (sidebarOpen) closeMenu();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen, characterStudio, drawerOpen, callOpen, router]);
+  }, [sidebarOpen, infoOpen, onboardingOpen, requestModalOpen, limitModalOpen, characterStudio, callOpen, router]);
   function connectCall() {
     setCallArmed(false);
     void unlockAudio();
@@ -3153,7 +3152,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   if (callOnly) return callOverlay;
 
   const preferenceDialog = !isSettings && sidebarOpen && !routePanelOpen && !characterStudio;
-  const characterBlocked = drawerOpen || callOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
+  const characterBlocked = callOpen || infoOpen || onboardingOpen || requestModalOpen || limitModalOpen;
   const navInert = characterBlocked || preferenceDialog || characterStudio;
   const quickToolsAvailable = !isSettings && !sidebarOpen && !characterBlocked;
 
@@ -3164,7 +3163,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       aria-labelledby={characterStudio ? undefined : "vivian-companion-heading"}
       aria-keyshortcuts={characterStudio || quickToolsAvailable ? "Shift+F10 ContextMenu" : undefined}
       tabIndex={characterStudio || quickToolsAvailable ? 0 : undefined}
-      inert={drawerOpen || callOpen || (characterStudio && characterBlocked)}>
+      inert={callOpen || (characterStudio && characterBlocked)}>
       <SceneBackground key={accountId} source={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.imageUrl ?? BACKGROUNDS[selectedPreset]} preview={sceneLibrary.scenes.find((scene) => scene.id === activeCustomSceneId)?.thumbnailUrl} timing={sceneLibrary.selectionTiming} />
       {avatarMode === "3d"
         ? <canvas key="avatar-3d" className="live2d-canvas" data-avatar-mode="3d" ref={setAvatar3DCanvas} />
@@ -3186,7 +3185,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       {!characterStudio && <>
       <header className="companion-brand">
         <h1 id="vivian-companion-heading" className="sr-only">{t("Vivian Companion")}</h1>
-        <SidebarButton className="companion-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />
       </header>
       <div className="companion-top-actions">
         <button className={`companion-call${cameraActive ? " is-on" : ""}`} type="button" onClick={() => void toggleCamera()} aria-pressed={cameraActive} aria-label={cameraActive ? t("ปิดกล้อง") : t("เปิดกล้องให้ Vivian มองเห็น")}><Video size={22} aria-hidden="true" /></button>
@@ -3493,9 +3491,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       </>}
     </CharacterStudioInspector>}
     <BottomTabs className="vs-tabs-overlay" inert={navInert} onReselect={routePanelOpen ? dismissRoutePanel : undefined} />
-    <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     {callOverlay}
-    {!characterStudio && <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
+    {!characterStudio && <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen} inert={!sidebarOpen || callOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={routePanelOpen ? dismissRoutePanel : closeMenu} aria-label={t("ปิดเมนู")} />
       <div className={`floating-workspace menu-window${sidebarCollapsed ? " is-sidebar-collapsed" : ""} is-rounded-settings`}>
         <section className="floating-panel" role={isSettings ? undefined : routePanelOpen ? "region" : "dialog"} aria-modal={isSettings || routePanelOpen ? undefined : true} aria-label={panel ? navigation.find((item) => item.key === panel)?.label : t("การตั้งค่า Vivian")}>
@@ -3577,7 +3574,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
             {isSettings && panel !== "character" && (
               <Link href="/more" className="settings-route-back" aria-label={t("กลับไปหน้า More")}><ArrowLeft size={22} aria-hidden="true" /></Link>
             )}
-            {isSettings && <SidebarButton className="settings-menu-button" open={drawerOpen} onClick={() => setDrawerOpen(true)} />}
             {!isSettings && panel && <button className="settings-back" type="button" onClick={backToNavigation} aria-label={t("กลับไปหน้าเมนู")}><ArrowLeft size={22} aria-hidden="true" /></button>}
             <button
               type="button"

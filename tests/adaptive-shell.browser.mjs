@@ -27,7 +27,7 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
   });
   try {
     for (const { name, ...options } of variants) {
-      const context = await browser.newContext({ ...options, deviceScaleFactor: 1, reducedMotion: name === "tablet" ? "no-preference" : "reduce", serviceWorkers: "block" });
+      const context = await browser.newContext({ ...options, locale: "th-TH", deviceScaleFactor: 1, reducedMotion: name === "tablet" ? "no-preference" : "reduce", serviceWorkers: "block" });
       try {
         let scenePrefs = { autoScene: false, activeSceneId: null, preset: "day", revision: "fixture" };
         await context.route("**/*", async (route) => {
@@ -68,42 +68,24 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         await page.goto(new URL("/chat", base).toString());
         const main = page.locator("main.vs-page");
         const desktop = name === "desktop";
-        const rail = page.locator("nav.vs-tabs");
-        const sidebar = page.getByRole("complementary").and(page.locator("#vivian-navigation"));
-        const nav = desktop ? sidebar : rail;
+        const nav = page.locator("nav.vs-tabs");
         await nav.waitFor();
         const bounds = await nav.boundingBox();
-        assert.ok(bounds);
-        if (desktop) {
-          assert.ok(bounds.width >= 230 && bounds.height > 800, JSON.stringify(await nav.evaluate((node) => [node, node.parentElement, node.closest("main")].map((el) => ({ cls: el.className, rect: el.getBoundingClientRect().toJSON(), side: getComputedStyle(el).getPropertyValue("--vivian-side"), position: getComputedStyle(el).position, transform: getComputedStyle(el).transform })))));
-          assert.equal(await rail.isVisible(), false);
-          assert.equal(await sidebar.getByRole("heading", { level: 2 }).isVisible(), true);
-          assert.equal(await page.getByRole("dialog").and(page.locator("#vivian-navigation")).isVisible(), false);
-        } else if (name === "phone") {
-          assert.ok(bounds.y > 700 && bounds.width >= 380);
-        } else {
-          assert.ok(bounds.x <= 1 && bounds.y <= 1 && bounds.width < 100 && bounds.height >= options.viewport.height - 2);
-        }
+        assert.ok(bounds && bounds.y >= options.viewport.height - 110 && bounds.width >= options.viewport.width - 2, name);
+        assert.equal(await page.locator("#vivian-navigation, [aria-controls='vivian-navigation']").count(), 0);
         assert.equal(await main.locator(".vs-composer form").count(), 1);
         assert.equal(await page.locator('a[href="/home"],a[href="/home/"]').count(), 0);
-        if (!desktop) {
-          await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
-          const menu = page.getByRole("dialog").and(page.locator("#vivian-navigation"));
-          await menu.waitFor();
-          await page.keyboard.press("Escape");
-          await menu.waitFor({ state: "hidden" });
-        }
-        await (desktop ? nav.getByRole("button", { name: "เพิ่มเติม", exact: true }) : nav.locator('a[href="/more"]')).click();
+        await nav.locator('a[href="/more"]').click();
         await page.waitForURL("**/more");
         const cards = page.locator(".vs-cards");
         await cards.locator(".vs-card").first().waitFor();
         const columns = await cards.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
         assert.equal(columns, desktop ? 4 : name === "phone" ? 2 : 3, name);
-        if (desktop) assert.equal(await page.getByRole("button").filter({ has: page.locator("svg.lucide-settings") }).count(), 1);
+        assert.equal(await page.getByRole("button").filter({ has: page.locator("svg.lucide-settings") }).count(), 1);
         if (name === "tablet") {
           const frames = await page.evaluate(() => window.vivianPuckFrames);
-          assert.ok(frames.some(({ frames: travel, vertical }) => vertical && travel[0].transform !== travel.at(-1).transform),
-            "vertical tab travel should animate in tablet motion mode");
+          assert.ok(frames.some(({ frames: travel, vertical }) => !vertical && travel[0].transform !== travel.at(-1).transform),
+            "horizontal tab travel should animate in tablet motion mode");
         } else {
           assert.equal(await page.evaluate(() => window.vivianPuckFrames.length), 0);
         }
@@ -111,24 +93,16 @@ test("Vivian has distinct phone, large-tablet and desktop layouts without duplic
         if (process.env.VIVIAN_TEST_SCREENSHOTS) await page.screenshot({
           path: join(process.env.VIVIAN_TEST_SCREENSHOTS, name + "-more.png"), animations: "disabled",
         });
-        await (desktop ? nav.getByRole("button", { name: "คู่หู", exact: true }) : nav.locator('a[href="/companion"]')).click();
+        await nav.locator('a[href="/companion"]').click();
         await page.waitForURL("**/companion");
         const stage = page.locator(".companion-stage");
         await stage.waitFor();
         const stageBounds = await stage.boundingBox();
         assert.ok(stageBounds);
-        const expectedRailWidth = desktop ? 76 : name === "phone" ? 0 : 84;
-        assert.ok(Math.abs(stageBounds.x - expectedRailWidth) < 2, name);
-        assert.ok(Math.abs(stageBounds.width - (options.viewport.width - expectedRailWidth)) < 2, name);
-        if (desktop) {
-          const companionRail = page.locator("nav.vs-tabs");
-          const railBounds = await companionRail.boundingBox();
-          const tabBounds = await companionRail.locator('a[href="/companion"]').boundingBox();
-          assert.equal(railBounds?.width, 76);
-          assert.equal(tabBounds?.width, 62);
-          assert.equal(tabBounds?.height, 58);
-          assert.ok(tabBounds.x >= railBounds.x && tabBounds.x + tabBounds.width <= railBounds.x + railBounds.width);
-        }
+        assert.ok(Math.abs(stageBounds.x) < 2, name);
+        assert.ok(Math.abs(stageBounds.width - options.viewport.width) < 2, name);
+        const companionTabs = await nav.boundingBox();
+        assert.ok(companionTabs && companionTabs.y >= options.viewport.height - 110, name);
         assert.equal(await stage.locator(".composer-pill").count(), 1);
         if (name === "phone") {
           const link = (label) => page.locator("nav.vs-tabs")

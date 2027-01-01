@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
-import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Settings } from "lucide-react";
+import { AudioLines, Grid2X2, MessageCircle, MessageCircleHeart, Phone } from "lucide-react";
 import { getAuthToken } from "@/lib/auth/fetch";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
@@ -13,15 +13,6 @@ import { useConversationHistory } from "@/lib/use-conversation-history";
 
 import { InlineLoading, LoadingPage } from "../components/loading-indicators";
 import "./adaptive-layout.css";
-
-const wideWorkspaceQuery = "(min-width: 1120px) and (pointer: fine)";
-const getWideWorkspace = () => window.matchMedia(wideWorkspaceQuery).matches;
-const getCompactWorkspace = () => false;
-function subscribeWorkspace(change: () => void) {
-  const query = window.matchMedia(wideWorkspaceQuery);
-  query.addEventListener("change", change);
-  return () => query.removeEventListener("change", change);
-}
 
 type History = ReturnType<typeof useConversationHistory>;
 interface ShellValue {
@@ -204,84 +195,6 @@ export function BottomTabs({ className = "", inert, onReselect }: { className?: 
   );
 }
 
-interface SidebarProps {
-  open: boolean;
-  persistent?: boolean;
-  onClose: () => void;
-}
-
-export function Sidebar({ open, persistent = false, onClose }: SidebarProps) {
-  const router = useRouter();
-  const { t } = useVivianLocale(SHELL_MESSAGES);
-  const pathname = usePathname();
-  const panelRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!open || persistent) return;
-    const trigger = document.querySelector<HTMLElement>("[aria-controls='vivian-navigation']");
-    const panel = panelRef.current;
-    const initial = panel?.querySelector<HTMLElement>(".vs-drawer-nav button[aria-current='page']")
-      ?? panel?.querySelector<HTMLElement>(".vs-drawer-nav button");
-    initial?.focus({ preventScroll: true });
-    return () => {
-      if (trigger?.isConnected) window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
-    };
-  }, [open, persistent]);
-
-  function go(href: string) {
-    onClose();
-    if (pathname !== href) router.push(href);
-  }
-
-  function onDrawerKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (persistent) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    }
-    if (event.key !== "Tab") return;
-    const focusable = panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]):not([tabindex='-1']), input, [tabindex='0']");
-    if (!focusable?.length) return;
-    const first = focusable[0], last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
-  return (
-    <div className={`vs-drawer ${persistent ? "is-persistent" : open ? "is-open" : ""}`} aria-hidden={(!open && !persistent) || undefined} inert={!open && !persistent}>
-      {!persistent && <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label={t("Close menu")} onClick={onClose} />}
-      <aside ref={panelRef} id="vivian-navigation" className="vs-drawer-panel" role={persistent ? undefined : "dialog"} aria-modal={persistent ? undefined : true} aria-label={persistent ? t("Vivian workspace") : t("Menu")} onKeyDown={onDrawerKeyDown}>
-        {persistent && <div className="vs-desktop-brand"><Image src="/favicon.png" alt="" width={23} height={23} unoptimized />Vivian</div>}
-        <ul className="vs-drawer-nav">
-          {TABS.map(({ href, label, Icon }) => {
-            const active = isCurrentTab(pathname, href);
-            return (
-              <li key={href}>
-                <button type="button" className={active ? "is-active" : ""} aria-current={active ? "page" : undefined} onClick={() => go(href)}><Icon size={22} strokeWidth={active ? 2.35 : 1.9} aria-hidden="true" /><span>{t(label)}</span></button>
-              </li>
-            );
-          })}
-          <li>
-            <button type="button" aria-current={pathname === "/setting" ? "page" : undefined} onClick={() => go("/setting")}>
-              <Settings size={22} aria-hidden="true" /><span>{t("Settings")}</span>
-            </button>
-          </li>
-        </ul>
-      </aside>
-    </div>
-  );
-}
-
-export function SidebarButton({ open, onClick, className = "" }: { open: boolean; onClick: () => void; className?: string }) {
-  const { t } = useVivianLocale(SHELL_MESSAGES);
-  return <button type="button" className={`vs-round ${className}`} aria-label={t("Open menu")} aria-controls="vivian-navigation" aria-expanded={open} onClick={onClick}><Menu size={23} strokeWidth={2.05} aria-hidden="true" /></button>;
-}
-
 export interface ShellProps {
   children: ReactNode;
   title?: ReactNode;
@@ -300,12 +213,6 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
   const callButtonRef = useRef<HTMLButtonElement>(null);
   const callOriginRef = useRef<HTMLElement | null>(null);
   const [authed, setAuthed] = useState(false);
-  const [drawerOpen, setOpen] = useState(false);
-  const desktop = useSyncExternalStore(subscribeWorkspace, getWideWorkspace, getCompactWorkspace);
-  const open = drawerOpen && !desktop;
-  useEffect(() => {
-    if (desktop && drawerOpen) queueMicrotask(() => setOpen(false));
-  }, [desktop, drawerOpen]);
   useEffect(() => {
     if (!getAuthToken()) { window.location.replace("/login"); return; }
     queueMicrotask(() => setAuthed(true));
@@ -328,22 +235,20 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
   return (
     <ShellContext.Provider value={value}>
       <main className="vs-page" inert={calling && callReady}>
-        <header className="vs-header" inert={open}>
-          <SidebarButton open={open} onClick={() => setOpen(true)} />
+        <header className="vs-header">
           {title ? <span className="vs-title">{title}</span> : pathname === "/chat" && history.messages.length > 0 ? (
             <div className="vs-chat-identity"><Image src="/favicon.png" alt="" width={32} height={32} unoptimized /><span>Vivian</span></div>
           ) : <span />}
           {right ?? <button ref={callButtonRef} type="button" className="vs-round" disabled={!canCall} aria-label={t("โทรหา Vivian")} onClick={startCall}><ChatCallIcon size={22} aria-hidden="true" /></button>}
         </header>
-        <div className="vs-body" inert={open}>
+        <div className="vs-body">
           {calling && !callReady && <div className="vivian-call-loading">
             <InlineLoading label={t("กำลังเตรียมสาย Vivian…")} />
             <button type="button" onClick={endCall}>{t("ยกเลิก")}</button>
           </div>}
           {children}
         </div>
-        {!hideTabs && <BottomTabs inert={open} />}
-        <Sidebar open={open} persistent={desktop} onClose={() => setOpen(false)} />
+        {!hideTabs && <BottomTabs />}
       </main>
       {calling && <EmbeddedCall accountEmail="" accountId="web" view="call" onCloseCall={endCall} onCallReady={showCall} />}
     </ShellContext.Provider>

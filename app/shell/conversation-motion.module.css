@@ -83,14 +83,14 @@
 
   .chatComposer :global(.composer-pill) > button > svg,
   .companionStage :global(.composer-pill) > button > :is(svg, :global(.app-icon)),
-  .companionStage :is(:global(.companion-menu-button), :global(.companion-call)) > svg,
+  .companionStage :global(.companion-call) > svg,
   .chatTimeline :global(.ai-message-action) > svg {
     transition: scale var(--room-control-time) var(--room-release);
   }
 
   .chatComposer :global(.composer-pill) > button:active:not(:disabled) > svg,
   .companionStage :global(.composer-pill) > button:active:not(:disabled) > :is(svg, :global(.app-icon)),
-  .companionStage :is(:global(.companion-menu-button), :global(.companion-call)):active:not(:disabled) > svg,
+  .companionStage :global(.companion-call):active:not(:disabled) > svg,
   .chatTimeline :global(.ai-message-action):active > svg {
     scale: .92;
   }

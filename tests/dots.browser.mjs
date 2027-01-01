@@ -45,13 +45,7 @@ try {
   await log.getByText(chats[1].title).waitFor();
   await page.getByText(/เรื่องสอบ|Exam/).waitFor();
   const bar = page.locator('section[aria-label="Dots"]');
-  const menuButton = page.getByRole("button", { name: /Open menu|เปิดเมนู/ });
-  await menuButton.click();
-  const drawer = page.locator("#vivian-navigation");
-  assert.equal(await drawer.getByRole("button").count(), 4, "the drawer only contains navigation");
-  assert.equal(await drawer.getByText(/Chat history|ประวัติแชต/).count(), 0);
-  assert.equal(await drawer.getByText(chats[1].title).count(), 0);
-  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#vivian-navigation, [aria-controls='vivian-navigation']").count(), 0);
   await bar.locator("button[aria-expanded]").click({ trial: true });
   const barBox = await bar.boundingBox();
   const logBox = await log.boundingBox();

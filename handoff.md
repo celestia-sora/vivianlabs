@@ -621,3 +621,5 @@ Production build and targeted lint passed. The history, memory, follow-up and ti
 ## Mobile chat layout and navigation
 
 The chat viewport now starts below the Memory and Dots controls and ends above the composer. The toolbar can scroll independently on short screens. The web drawer, More menu, and Settings no longer expose the old conversation list. Existing messages remain accessible in Timeline and Dots. Chat storage and native app behavior are unchanged.
+
+Removed the shared hamburger and navigation drawer from Chat, Companion, More, and Settings. The primary tabs use a bottom bar at all viewport widths. Use More to reach Settings and use the Settings section navigation to switch settings panels. Chromium checks passed for phone, tablet, and desktop, including Dots and saved reading position.

@@ -2121,7 +2121,7 @@
     overflow-wrap: anywhere;
   }
 
-  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > :is(.settings-route-back, .settings-back, .settings-menu-button, button:last-child) {
+  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > :is(.settings-route-back, .settings-back, button:last-child) {
     display: grid;
     place-items: center;
     position: static;
@@ -2145,11 +2145,6 @@
   .companion-shell .menu-window.is-rounded-settings .floating-panel-head > button:last-child {
     grid-area: actions;
     justify-self: end;
-  }
-
-  .companion-shell .menu-window.is-rounded-settings .floating-panel-head > .settings-menu-button {
-    grid-area: actions;
-    justify-self: start;
   }
 
   .companion-shell .menu-window.is-rounded-settings .floating-panel-head > :is(a, button):hover {

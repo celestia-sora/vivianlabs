@@ -6,7 +6,7 @@
   font: 500 13px/1.45 var(--vs-font);
   color: var(--vs-muted);
 }
-.vivian-inline-loading:not(.vs-drawer-empty) { margin: 0; }
+.vivian-inline-loading { margin: 0; }
 .vivian-loading-dots { display: inline-flex; flex: none; gap: 3px; align-items: center; color: var(--vs-accent); }
 .vivian-loading-dots > i {
   width: 4px;

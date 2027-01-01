@@ -85,6 +85,8 @@ body { background: var(--vs-bg); }
 }
 
 .vs-header { position: relative; z-index: 5; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: start; gap: 8px; padding: max(14px, env(safe-area-inset-top)) var(--vs-inset-right) 10px var(--vs-inset-left); }
+.vs-header > :first-child { grid-column: 2; }
+.vs-header > :nth-child(2) { grid-column: 3; }
 .vs-title { align-self: center; justify-self: center; color: var(--vs-muted); font-size: 15px; text-align: center; }
 .vs-round { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--vs-border); border-radius: 50%; background: var(--vs-surface); color: var(--vs-fg); box-shadow: var(--vs-shadow); cursor: pointer; transition: transform .16s ease, background-color .16s ease; }
 .vs-round:active:not(:disabled) { transform: scale(.94); }
@@ -113,7 +115,7 @@ body { background: var(--vs-bg); }
 [data-vivian-theme="dark"] .vs-page { color-scheme: dark; }
 .companion-shell .orb-dock { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px); }
 
-:is(.vs-tab, .vs-round, .vs-card, .vs-drawer button, .companion-call, .call-btn, .vs-more-search button):focus-visible {
+:is(.vs-tab, .vs-round, .vs-card, .companion-call, .call-btn, .vs-more-search button):focus-visible {
   outline: 2px solid var(--vs-accent);
   outline-offset: 2px;
 }
@@ -181,16 +183,6 @@ body { background: var(--vs-bg); }
 .vs-more-empty { margin: 14px auto; text-align: center; color: var(--vs-muted); }
 
 /* Drawer: scroll chats independently while keeping actions at hand. */
-.vs-drawer { position: fixed; inset: 0; z-index: 35; pointer-events: none; }
-.vs-drawer.is-open { pointer-events: auto; }
-.vs-drawer-scrim { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, .48); opacity: 0; transition: opacity var(--vs-motion-exit) ease-out; }
-.vs-drawer.is-open .vs-drawer-scrim { opacity: 1; }
-.vs-drawer-panel { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; width: min(360px, 80vw); padding: max(32px, calc(env(safe-area-inset-top) + 16px)) 16px max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-radius: 0 22px 22px 0; background: var(--vs-bg); color: var(--vs-fg); transform: translateX(-102%); transition: transform var(--vs-motion-exit) var(--vs-ease-exit); box-shadow: var(--vs-shadow); font-family: var(--vs-font); }
-.vs-drawer.is-open .vs-drawer-panel { transform: translateX(0); transition: transform var(--vs-motion-sheet) var(--vs-ease-arrive); }
-.vs-drawer-nav { flex: 0 0 auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
-.vs-drawer-nav button { display: flex; align-items: center; gap: 15px; width: 100%; min-height: 45px; padding: 5px 13px; border: 0; border-radius: 999px; background: none; color: inherit; font: 550 18px/1.25 var(--vs-font); text-align: start; cursor: pointer; }
-.vs-drawer-nav button:hover { background: var(--vs-surface-2); }
-.vs-drawer-nav button.is-active { background: var(--vs-highlight); color: var(--vs-accent); }
 /* Companion additions */
 .companion-top-actions { position: absolute; z-index: 4; top: max(22px, env(safe-area-inset-top)); right: clamp(16px, 4vw, 40px); display: flex; flex-direction: column; gap: 10px; }
 .companion-call { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .85); color: #241329; box-shadow: 0 6px 22px rgba(36, 19, 41, .15); cursor: pointer; }
@@ -255,7 +247,6 @@ body { background: var(--vs-bg); }
   .vs-cards { gap: 17px; }
   .vs-card { min-height: 102px; padding: 14px 16px; border-radius: 23px; }
   .vs-card-label { font-size: 16px; }
-  .vs-drawer-panel { max-width: calc(100% - 24px); }
 
   .companion-conversation .composer-pill {
     width: 100%;
@@ -435,7 +426,7 @@ body { background: var(--vs-bg); }
 }
 
 
-.is-settings-surface .menu-window .floating-panel-head > :is(.settings-menu-button, .settings-call-button) {
+.is-settings-surface .menu-window .floating-panel-head > .settings-call-button {
   flex: 0 0 48px;
   width: 48px;
   height: 48px;
@@ -478,15 +469,10 @@ body { background: var(--vs-bg); }
   html:not([data-vivian-theme="dark"]) .is-settings-surface .menu-window:not(.is-rounded-settings) .floating-panel-head { background: #f8f8f8; }
 }
 
-@media (max-height: 470px) {
-  .vs-drawer-panel { padding-top: max(9px, env(safe-area-inset-top)); overflow-y: auto; }
-  .vs-drawer-nav { gap: 0; }
-  .vs-drawer-heading { margin-top: 6px; padding-top: 7px; }
-  .vs-drawer-list { min-height: 40px; }
-}
+
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.vs-round, .vs-tab, .vs-card, .vs-drawer-panel, .vs-drawer-scrim) { transition: none; }
+  :is(.vs-round, .vs-tab, .vs-card) { transition: none; }
 }
 
 /* Frost app chrome, not the message bubbles, cards, or backdrop scrim.
@@ -494,7 +480,6 @@ body { background: var(--vs-bg); }
 :root {
   --vs-glass-control: var(--vs-surface);
   --vs-glass-rail: var(--vs-bg);
-  --vs-glass-drawer: var(--vs-bg);
   --vs-glass-highlight: transparent;
   --vs-glass-filter: none;
   --vs-glass-overlap: 0px;
@@ -504,7 +489,6 @@ body { background: var(--vs-bg); }
   :root {
     --vs-glass-control: rgb(255 248 252 / .89);
     --vs-glass-rail: rgb(255 246 250 / .91);
-    --vs-glass-drawer: rgb(255 244 250 / .90);
     --vs-glass-highlight: rgb(255 255 255 / .80);
     --vs-glass-filter: blur(12px) saturate(115%);
     --vs-glass-overlap: 18px;
@@ -513,7 +497,6 @@ body { background: var(--vs-bg); }
   [data-vivian-theme="dark"] {
     --vs-glass-control: rgb(38 38 41 / .88);
     --vs-glass-rail: rgb(25 25 27 / .89);
-    --vs-glass-drawer: rgb(25 25 27 / .89);
     --vs-glass-highlight: rgb(255 255 255 / .11);
   }
 }
@@ -522,7 +505,6 @@ body { background: var(--vs-bg); }
   :root, [data-vivian-theme="dark"] {
     --vs-glass-control: var(--vs-surface);
     --vs-glass-rail: var(--vs-bg);
-    --vs-glass-drawer: var(--vs-bg);
     --vs-glass-highlight: transparent;
     --vs-glass-filter: none;
     --vs-glass-overlap: 0px;
@@ -564,13 +546,6 @@ body { background: var(--vs-bg); }
 .vs-page:not([inert]) > .vs-body:not([inert]) :is(.vs-composer .composer-pill, .vs-more-search) {
   background: var(--vs-glass-control);
   box-shadow: inset 0 1px var(--vs-glass-highlight), var(--vs-shadow);
-  -webkit-backdrop-filter: var(--vs-glass-filter);
-  backdrop-filter: var(--vs-glass-filter);
-}
-
-.vs-drawer.is-open .vs-drawer-panel {
-  background: var(--vs-glass-drawer);
-  box-shadow: inset -1px 0 var(--vs-glass-highlight), var(--vs-shadow);
   -webkit-backdrop-filter: var(--vs-glass-filter);
   backdrop-filter: var(--vs-glass-filter);
 }
@@ -621,7 +596,7 @@ body { background: var(--vs-bg); }
   }
 }
 
-.companion-stage :is(.companion-menu-button, .companion-call, .companion-conversation .composer-pill),
+.companion-stage :is(.companion-call, .companion-conversation .composer-pill),
 .companion-stage .companion-conversation .speech-stack:has(.speech-preview, .kinetic-text:not(.is-empty), .speech-transition:not(:empty)) {
   border: 1px solid var(--vs-border);
   background: var(--vs-scene-control);
@@ -631,7 +606,7 @@ body { background: var(--vs-bg); }
   backdrop-filter: var(--vs-scene-filter);
 }
 
-.companion-stage :is(.companion-menu-button, .companion-call) {
+.companion-stage .companion-call {
   border-radius: 999px;
 }
 
@@ -711,8 +686,7 @@ body { background: var(--vs-bg); }
   --vs-tab-active-ink: var(--vs-fg);
 }
 
-/* Only the foreground drawer is frosted while it is open. Opaque modal
-   panels and the call screen also turn off the glass behind them. */
+/* Modal panels and calls turn off the glass behind them. */
 .companion-stage[inert],
 .companion-shell:has(> .floating-overlay.is-visible:not(.is-live-preview), > .chat-backdrop) > :is(.companion-stage, .vs-tabs-overlay),
 .companion-shell > .vs-tabs-overlay[inert] {
@@ -826,7 +800,6 @@ body { background: var(--vs-bg); }
 /* Feel the press, not the layout. These effects never wrap the stage canvas,
    the page scrollers, or the Character editor's own controls. */
 :is(.vs-page .vs-round, .companion-stage .vs-round, .menu-window.is-rounded-settings .vs-round, .vs-tab, .vs-card, .companion-stage .companion-call),
-.vs-drawer .vs-drawer-nav button,
 :is(.vs-composer, .companion-stage .companion-conversation) :is(.circle-control, .send-text) {
   transition:
     transform var(--vs-motion-settle) var(--vs-ease-spring),
@@ -835,7 +808,6 @@ body { background: var(--vs-bg); }
 }
 
 :is(.vs-page .vs-round, .companion-stage .vs-round, .menu-window.is-rounded-settings .vs-round, .vs-tab, .vs-card, .companion-stage .companion-call):active:not(:disabled, [aria-disabled="true"]),
-.vs-drawer .vs-drawer-nav button:active:not(:disabled, [aria-disabled="true"]),
 :is(.vs-composer, .companion-stage .companion-conversation) :is(.circle-control, .send-text):active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(var(--vs-press-scale));
   transition-duration: var(--vs-motion-press);
