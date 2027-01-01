@@ -55,7 +55,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
   });
   try {
     const context = await browser.newContext({
-      viewport: { width: 384, height: 832 }, isMobile: true, hasTouch: true,
+      viewport: { width: 384, height: 832 }, locale: "th-TH", isMobile: true, hasTouch: true,
       deviceScaleFactor: 2, reducedMotion: "reduce", serviceWorkers: "block",
     });
     const calls = [];
@@ -78,7 +78,7 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
         },
       });
       if (url.pathname === "/api/user-profile") return route.fulfill({ json: { userId: "a55-test", profile } });
-      if (url.pathname === "/api/conversations") return route.fulfill({ json: { conversations: [], messages: [], hasMore: false, ok: true } });
+      if (url.pathname === "/api/conversations") return route.fulfill({ json: { conversations: [], messages: [], nextOffset: null, nextCursor: null, ok: true } });
       if (url.pathname === "/api/chat") {
         const payload = route.request().postDataJSON();
         calls.push(payload);
@@ -130,13 +130,12 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
 
     await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).click();
     const drawer = page.locator(".vs-drawer-panel");
-    await drawer.getByRole("heading", { level: 2 }).waitFor();
-    await drawer.getByRole("button", { name: /^ลองคุยกับ Vivian/ }).waitFor();
+    await drawer.getByRole("button", { name: "ตั้งค่า", exact: true }).waitFor();
+    assert.equal(await drawer.getByText("ลองคุยกับ Vivian").count(), 0);
     assert.equal(await drawer.getByRole("button", { name: /^(Home|หน้าแรก)$/u }).count(), 0);
     await snap(page, "vivian-a55-drawer");
-    await drawer.getByRole("button").and(drawer.locator(".vs-new")).click();
-    await page.getByText(sample, { exact: true }).waitFor({ state: "hidden" });
-    await snap(page, "vivian-a55-empty-chat");
+    await page.keyboard.press("Escape");
+    await page.getByRole("log").getByText(sample, { exact: true }).waitFor();
 
     const input = page.locator(".vs-composer input:not([type=file]), .vs-composer textarea").last();
     await input.fill("...");
@@ -194,8 +193,8 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     await page.waitForURL("**/more");
     await fit(page);
     const cards = page.locator(".vs-card");
-    await cards.nth(7).waitFor();
-    assert.equal(await cards.count(), 8);
+    await cards.nth(6).waitFor();
+    assert.equal(await cards.count(), 7);
     assert.ok(Math.abs((await cards.nth(0).boundingBox()).y - (await cards.nth(1).boundingBox()).y) < 1);
     assert.ok((await cards.nth(2).boundingBox()).y > (await cards.nth(1).boundingBox()).y);
     await snap(page, "vivian-a55-more");

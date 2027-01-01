@@ -1,3 +1,4 @@
+.toolbar { flex:none; max-height:55%; overflow-y:auto; }
 .bar { width:min(100%,780px); margin:0 auto; padding:4px 16px; color:var(--vs-muted); font-size:13px; }
 .strip,.detail,.edit form { display:flex; gap:6px; align-items:center; overflow:auto; scrollbar-width:thin; }
 .bar button,.edit button { background:var(--vs-surface-2); color:var(--vs-muted); border:none; border-radius:24px; padding:7px 12px; white-space:nowrap; cursor:pointer; font:inherit; }

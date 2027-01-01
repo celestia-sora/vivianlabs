@@ -11,8 +11,8 @@ import styles from "./dots.module.css";
 
 type Index = ReturnType<typeof buildDots>;
 
-export function DotBar({ index, focus, source, choose, disabled }: {
-  index: Index; focus: string | null; source?: string;
+export function DotBar({ index, focus, choose, disabled }: {
+  index: Index; focus: string | null;
   choose: (topic: string | null) => void; disabled: boolean;
 }) {
   const { t } = useVivianLocale(CHAT_MESSAGES);
@@ -27,11 +27,10 @@ export function DotBar({ index, focus, source, choose, disabled }: {
   </button>;
   return <section className={styles.bar} aria-label="Dots">
     <div className={styles.strip}>
-      <button aria-pressed={!focus && !source} onClick={() => { choose(null); setGraph(false); }}>
+      <button aria-pressed={!focus} onClick={() => { choose(null); setGraph(false); }}>
         {t("Timeline")}
       </button>
       <button aria-expanded={graph} onClick={() => setGraph(!graph)}>Dots {graph ? "−" : "+"}</button>
-      {source && <button onClick={() => choose(null)}>{source.slice(0, 28)} ×</button>}
       {focus && chip(focus)}
       {names.filter(name => name !== focus).slice(0, 10).map(chip)}
     </div>

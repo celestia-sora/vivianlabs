@@ -23,7 +23,6 @@ import { singleFlightModel, preloadModelPackages } from "@/lib/model-preload";
 import { subscribeModelLibrary } from "@/lib/model-library-realtime";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 import { historyMessage, HISTORY_CACHE_KEY, type HistoryMessage } from "@/lib/chat-history";
-import { deleteCloudHistory } from "@/lib/chat-history-client";
 import { authFetch, getAuthToken, isDevBypassLogin, setAuthToken } from "@/lib/auth/fetch";
 import { displayAssistantText } from "@/lib/speech";
 import { KineticText } from "@/components/KineticText";
@@ -91,7 +90,7 @@ import type { SceneDecision } from "@/lib/scenes";
 import { useMotionValue } from "motion/react";
 import CallScreen from "./shell/call-screen";
 import roomMotion from "./shell/conversation-motion.module.css";
-import { BottomTabs, Sidebar, SidebarButton, useChatDestination } from "./shell/shell";
+import { BottomTabs, Sidebar, SidebarButton } from "./shell/shell";
 import { VivianThemeSetting } from "./shell/theme";
 import AnimatedFileUpload from "@/components/ui/smoothui/animated-file-upload";
 import type { CoverflowCarouselItem } from "@/components/ui/smoothui/coverflow-carousel";
@@ -127,7 +126,7 @@ function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
 
 type Message = HistoryMessage;
 type Memory = { pinned?: boolean; id: number; memory: string; category: string; importance: number };
-const PANELS = ["conversations", "memories", "character", "scenes", "voice", "status", "settings"] as const;
+const PANELS = ["memories", "character", "scenes", "voice", "status", "settings"] as const;
 type Panel = (typeof PANELS)[number];
 type AvatarMode = "live2d" | "3d";
 const AVATAR_MODE_STORAGE_KEY = "vivian-avatar-mode";
@@ -396,8 +395,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const panelRef = useRef<Panel | null>(null);
   const sidebarOpenRef = useRef(false);
   const activeConversationRef = useRef("daily-talk");
-  const [conversationSearch, setConversationSearch] = useState("");
-  const [previewConversationId, setPreviewConversationId] = useState<string | null>(null);
   const [characterTab, setCharacterTab] = useState<CharacterStudioTab>("outfit");
   const routePanelOpen = !isSettings && sidebarOpen && panel !== null && panel !== "character" && panel === requestedPanel;
   const characterStudio = sidebarOpen && panel === "character";
@@ -594,7 +591,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const history = useConversationHistory(null, "", sending || resetting);
-  const { openChat: openDrawerChat, newChat: newDrawerChat } = useChatDestination(history, sending || resetting || callOpen);
   const { messages, setMessages, conversations, activeConversationId, setActiveConversationId } = history;
   const [resetConfirming, setResetConfirming] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
@@ -621,14 +617,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
 
 
   useEffect(() => {
-    if (!sidebarOpen) return;
-    if (panel === "memories") {
-      void loadMemory();
-      return;
-    }
-    if (panel !== "conversations") return;
-    const refresh = window.setInterval(() => { void loadMemory(); }, 3000);
-    return () => window.clearInterval(refresh);
+    if (sidebarOpen && panel === "memories") void loadMemory();
   }, [sidebarOpen, panel]);
 
   useEffect(() => {
@@ -2981,7 +2970,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       clearUserKinetic();
       setEditingMemoryId(null);
       setMemoryDraft("");
-      setConversationSearch("");
       setErrorNotice(null);
       markActivity();
       interactedRef.current = false;
@@ -3002,10 +2990,8 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     }
     panelRef.current = next;
     sidebarOpenRef.current = true;
-    if (next !== "conversations") setPreviewConversationId(null);
     setPanel(next);
     setSidebarOpen(true);
-    if (next === "conversations") void history.refresh();
   }
   function openMenuHub() {
     panelRef.current = null;
@@ -3021,7 +3007,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     if (isSettings) { openMenuHub(); return; }
     panelRef.current = null;
     sidebarOpenRef.current = false;
-    setPreviewConversationId(null);
     setPanel(null);
     setSidebarOpen(false);
   }
@@ -3069,20 +3054,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
     window.addEventListener("popstate", onHardwareBack);
     return () => window.removeEventListener("popstate", onHardwareBack);
   }, [isSettings, requestedPanel, sidebarOpen, panel]);
-  async function deleteConversation(id: string) {
-    if (sending || resettingRef.current) return;
-    setErrorNotice(null);
-    await history.pause();
-    try {
-      await deleteCloudHistory(id).catch(() => null);
-      history.removeConversation(id);
-    } finally {
-      history.resume();
-    }
-    if (previewConversationId === id) setPreviewConversationId(null);
-  }
   const navigation: Array<{ key: Panel; label: string; icon: IconName }> = [
-    { key: "conversations", label: t("ประวัติแชต"), icon: "message" },
     { key: "memories", label: t("ความจำ"), icon: "memory" },
     { key: "character", label: t("ตัวละคร"), icon: "wardrobe" },
     { key: "scenes", label: t("ฉากหลัง"), icon: "scene" },
@@ -3094,7 +3066,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
   const replyLanguageOptions = useMemo(() => (Object.keys(REPLY_LANGUAGE_LABELS) as SpeechLanguage[])
     .map((value) => ({ value, label: t(REPLY_LANGUAGE_LABELS[value]) })), [t]);
   const panelDescriptions: Record<Panel, string> = {
-    conversations: t("ดูประวัติการคุย ค้นหาแชตเก่า หรือเปิดแชตขึ้นมาคุยต่อ"),
     memories: t("ความสัมพันธ์ ความรู้สึก และสิ่งที่ Vivian จดจำเกี่ยวกับเธอ"),
     character: t("เลือกโมเดล Live2D / 3D สีหน้า และท่าทางของ Vivian"),
     scenes: t("เปลี่ยนบรรยากาศฉากหลังและจัดการฉากส่วนตัว"),
@@ -3522,7 +3493,7 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
       </>}
     </CharacterStudioInspector>}
     <BottomTabs className="vs-tabs-overlay" inert={navInert} onReselect={routePanelOpen ? dismissRoutePanel : undefined} />
-    <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} history={history} historyBusy={sending || resetting || callOpen} onNewChat={newDrawerChat} onOpenChat={openDrawerChat} />
+    <Sidebar open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     {callOverlay}
     {!characterStudio && <div className={`floating-overlay ${sidebarOpen ? "is-visible" : ""}${routePanelOpen ? " is-route-panel" : ""}`} aria-hidden={!sidebarOpen || callOpen || drawerOpen} inert={!sidebarOpen || callOpen || drawerOpen}>
       <button className="floating-scrim" type="button" tabIndex={sidebarOpen ? 0 : -1} onClick={routePanelOpen ? dismissRoutePanel : closeMenu} aria-label={t("ปิดเมนู")} />
@@ -3545,12 +3516,6 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                 title={t("ย่อแถบเมนู")}
               >
                 <PanelLeftClose size={16} strokeWidth={1.85} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="tahoe-sidebar-action">
-              <button type="button" className="tahoe-new-chat-btn" onClick={newDrawerChat}>
-                <Plus size={16} strokeWidth={2} aria-hidden="true" />
-                <span>{t("แชตทั้งหมด")}</span>
               </button>
             </div>
             <nav className="tahoe-sidebar-nav" aria-label={t("หมวดหมู่การตั้งค่า")}>
@@ -3674,64 +3639,9 @@ export default function Companion({ accountEmail: initialAccountEmail, accountId
                   onOpenRequest={() => setRequestModalOpen(true)}
                   onOpenProfile={() => { closeMenu(); setOnboardingOpen(true); }}
                 />
-                <button type="button" className="floating-new-chat" onClick={newDrawerChat}><Plus size={17} strokeWidth={2} aria-hidden="true" /> {t("แชตทั้งหมด")}</button>
                 <div className="floating-menu-list">{navigation.map((item) => <button key={item.key} type="button" className="floating-nav-item" onClick={() => openPanel(item.key)}><TahoeNavIcon panel={item.key} size={18} /><span>{item.label}</span><span className="nav-chevron" aria-hidden="true"><ChevronRight size={16} /></span></button>)}</div>
               </div>
             </>}
-            {panel === "conversations" && (() => {
-              const preview = conversations.find((item) => item.id === previewConversationId);
-              const avatar = avatarMode === "3d"
-                ? (avatar3d.activePreviewUrl ?? modelPreviews[activeModelId ?? ""] ?? Object.values(modelPreviews)[0])
-                : (modelPreviews[activeModelId ?? ""] ?? Object.values(modelPreviews)[0]);
-              const timeLabel = (updatedAt: number) => {
-                const days = Math.floor((Date.now() - updatedAt) / 86_400_000);
-                return days <= 0 ? t("วันนี้") : days === 1 ? t("เมื่อวาน") : new Intl.DateTimeFormat(APP_LOCALE_TAGS[locale], { month: "short", day: "numeric" }).format(updatedAt);
-              };
-              const filtered = conversations.filter((item) => item.title.toLowerCase().includes(conversationSearch.toLowerCase()) || item.messages.some((entry) => entry.text.toLowerCase().includes(conversationSearch.toLowerCase()))).sort((a, b) => b.updatedAt - a.updatedAt);
-              if (preview) {
-                return <>
-                  <button type="button" className="preview-back" onClick={() => setPreviewConversationId(null)} aria-label={t("กลับไปดูแชตทั้งหมด")}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg> {t("แชตทั้งหมด")}</button>
-                  <div className="conversation-preview">
-                    <div className="preview-head">
-                      {avatar ? <img src={avatar} alt="" className="preview-avatar" /> : <span className="conversation-avatar">V</span>}
-                      <div className="preview-title"><strong>{preview.title}</strong><small>{t("Vivian · ออนไลน์ตลอด")}</small></div>
-                    </div>
-                    <div className="preview-messages chat-history">
-                      {preview.messages.slice(-30).map((message, index) => {
-                        const isUser = message.from === "me";
-                        const text = isUser ? message.text : displayAssistantText(message.text);
-                        if (!isUser && !text.trim()) return null;
-                        return <div className={`chat-message ${message.from}`} key={message.id ?? index}><small>{isUser ? t("เธอ") : "Vivian"}</small><p>{text}</p></div>;
-                      })}
-                    </div>
-                    <div className="preview-actions">
-                      <button type="button" className="ghost-btn primary" onClick={() => openDrawerChat(preview.id)}>{t("เปิดแชตนี้")}</button>
-                      <button type="button" className="ghost-btn danger" onClick={() => void deleteConversation(preview.id)}>{t("ลบแชต")}</button>
-                    </div>
-                  </div>
-                </>;
-              }
-              return <>
-                <label className="floating-search"><Icon name="search" size={17}/><input value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder={t("ค้นหาแชตเก่า...")} /></label>
-                {filtered.length ? <div className="conversation-list">{filtered.map((conversation) => {
-                  const last = conversation.messages.at(-1);
-                  const snippet = (last && (last.from === "vivian" ? displayAssistantText(last.text) : last.text)) || t("ทักมาเม้าท์กับ Vivian ได้นะ");
-                  const isActive = conversation.id === activeConversationId;
-                  return <div key={conversation.id} className={`conversation-row${isActive ? " is-selected" : ""}`} role="group" aria-label={conversation.title}>
-                    <button type="button" className="conversation-open" aria-label={t("ดูแชต {v0}", { v0: conversation.title })} onClick={() => setPreviewConversationId(conversation.id)}>
-                      {avatar ? <img src={avatar} alt="" className="conversation-avatar" /> : <span className="conversation-avatar">V</span>}
-                      <span className="conversation-meta"><strong>{conversation.title}</strong><small>{snippet}</small></span>
-                      <time>{timeLabel(conversation.updatedAt)}</time>
-                    </button>
-                    {isActive && <span className="conversation-live" aria-label={t("Currently open")}>{t("LIVE")}</span>}
-                    <button type="button" className="conversation-delete" aria-label={t("ลบแชต {name}", {name: conversation.title})} onClick={() => void deleteConversation(conversation.id)}>
-                      <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
-                    </button>
-                  </div>;
-                })}</div> : <p className="floating-empty">{conversations.length ? t("หาแชตที่ตรงกับคำนี้ไม่เจอแฮะ") : t("ยังไม่มีแชตเก่าเลย — มาเริ่มคุยกับ Vivian กัน")}</p>}
-                <p role="status" className="history-status">{!history.ready ? t("กำลังโหลดแชตเก่า…") : (history.notice && t(history.notice)) || t("ซิงก์แชตไว้บนคลาวด์แล้ว")}</p>
-              </>;
-            })()}
             {panel === "memories" && <>
               <div className="bond-panel"><p><strong>{t("มาหาทุกวัน")}</strong> {streak} {t("วันติดละนะ")}</p><p><strong>{t("ฟีลตอนนี้")}</strong>{t(moodLabel(companion.mood))}</p>{[[t("ความเอ็นดู"), companion.affinity], [t("ความไว้ใจ"), companion.trust], [t("ความสนิท"), companion.familiarity]].map(([label, value]) => <div key={String(label)}><span>{label}</span><i><b style={{ width: `${value}%` }}/></i><em>{value}</em></div>)}</div>
               <section className="memory-summary-card" aria-label={t("สรุปความจำ")}>

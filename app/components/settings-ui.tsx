@@ -6,7 +6,6 @@ import {
   ChevronsUpDown,
   HardDrive,
   Image as ImageIcon,
-  MessageSquare,
   SlidersHorizontal,
   Sparkles,
   UserRound,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 
 export type SettingsPanelKey =
-  | "conversations"
   | "memories"
   | "character"
   | "scenes"
@@ -31,8 +29,6 @@ export function TahoeNavIcon({
 }) {
   const props = { size, strokeWidth: 1.85, "aria-hidden": true as const };
   switch (panel) {
-    case "conversations":
-      return <MessageSquare {...props} />;
     case "memories":
       return <Sparkles {...props} />;
     case "character":

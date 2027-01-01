@@ -120,17 +120,10 @@ test("A55 Chat preserves a reading anchor across Companion, cloud refresh and br
     await page.waitForURL("**/chat");
     await checkPosition(page, message, -11);
 
-    const openThread = async (title) => {
-      await page.getByRole("button").and(page.locator('[aria-controls="vivian-navigation"]')).tap();
-      await page.locator(".vs-drawer-panel").getByRole("button", { name: new RegExp("^" + title) }).tap();
-    };
-    await openThread(threads[1].title);
-    await page.locator(selector(threads[1].messages.at(-1))).waitFor();
-    await bottom(page);
+    // Both sources are part of one timeline and share its reading position.
     await moveTo(page, threads[1].messages[9], -8);
-    await openThread(threads[0].title);
-    await checkPosition(page, message, -11);
-    await openThread(threads[1].title);
+    await enterCompanion();
+    await enterChat();
     await checkPosition(page, threads[1].messages[9], -8);
 
     await enterCompanion();

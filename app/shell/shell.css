@@ -153,10 +153,10 @@ body { background: var(--vs-bg); }
   color: var(--vs-fg);
   box-shadow: var(--vs-shadow);
 }
-:is(.vs-composer .composer-pill, .vs-more-search, .vs-drawer-search):focus-within { outline: 2px solid var(--vs-accent); outline-offset: -1px; }
-.vs-composer .composer-pill input, :is(.vs-more-search, .vs-drawer-search) input { min-width: 0; flex: 1; border: 0; outline: 0; background: none; color: var(--vs-fg); font: 16px/1.35 var(--vs-font); }
+:is(.vs-composer .composer-pill, .vs-more-search):focus-within { outline: 2px solid var(--vs-accent); outline-offset: -1px; }
+.vs-composer .composer-pill input, .vs-more-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: none; color: var(--vs-fg); font: 16px/1.35 var(--vs-font); }
 .vs-composer .composer-pill input { padding-inline: 12px 4px; }
-:is(.vs-composer .composer-pill, .vs-more-search, .vs-drawer-search) input::placeholder { color: var(--vs-muted); opacity: 1; }
+:is(.vs-composer .composer-pill, .vs-more-search) input::placeholder { color: var(--vs-muted); opacity: 1; }
 .vs-composer .composer-pill .circle-control:not(.is-recording) { color: var(--vs-fg); background: transparent; border-color: transparent; }
 .vs-composer .composer-pill .send-text:not(:disabled), .companion-conversation .send-text:not(:disabled) { color: var(--vs-on-action); background: var(--vs-action); }
 .composer-pill .send-text[hidden] { display: none; }
@@ -164,7 +164,7 @@ body { background: var(--vs-bg); }
 .vs-more-search { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; justify-items: center; }
 .vs-more-search input { width: 100%; text-align: center; }
 .vs-more-search input:focus { text-align: start; }
-:is(.vs-more-search, .vs-drawer-search) input::-webkit-search-cancel-button { appearance: none; }
+.vs-more-search input::-webkit-search-cancel-button { appearance: none; }
 .vs-more-search button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
 
 /* More shortcuts */
@@ -191,23 +191,6 @@ body { background: var(--vs-bg); }
 .vs-drawer-nav button { display: flex; align-items: center; gap: 15px; width: 100%; min-height: 45px; padding: 5px 13px; border: 0; border-radius: 999px; background: none; color: inherit; font: 550 18px/1.25 var(--vs-font); text-align: start; cursor: pointer; }
 .vs-drawer-nav button:hover { background: var(--vs-surface-2); }
 .vs-drawer-nav button.is-active { background: var(--vs-highlight); color: var(--vs-accent); }
-.vs-drawer-heading { flex: 0 0 auto; margin: 14px 12px 3px; padding-top: 17px; border-top: 1px solid var(--vs-border); font-size: 16px; line-height: 1.25; font-weight: 550; }
-.vs-drawer-search { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; min-height: 44px; margin: 6px 2px 4px; padding: 0 0 0 10px; border: 1px solid var(--vs-border); border-radius: 999px; background: var(--vs-surface); }
-.vs-drawer-search input { padding-inline-end: 6px; }
-.vs-drawer-search button { display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
-.vs-drawer-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.vs-drawer-empty { margin: 11px 12px; color: var(--vs-muted); font-size: 14px; }
-.vs-chat-item { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font-size: 15px; line-height: 1.35; text-align: start; cursor: pointer; }
-.vs-chat-item:disabled { opacity: .55; cursor: not-allowed; }
-.vs-chat-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.vs-chat-item small { color: var(--vs-muted); font-size: 11px; }
-.vs-drawer-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 8px; padding-top: 9px; }
-.vs-new { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 15px; border: 0; border-radius: 999px; background: var(--vs-action); color: var(--vs-on-action); font: 650 16px var(--vs-font); cursor: pointer; }
-.vs-new:disabled { opacity: .55; cursor: not-allowed; }
-.vs-drawer-tools { display: flex; flex: none; padding: 1px 3px; border: 1px solid var(--vs-border); border-radius: 999px; background: var(--vs-surface); box-shadow: var(--vs-shadow); }
-.vs-drawer-tools button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--vs-fg); cursor: pointer; }
-.vs-drawer-tools button[aria-pressed="true"] { background: var(--vs-surface-2); }
-
 /* Companion additions */
 .companion-top-actions { position: absolute; z-index: 4; top: max(22px, env(safe-area-inset-top)); right: clamp(16px, 4vw, 40px); display: flex; flex-direction: column; gap: 10px; }
 .companion-call { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .85); color: #241329; box-shadow: 0 6px 22px rgba(36, 19, 41, .15); cursor: pointer; }
@@ -273,7 +256,6 @@ body { background: var(--vs-bg); }
   .vs-card { min-height: 102px; padding: 14px 16px; border-radius: 23px; }
   .vs-card-label { font-size: 16px; }
   .vs-drawer-panel { max-width: calc(100% - 24px); }
-  .vs-chat-item small { display: none; }
 
   .companion-conversation .composer-pill {
     width: 100%;
@@ -453,14 +435,6 @@ body { background: var(--vs-bg); }
 }
 
 
-/* Lightweight chat rows keep pinning explicit with no nested button roles. */
-.vs-thread-list { list-style: none; margin: 2px 0 0; padding: 0 4px; }
-.vs-thread-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 3px; align-items: center; min-height: 44px; padding-inline-start: 8px; border-radius: 10px; }
-.vs-thread-row:focus-within, .vs-thread-row:hover { background: var(--vs-surface-2); }
-.vs-thread-pin { display: grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--vs-muted); cursor: pointer; }
-.vs-thread-pin[aria-pressed="true"] { color: var(--vs-accent); }
-.vs-thread-pin:disabled { opacity: .25; cursor: not-allowed; }
-
 .is-settings-surface .menu-window .floating-panel-head > :is(.settings-menu-button, .settings-call-button) {
   flex: 0 0 48px;
   width: 48px;
@@ -557,13 +531,9 @@ body { background: var(--vs-bg); }
 
 /* Let scrolling content move under a short strip of glass. Matching padding
    keeps the first and last rows clear of the chrome at the scroll limits. */
-.vs-chat:not(.is-empty), .vs-more {
+.vs-more {
   margin-block: calc(0px - var(--vs-glass-overlap));
   scroll-padding-block: var(--vs-glass-overlap);
-}
-
-.vs-chat:not(.is-empty) {
-  padding-block: calc(8px + var(--vs-glass-overlap)) calc(10px + var(--vs-glass-overlap));
 }
 
 .vs-more {
@@ -856,7 +826,7 @@ body { background: var(--vs-bg); }
 /* Feel the press, not the layout. These effects never wrap the stage canvas,
    the page scrollers, or the Character editor's own controls. */
 :is(.vs-page .vs-round, .companion-stage .vs-round, .menu-window.is-rounded-settings .vs-round, .vs-tab, .vs-card, .companion-stage .companion-call),
-.vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button),
+.vs-drawer .vs-drawer-nav button,
 :is(.vs-composer, .companion-stage .companion-conversation) :is(.circle-control, .send-text) {
   transition:
     transform var(--vs-motion-settle) var(--vs-ease-spring),
@@ -865,7 +835,7 @@ body { background: var(--vs-bg); }
 }
 
 :is(.vs-page .vs-round, .companion-stage .vs-round, .menu-window.is-rounded-settings .vs-round, .vs-tab, .vs-card, .companion-stage .companion-call):active:not(:disabled, [aria-disabled="true"]),
-.vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button):active:not(:disabled, [aria-disabled="true"]),
+.vs-drawer .vs-drawer-nav button:active:not(:disabled, [aria-disabled="true"]),
 :is(.vs-composer, .companion-stage .companion-conversation) :is(.circle-control, .send-text):active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(var(--vs-press-scale));
   transition-duration: var(--vs-motion-press);

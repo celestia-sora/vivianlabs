@@ -42,21 +42,15 @@
     transition: transform 405ms var(--vx-arrive);
   }
   .vs-drawer-scrim { transition: opacity 240ms ease-out; }
-  .vs-drawer.is-open :is(.vs-drawer-nav > li, .vs-drawer-heading, .vs-drawer-search, .vs-thread-row:nth-child(-n+4), .vs-drawer-footer) {
+  .vs-drawer.is-open .vs-drawer-nav > li {
     animation: vx-drawer-item 360ms var(--vx-arrive) var(--vx-drawer-delay, 85ms) backwards;
   }
   .vs-drawer-nav > :nth-child(2) { --vx-drawer-delay: 115ms; }
   .vs-drawer-nav > :nth-child(3) { --vx-drawer-delay: 145ms; }
-  .vs-drawer-heading, .vs-drawer-search { --vx-drawer-delay: 165ms; }
-  .vs-thread-row:nth-child(1) { --vx-drawer-delay: 195ms; }
-  .vs-thread-row:nth-child(2) { --vx-drawer-delay: 220ms; }
-  .vs-thread-row:nth-child(3) { --vx-drawer-delay: 245ms; }
-  .vs-thread-row:nth-child(4) { --vx-drawer-delay: 270ms; }
-  .vs-drawer-footer { --vx-drawer-delay: 100ms; }
-  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button) {
+  .vs-drawer .vs-drawer-nav button {
     transition: transform var(--vx-settle) var(--vx-spring), color 130ms ease-out, background-color 150ms ease-out;
   }
-  .vs-drawer :is(.vs-drawer-nav button, .vs-new, .vs-drawer-tools button):active:not(:disabled) {
+  .vs-drawer .vs-drawer-nav button:active:not(:disabled) {
     transform: scale(.94);
     transition-duration: var(--vx-press);
   }

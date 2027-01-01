@@ -82,7 +82,7 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .vs-page .vs-drawer.is-persistent :is(.vs-drawer-nav button, .vs-chat-item) { border-radius: 12px; font-size: 15px; }
+  .vs-page .vs-drawer.is-persistent .vs-drawer-nav button { border-radius: 12px; font-size: 15px; }
   .vs-page .vs-drawer .vs-desktop-brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 17px; font-size: 16px; font-weight: 680; }
   .vs-page .vs-desktop-brand img { border-radius: 7px; }
 

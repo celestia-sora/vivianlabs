@@ -45,6 +45,19 @@ try {
   await log.getByText(chats[1].title).waitFor();
   await page.getByText(/เรื่องสอบ|Exam/).waitFor();
   const bar = page.locator('section[aria-label="Dots"]');
+  const menuButton = page.getByRole("button", { name: /Open menu|เปิดเมนู/ });
+  await menuButton.click();
+  const drawer = page.locator("#vivian-navigation");
+  assert.equal(await drawer.getByRole("button").count(), 4, "the drawer only contains navigation");
+  assert.equal(await drawer.getByText(/Chat history|ประวัติแชต/).count(), 0);
+  assert.equal(await drawer.getByText(chats[1].title).count(), 0);
+  await page.keyboard.press("Escape");
+  await bar.locator("button[aria-expanded]").click({ trial: true });
+  const barBox = await bar.boundingBox();
+  const logBox = await log.boundingBox();
+  const composerBox = await page.locator(".vs-composer").boundingBox();
+  assert.ok(logBox.y >= barBox.y + barBox.height - 1, "the timeline cannot overlap the Dots toolbar");
+  assert.ok(logBox.y + logBox.height <= composerBox.y + 1, "the timeline cannot overlap the composer");
   await bar.locator("button[aria-expanded]").click();
   await bar.getByRole("searchbox").fill("vivi");
   await bar.locator("button").filter({hasText:"Vivian"}).last().click();
@@ -79,4 +92,7 @@ try {
   assert.equal(await log.getByText("ไปเที่ยวญี่ปุ่น").count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem("vivian-conversations-v1").includes("ญี่ปุ่น")),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.goto(base+"/more");
+  await page.locator(".vs-card").first().waitFor();
+  assert.equal(await page.getByRole("button", {name:/Chat history|ประวัติแชต/}).count(),0);
 } finally { await browser.close(); }

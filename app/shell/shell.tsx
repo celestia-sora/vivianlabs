@@ -1,21 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
-import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Search, Settings, SquarePen, X } from "lucide-react";
+import { AudioLines, Grid2X2, Menu, MessageCircle, MessageCircleHeart, Phone, Settings } from "lucide-react";
 import { getAuthToken } from "@/lib/auth/fetch";
-import { APP_LOCALE_TAGS } from "@/lib/i18n/locale";
 import { useVivianLocale } from "@/lib/i18n/client";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { useConversationHistory } from "@/lib/use-conversation-history";
 
 import { InlineLoading, LoadingPage } from "../components/loading-indicators";
-import { ThreadRow } from "./thread-row";
 import "./adaptive-layout.css";
-import "./thread-row.css";
 
 const wideWorkspaceQuery = "(min-width: 1120px) and (pointer: fine)";
 const getWideWorkspace = () => window.matchMedia(wideWorkspaceQuery).matches;
@@ -28,8 +25,6 @@ function subscribeWorkspace(change: () => void) {
 
 type History = ReturnType<typeof useConversationHistory>;
 interface ShellValue {
-  destination: { source: string | null };
-  clearSource: () => void;
   history: History;
   calling: boolean;
   canCall: boolean;
@@ -44,9 +39,6 @@ export function useShell(): ShellValue {
   return value;
 }
 
-const PINNED_KEY = "vivian-pinned-chats";
-const CHAT_DESTINATION_KEY = "vivian-chat-destination";
-const NEW_CHAT = "new";
 const EmbeddedCall = dynamic(() => import("../companion"), {
   ssr: false,
   loading: () => null,
@@ -212,82 +204,17 @@ export function BottomTabs({ className = "", inert, onReselect }: { className?: 
   );
 }
 
-/** A drawer opened from another route hands the requested thread off to Chat. */
-export function useChatDestination(history: History, busy: boolean, consumePending = false) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const { ready, conversations } = history;
-  const [destination, setDestination] = useState<{ source: string | null }>({ source: null });
-  const clearSource = useCallback(() => setDestination({ source: null }), []);
-  const applyDestination = useCallback((id: string): boolean => {
-    if (id !== NEW_CHAT && !conversations.some(item => item.id === id)) return false;
-    setDestination({ source: id === NEW_CHAT ? null : id });
-    return true;
-  }, [conversations]);
-
-  useEffect(() => {
-    if (!consumePending || pathname !== "/chat" || !ready) return;
-    try {
-      const pending = window.sessionStorage.getItem(CHAT_DESTINATION_KEY);
-      if (!pending) return;
-      const timer = window.setTimeout(() => {
-        if (applyDestination(pending)) window.sessionStorage.removeItem(CHAT_DESTINATION_KEY);
-      }, 0);
-      return () => window.clearTimeout(timer);
-    } catch { /* optional storage */ }
-  }, [applyDestination, consumePending, pathname, ready]);
-
-  const openChat = useCallback((destination: string) => {
-    if (busy || !ready) return;
-    if (pathname === "/chat") {
-      applyDestination(destination);
-      return;
-    }
-    try {
-      window.sessionStorage.setItem(CHAT_DESTINATION_KEY, destination);
-    } catch {
-      // Storage unavailable. The complete timeline remains accessible.
-    }
-    router.push("/chat");
-  }, [applyDestination, busy, pathname, ready, router]);
-
-  return { destination, clearSource, openChat, newChat: () => openChat(NEW_CHAT) };
-}
-
 interface SidebarProps {
   open: boolean;
   persistent?: boolean;
   onClose: () => void;
-  history: Pick<History, "conversations" | "activeConversationId" | "ready" | "deleteConversation" | "deleteNotice">;
-  historyBusy: boolean;
-  onNewChat: () => void;
-  onOpenChat: (id: string) => void;
 }
 
-export function Sidebar({ open, persistent = false, onClose, history, historyBusy, onNewChat, onOpenChat }: SidebarProps) {
+export function Sidebar({ open, persistent = false, onClose }: SidebarProps) {
   const router = useRouter();
-  const { locale, t } = useVivianLocale(SHELL_MESSAGES);
+  const { t } = useVivianLocale(SHELL_MESSAGES);
   const pathname = usePathname();
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
-  const [revealed, setRevealed] = useState<string | null>(null);
-  const [exit, setExit] = useState<{ id: string; index: number } | null>(null);
-  const [recentDeletes, setRecentDeletes] = useState<string[]>([]);
-  const hintId = useId();
   const panelRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!exit) return;
-    const timer = window.setTimeout(() => setExit(null), 175);
-    return () => window.clearTimeout(timer);
-  }, [exit]);
-  const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    try {
-      const raw = JSON.parse(window.localStorage.getItem(PINNED_KEY) ?? "[]");
-      if (Array.isArray(raw)) queueMicrotask(() => setPinnedIds(raw.filter((id) => typeof id === "string")));
-    } catch { /* optional storage */ }
-  }, []);
   useEffect(() => {
     if (!open || persistent) return;
     const trigger = document.querySelector<HTMLElement>("[aria-controls='vivian-navigation']");
@@ -300,23 +227,8 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
     };
   }, [open, persistent]);
 
-  const items = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    return history.conversations
-      .filter((item) => item.messages.length > 0 && (!needle || item.title.toLocaleLowerCase().includes(needle)))
-      .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)) || b.updatedAt - a.updatedAt)
-      .map((item) => ({ id: item.id, title: item.title || t("Daily Talk"), meta: new Date(item.updatedAt).toLocaleDateString(APP_LOCALE_TAGS[locale]) }));
-  }, [history.conversations, locale, pinnedIds, query, t]);
-
-  function dismiss() {
-    setRevealed(null);
-    setQuery("");
-    setSearching(false);
-    onClose();
-  }
-
   function go(href: string) {
-    dismiss();
+    onClose();
     if (pathname !== href) router.push(href);
   }
 
@@ -325,7 +237,7 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      dismiss();
+      onClose();
     }
     if (event.key !== "Tab") return;
     const focusable = panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]):not([tabindex='-1']), input, [tabindex='0']");
@@ -340,59 +252,9 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
     }
   }
 
-  function toggleSearch() {
-    if (searching) {
-      setQuery("");
-      setSearching(false);
-    } else {
-      setSearching(true);
-      window.requestAnimationFrame(() => searchRef.current?.focus());
-    }
-  }
-
-  function togglePin(id: string) {
-    const next = pinnedIds.includes(id) ? pinnedIds.filter((item) => item !== id) : [...pinnedIds, id];
-    setPinnedIds(next);
-    try { window.localStorage.setItem(PINNED_KEY, JSON.stringify(next)); } catch { /* optional storage */ }
-  }
-
-  const canChangeChat = history.ready && !historyBusy;
-  function deleteThread(id: string) {
-    if (!canChangeChat) return;
-    const index = items.findIndex(item => item.id === id);
-    if (index < 0) return;
-    const list = panelRef.current;
-    const rows = list?.querySelectorAll<HTMLButtonElement>(".vs-thread-row .vs-chat-item");
-    if (rows?.[index]?.parentElement?.contains(document.activeElement)) {
-      (rows[index+1] ?? rows[index-1] ?? list?.querySelector<HTMLButtonElement>(".vs-new"))?.focus({ preventScroll: true });
-    }
-    setRevealed(null); setExit({ id, index });
-    setRecentDeletes(prev => [...prev.filter(item => item !== id).slice(-15), id]);
-    void history.deleteConversation(id).then(deleted => {
-      if (!deleted) return; // Retain its pin and position if the backed-up thread returns.
-      // Read fresh pins: a different tab or a later tap may have changed them while the server worked.
-      try {
-        const raw: unknown = JSON.parse(window.localStorage.getItem(PINNED_KEY) ?? "[]");
-        if (!Array.isArray(raw) || !raw.includes(id)) return;
-        const pins = raw.filter((entry): entry is string => typeof entry === "string" && entry !== id);
-        window.localStorage.setItem(PINNED_KEY, JSON.stringify(pins));
-        setPinnedIds(pins);
-      } catch { setPinnedIds(prev => prev.filter(pin => pin !== id)); }
-    });
-  }
-  const rows = items.map(item => <ThreadRow key={item.id} {...item} active={history.activeConversationId === item.id}
-    pinned={pinnedIds.includes(item.id)} atLimit={pinnedIds.length >= 5} disabled={!canChangeChat || (!open && !persistent)}
-    open={revealed === item.id} restore={recentDeletes.includes(item.id)} hintId={hintId}
-    onReveal={show => setRevealed(prev => show ? item.id : prev === item.id ? null : prev)}
-    onPin={() => togglePin(item.id)} onDelete={() => deleteThread(item.id)} onVisit={() => { dismiss(); onOpenChat(item.id); }} />);
-  if (exit && !items.some(item => item.id === exit.id)) {
-    // The deleted row and all of its actions are immediately gone; only its empty gap animates.
-    rows.splice(Math.min(exit.index, rows.length), 0, <li className="vs-thread-exit" aria-hidden="true" key={"exit:" + exit.id} />);
-  }
-
   return (
     <div className={`vs-drawer ${persistent ? "is-persistent" : open ? "is-open" : ""}`} aria-hidden={(!open && !persistent) || undefined} inert={!open && !persistent}>
-      {!persistent && <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label={t("Close menu")} onClick={dismiss} />}
+      {!persistent && <button type="button" className="vs-drawer-scrim" tabIndex={-1} aria-label={t("Close menu")} onClick={onClose} />}
       <aside ref={panelRef} id="vivian-navigation" className="vs-drawer-panel" role={persistent ? undefined : "dialog"} aria-modal={persistent ? undefined : true} aria-label={persistent ? t("Vivian workspace") : t("Menu")} onKeyDown={onDrawerKeyDown}>
         {persistent && <div className="vs-desktop-brand"><Image src="/favicon.png" alt="" width={23} height={23} unoptimized />Vivian</div>}
         <ul className="vs-drawer-nav">
@@ -404,29 +266,12 @@ export function Sidebar({ open, persistent = false, onClose, history, historyBus
               </li>
             );
           })}
+          <li>
+            <button type="button" aria-current={pathname === "/setting" ? "page" : undefined} onClick={() => go("/setting")}>
+              <Settings size={22} aria-hidden="true" /><span>{t("Settings")}</span>
+            </button>
+          </li>
         </ul>
-        <h2 className="vs-drawer-heading">{t("Chat history")}</h2>
-        {searching && (
-          <div className="vs-drawer-search">
-            <Search size={18} aria-hidden="true" />
-            <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search chats")} aria-label={t("Search chats")} />
-            {query && <button type="button" aria-label={t("Clear search")} onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={18} aria-hidden="true" /></button>}
-          </div>
-        )}
-        <div className="vs-drawer-list">
-          <span id={hintId} className="vs-thread-hint">{t("Swipe left, press Left Arrow or right-click for actions. Hold Delete to remove a chat.")}</span>
-          {rows.length === 0
-            ? !history.ready ? <InlineLoading label={t("กำลังเปิดประวัติแชต…")} className="vs-drawer-empty" /> : <p className="vs-drawer-empty">{query.trim() ? t("No chats found") : t("No chats yet")}</p>
-            : <ul className="vs-thread-list" aria-label={t("Chat history")}>{rows}</ul>}
-          <div role="status" aria-live="polite">{history.deleteNotice && <p className="vs-thread-notice">{t(history.deleteNotice)}</p>}</div>
-        </div>
-        <div className="vs-drawer-footer">
-          <button type="button" className="vs-new" disabled={!canChangeChat} onClick={() => { dismiss(); onNewChat(); }}><SquarePen size={21} aria-hidden="true" /><span>{t("All messages")}</span></button>
-          <div className="vs-drawer-tools">
-            <button type="button" aria-label={t("Search chats")} aria-pressed={searching} onClick={toggleSearch}><Search size={22} aria-hidden="true" /></button>
-            <button type="button" aria-label={t("Settings")} onClick={() => go("/setting")}><Settings size={22} aria-hidden="true" /></button>
-          </div>
-        </div>
       </aside>
     </div>
   );
@@ -466,7 +311,6 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
     queueMicrotask(() => setAuthed(true));
   }, []);
   const history = useConversationHistory(null, "", busy);
-  const { destination, clearSource, openChat, newChat } = useChatDestination(history, busy || micBusy, authed);
   const canCall = !busy && !micBusy && !calling;
   const startCall = useCallback(() => {
     if (!canCall) return;
@@ -478,7 +322,7 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
     setCalling(false);
     window.requestAnimationFrame(() => (callOriginRef.current ?? callButtonRef.current)?.focus({ preventScroll: true }));
   };
-  const value = useMemo<ShellValue>(() => ({ destination, clearSource, history, calling, canCall, startCall, setMicBusy, setBusy }), [destination, clearSource, history, calling, canCall, startCall]);
+  const value = useMemo<ShellValue>(() => ({ history, calling, canCall, startCall, setMicBusy, setBusy }), [history, calling, canCall, startCall]);
   if (!authed) return <LoadingPage label={t("กำลังตรวจสอบการเข้าสู่ระบบ…")} />;
   const ChatCallIcon = pathname === "/chat" && !history.messages.length ? AudioLines : Phone;
   return (
@@ -499,7 +343,7 @@ export default function Shell({ children, title, right, hideTabs }: ShellProps) 
           {children}
         </div>
         {!hideTabs && <BottomTabs inert={open} />}
-        <Sidebar open={open} persistent={desktop} onClose={() => setOpen(false)} history={history} historyBusy={busy || micBusy} onNewChat={newChat} onOpenChat={openChat} />
+        <Sidebar open={open} persistent={desktop} onClose={() => setOpen(false)} />
       </main>
       {calling && <EmbeddedCall accountEmail="" accountId="web" view="call" onCloseCall={endCall} onCallReady={showCall} />}
     </ShellContext.Provider>

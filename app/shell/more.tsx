@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Brain, Cloud, History, Image as ImageIcon, Phone, Pin, Search, Settings, Shirt, SlidersHorizontal, Volume2, X } from "lucide-react";
+import { Brain, Cloud, Image as ImageIcon, Phone, Pin, Search, Settings, Shirt, SlidersHorizontal, Volume2, X } from "lucide-react";
 import { PluginsEntry } from "@/app/components/plugins-entry";
 import Shell, { useShell } from "./shell";
 import { hapticFeedback } from "@/lib/haptics";
@@ -10,10 +10,9 @@ import { useVivianLocale } from "@/lib/i18n/client";
 import { SHELL_MESSAGES } from "@/lib/i18n/shell";
 import { PLUGINS_LABEL } from "@/lib/i18n/plugins";
 
-type PanelKey = "conversations" | "memories" | "character" | "scenes" | "voice" | "status" | "personality";
+type PanelKey = "memories" | "character" | "scenes" | "voice" | "status" | "personality";
 type CardKey = PanelKey | "call";
 const CARDS = [
-  { key: "conversations", label: "ประวัติแชต", keywords: "chat history", Icon: History },
   { key: "memories", label: "ความจำ", keywords: "memories", Icon: Brain },
   { key: "character", label: "ตัวละคร", keywords: "character model expression pose", Icon: Shirt },
   { key: "scenes", label: "ฉากหลัง", keywords: "scenes background", Icon: ImageIcon },

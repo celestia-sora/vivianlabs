@@ -617,3 +617,7 @@ The forget command opens a preview, never a direct delete. It covers matching cl
 ### Verification
 
 Production build and targeted lint passed. The history, memory, follow-up and tier API suites passed 126 checks with one optional live extraction skipped. PGlite and the mocked mobile Chromium test passed separately. The JEV and user-profile suites still have the same 10 and 2 failures as the original main baseline. Live cron dispatch, provider calls and deployed database permissions have not been exercised.
+
+## Mobile chat layout and navigation
+
+The chat viewport now starts below the Memory and Dots controls and ends above the composer. The toolbar can scroll independently on short screens. The web drawer, More menu, and Settings no longer expose the old conversation list. Existing messages remain accessible in Timeline and Dots. Chat storage and native app behavior are unchanged.
