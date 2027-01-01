@@ -193,8 +193,9 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     await page.waitForURL("**/more");
     await fit(page);
     const cards = page.locator(".vs-card");
-    await cards.nth(6).waitFor();
-    assert.equal(await cards.count(), 7);
+    await cards.nth(7).waitFor();
+    assert.equal(await cards.count(), 8);
+    assert.equal(await cards.getByText("ประวัติแชต", { exact: true }).count(), 0);
     assert.ok(Math.abs((await cards.nth(0).boundingBox()).y - (await cards.nth(1).boundingBox()).y) < 1);
     assert.ok((await cards.nth(2).boundingBox()).y > (await cards.nth(1).boundingBox()).y);
     await snap(page, "vivian-a55-more");
@@ -205,7 +206,8 @@ test("A55 Chat, menu, call, Storage and Companion stay usable during local loadi
     await search.fill("");
     const voiceCard = cards.filter({ hasText: "เสียงพูด" });
     await voiceCard.press("p");
-    assert.match(await cards.first().textContent(), /เสียงพูด/);
+    await cards.locator(".vs-card-pin").waitFor();
+    assert.match(await cards.filter({ has: page.locator(".vs-card-pin") }).textContent(), /เสียงพูด/);
     const start = page.getByRole("button", { name: "โทรหา Vivian" });
     await start.click();
     const call = page.getByRole("dialog").and(page.locator(".call-screen"));
